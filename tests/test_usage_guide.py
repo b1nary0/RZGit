@@ -40,12 +40,16 @@ def table_keys(text: str) -> dict[str, str]:
     """The keys in the guide's shortcut table, each with its row's last cell."""
     section = text.split(TABLE_HEADING, 1)[1].split("\n## ", 1)[0]
     keys: dict[str, str] = {}
+
     for line in section.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
+
         if not line.startswith("|") or len(cells) < 3 or set(cells[0]) <= {"-", " ", ":"}:
             continue
+
         for key in re.findall(r"`([^`]+)`", cells[0]):
             keys[normal(key)] = cells[-1]
+
     return keys
 
 
@@ -89,10 +93,13 @@ class ShortcutTableTests(unittest.TestCase):
         actions = window.findChildren(QAction) + window.ctx.actions.findChildren(QAction)
         sequences = [k for a in actions for k in a.shortcuts()]
         sequences += [s.key() for s in window.findChildren(QShortcut)]
+
         for sequence in sequences:
             key = sequence.toString(QKeySequence.SequenceFormat.PortableText)
+
             if key and key not in KEYBOARD_KEYS:
                 keys.add(normal(key))
+
         return keys
 
     def test_the_table_lists_every_shortcut_and_no_other(self):

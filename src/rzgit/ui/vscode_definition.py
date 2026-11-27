@@ -61,6 +61,7 @@ def read_lines(file: Path) -> list[str]:
     try:
         if file.stat().st_size > MAX_FILE:
             return []
+
         return file.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return []
@@ -84,6 +85,7 @@ class VSCodeDefinition(QObject):
         """Why Go to Definition in VS Code can't run, or None."""
         if self._launcher.target() is None:
             return NO_REPO
+
         return NO_COMMAND if self._launcher.command() is None else None
 
     def request(self, symbol: str, path: str | None, line: int | None) -> DefinitionRequest:
@@ -91,17 +93,23 @@ class VSCodeDefinition(QObject):
         the diff's ``line``: where it is in the working-tree file near that line."""
         target = self._launcher.target()
         file = target.root / path if target is not None and path else None
+
         if file is None or not file.is_file():
             return DefinitionRequest(symbol, None, None, None)
+
         found = find_symbol_near(read_lines(file), line, symbol)
+
         if found is None:
             return DefinitionRequest(symbol, file, line, None)
+
         return DefinitionRequest(symbol, file, *found)
 
     def go(self, symbol: str, path: str | None, line: int | None) -> None:
         if self.problem() is not None:
             return
+
         request = self.request(symbol, path, line)
+
         if self._installed:
             self._send(request)
         else:
@@ -114,6 +122,7 @@ class VSCodeDefinition(QObject):
             self.finished.emit(None)
             self._offer_install()
             return
+
         self._installed = bool(installed)
         self._send(request)
 
@@ -121,8 +130,10 @@ class VSCodeDefinition(QObject):
 
     def _send(self, request: DefinitionRequest) -> None:
         target, argv = self._launcher.target(), self._launcher.command()
+
         if target is None or argv is None:
             return
+
         self._launcher.start_detached(target.argv(argv), str(target.root))  # raise or open
         _Exchange(self, socket_path(target.target, self._env), request,
                   lambda reply: self._on_reply(request, reply))
@@ -132,6 +143,7 @@ class VSCodeDefinition(QObject):
             self._open_at(request)
         elif not reply.ok:
             log.warning("VS Code extension: %s", reply.message)
+
         self.finished.emit(reply)
 
     # ---- without it --------------------------------------------------------------
@@ -139,11 +151,14 @@ class VSCodeDefinition(QObject):
     def _open_at(self, request: DefinitionRequest) -> None:
         """The file at the symbol (``--goto``), so F12 in VS Code finds it."""
         target, argv = self._launcher.target(), self._launcher.command()
+
         if target is None or argv is None:
             return
+
         if request.file is None:
             self._launcher.start_detached(target.argv(argv), str(target.root))
             return
+
         relative = str(request.file.relative_to(target.root))
         self._launcher.start_detached(
             target.argv(argv, (relative,), request.line or 1, request.col), str(target.root))
@@ -151,7 +166,9 @@ class VSCodeDefinition(QObject):
     def _offer_install(self) -> None:
         if self._offered:
             return
+
         self._offered = True
+
         if self.ask_install():
             self._installer = VSCodeExtensionInstaller(self._window, self._launcher.command())
             self._installer.finished.connect(lambda ok: ok and self._set_installed())
@@ -172,9 +189,11 @@ class VSCodeDefinition(QObject):
         """``done(installed)``, from ``code --list-extensions`` in the background:
         True or False, or None if it couldn't run."""
         argv = self._launcher.command()
+
         if argv is None:
             done(None)
             return
+
         process = QProcess(self)
         timer = QTimer(process)
         timer.setSingleShot(True)
@@ -183,10 +202,13 @@ class VSCodeDefinition(QObject):
         def answer(installed: bool | None) -> None:
             if answered:
                 return
+
             answered.append(installed)
             timer.stop()
+
             if process.state() is not QProcess.ProcessState.NotRunning:
                 process.kill()
+
             process.deleteLater()
             done(installed)
 
@@ -194,6 +216,7 @@ class VSCodeDefinition(QObject):
             if code != 0 or status is not QProcess.ExitStatus.NormalExit:
                 answer(None)
                 return
+
             out = bytes(process.readAllStandardOutput().data()).decode("utf-8", "replace")
             answer(EXTENSION_ID in out.lower().split())
 
@@ -231,6 +254,7 @@ class _Exchange(QObject):
     def _connect(self) -> None:
         if self._done is None:
             return
+
         self._socket.abort()
         self._socket.connectToServer(self._path)
 
@@ -250,6 +274,7 @@ class _Exchange(QObject):
 
     def _on_ready_read(self) -> None:
         self._buffer += bytes(self._socket.readAll().data())
+
         if b"\n" in self._buffer:
             self._finish(parse_reply(self._buffer))
 
@@ -259,8 +284,10 @@ class _Exchange(QObject):
 
     def _finish(self, reply: Reply | None) -> None:
         done, self._done = self._done, None
+
         if done is None:
             return
+
         self._reply_timer.stop()
         self._socket.abort()
         self.deleteLater()

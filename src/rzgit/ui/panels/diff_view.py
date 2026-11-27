@@ -132,8 +132,10 @@ class DiffView(QPlainTextEdit):
         same = keep_scroll and rows == self._rows
         cursor = self.textCursor()
         caret = (cursor.anchor(), cursor.position()) if same else None
+
         if not same:
             self.selection.clear()
+
         self._rows = rows
         self._partners = partners or {}
         self._fold_marks = fold_marks or {}
@@ -146,11 +148,13 @@ class DiffView(QPlainTextEdit):
         self.gutter.set_digits(len(str(max(numbers, default=1))))
         self._color_text()
         self._update_margins()
+
         if caret is not None:  # the same text: the same caret and text selection
             cursor = QTextCursor(self.document())
             cursor.setPosition(caret[0])
             cursor.setPosition(caret[1], QTextCursor.MoveMode.KeepAnchor)
             self.setTextCursor(cursor)
+
         if keep_scroll:
             self.verticalScrollBar().setValue(v)
             self.horizontalScrollBar().setValue(h)
@@ -182,10 +186,13 @@ class DiffView(QPlainTextEdit):
         (or with none) put its top line back at the top, or the nearest line after it."""
         rows = [n for n, r in enumerate(self._rows)
                 if _line_key(r) in place.selected and self.selection.selectable(n)]
+
         if rows:
             self.selection.set_rows(rows)
+
         bar = self.verticalScrollBar()
         headers = [n for n, r in enumerate(self._rows) if r.kind is RowKind.HUNK]
+
         if by_hunk and place.hunk is not None and place.hunk[0] < len(headers):
             k, offset = place.hunk
             bar.setValue(max(0, headers[k] - offset))
@@ -193,6 +200,7 @@ class DiffView(QPlainTextEdit):
             bar.setValue(max(0, rows[0] - bar.pageStep() // 2))
         elif place.top is not None:
             n = _nearest(self._rows, place.top)
+
             if n is not None:
                 bar.setValue(n)
 
@@ -238,9 +246,12 @@ class DiffView(QPlainTextEdit):
         text selection touches."""
         if self.selection:
             return self.selection.lines()
+
         span = self.text_range()
+
         if span is None:
             return frozenset()
+
         return frozenset(self.selection.line(n) for n in touched_rows(self._rows, *span)
                          if self.selection.selectable(n))
 
@@ -257,8 +268,10 @@ class DiffView(QPlainTextEdit):
     def text_range(self) -> tuple[TextPos, TextPos] | None:
         """The selected text, start before end; None when none is."""
         cursor = self.textCursor()
+
         if not cursor.hasSelection():
             return None
+
         return self._text_pos(cursor.selectionStart()), self._text_pos(cursor.selectionEnd())
 
     def select_text(self, start: TextPos, end: TextPos) -> None:
@@ -271,6 +284,7 @@ class DiffView(QPlainTextEdit):
 
     def clear_text_selection(self) -> None:
         cursor = self.textCursor()
+
         if cursor.hasSelection():
             cursor.clearSelection()
             self.setTextCursor(cursor)
@@ -279,10 +293,13 @@ class DiffView(QPlainTextEdit):
         """The word (a run of word characters) the caret is in or next to; "" for none."""
         if not self._rows:
             return ""
+
         pos = self.text_cursor()
+
         for match in _WORD.finditer(self._rows[pos.row].text):
             if match.start() <= pos.col <= match.end():
                 return match.group()
+
         return ""
 
     def copied_text(self) -> str:
@@ -297,6 +314,7 @@ class DiffView(QPlainTextEdit):
     def _set_primary(self) -> None:
         """Linux's primary selection gets the code too, not the view's raw text."""
         clipboard = QGuiApplication.clipboard()
+
         if clipboard.supportsSelection() and self.text_range() is not None:
             clipboard.setText(self.copied_text(), QClipboard.Mode.Selection)
 
@@ -314,6 +332,7 @@ class DiffView(QPlainTextEdit):
     def _text_selection_changed(self) -> None:
         if self.textCursor().hasSelection():
             self.selection.clear()  # one selection at a time
+
         if self._has_folds:
             self.viewport().update()  # a fold row inside it is filled
             self.gutter.update()
@@ -321,8 +340,10 @@ class DiffView(QPlainTextEdit):
     def _word_span(self, pos: QPoint) -> tuple[int, int]:
         cursor = self.cursorForPosition(pos)
         cursor.select(QTextCursor.SelectionType.WordUnderCursor)
+
         if cursor.hasSelection():
             return cursor.selectionStart(), cursor.selectionEnd()
+
         at = self.cursorForPosition(pos).position()
         return at, at
 
@@ -330,15 +351,18 @@ class DiffView(QPlainTextEdit):
         """A Ctrl-drag is at ``pos``: from its first word to the word there."""
         if self._words is None:
             return
+
         start, end = self._words
         word_start, word_end = self._word_span(pos)
         cursor = QTextCursor(self.document())
+
         if word_start < start:
             cursor.setPosition(end)
             cursor.setPosition(word_start, QTextCursor.MoveMode.KeepAnchor)
         else:
             cursor.setPosition(start)
             cursor.setPosition(max(end, word_end), QTextCursor.MoveMode.KeepAnchor)
+
         self.setTextCursor(cursor)
 
     def _on_button(self, n: int) -> None:
@@ -349,6 +373,7 @@ class DiffView(QPlainTextEdit):
     def _selection_changed(self) -> None:
         if self.selection:
             self.clear_text_selection()  # one selection at a time
+
         self.viewport().update()
         self.gutter.update()
 
@@ -369,16 +394,20 @@ class DiffView(QPlainTextEdit):
         for n, _row, top, height in self.visible_rows(QRect(0, y, 1, 1)):
             if top <= y < top + height:
                 return n
+
         return None
 
     def background(self, n: int, row: DiffRow) -> QColor | None:
         """Row ``n``'s background, or None for the view's own."""
         if n in self.selection:
             return self._selected_bg.get(row.kind)
+
         if row.kind is RowKind.FOLD:
             span = self.text_range()
+
             if span is not None and n in touched_rows(self._rows, *span):
                 return self._text_selection_bg  # its hidden lines are selected too
+
         return self._backgrounds.get(row.kind)
 
     def visible_rows(self, rect: QRect) -> Iterator[tuple[int, DiffRow, float, float]]:
@@ -386,10 +415,13 @@ class DiffView(QPlainTextEdit):
         ``rect``'s bottom, in the viewport's (and the gutter's) coordinates."""
         block = self.firstVisibleBlock()
         offset = self.contentOffset()
+
         while block.isValid() and block.blockNumber() < len(self._rows):
             geometry = self.blockBoundingGeometry(block).translated(offset)
+
             if geometry.top() > rect.bottom():
                 break
+
             n = block.blockNumber()
             yield n, self._rows[n], geometry.top(), geometry.height()
             block = block.next()
@@ -400,9 +432,11 @@ class DiffView(QPlainTextEdit):
         """The hunk whose header link is at ``pos`` (viewport coordinates)."""
         if not self._link:
             return None
+
         for _n, row, top, height in self.visible_rows(self.viewport().rect()):
             if row.kind is RowKind.HUNK and self._link_rect(top, height).contains(pos):
                 return row.hunk
+
         return None
 
     def _link_rect(self, top: float, height: float) -> QRect:
@@ -416,46 +450,58 @@ class DiffView(QPlainTextEdit):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         pos = event.position().toPoint()
+
         if event.button() is Qt.MouseButton.RightButton:
             if not self.textCursor().hasSelection():  # keep a selection for its menu
                 self.setTextCursor(self.cursorForPosition(pos))
+
             super().mousePressEvent(event)
             return
+
         if event.button() is not Qt.MouseButton.LeftButton:
             super().mousePressEvent(event)
             return
+
         hunk = self.link_at(pos)
         row = self.row_at(pos)
+
         if hunk is not None:
             self.hunk_clicked.emit(hunk)
             event.accept()
             return
+
         if row is not None and row.kind is RowKind.FOLD:
             self.fold_clicked.emit(row.fold)
             event.accept()
             return
+
         self.selection.clear()  # one selection at a time
         modifiers = event.modifiers()
+
         if modifiers & Qt.KeyboardModifier.ControlModifier:  # word by word
             self.setFocus(Qt.FocusReason.MouseFocusReason)
             self._words = self._word_span(pos)
             self._select_words(pos)
             event.accept()
             return
+
         if not modifiers & Qt.KeyboardModifier.ShiftModifier:
             # Start afresh at the click, so a press inside the old selection
             # selects anew rather than dragging the text away.
             self.setTextCursor(self.cursorForPosition(pos))
+
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         pos = event.position().toPoint()
+
         if event.buttons() & Qt.MouseButton.LeftButton:
             if self._words is not None:
                 self._select_words(pos)
                 self.ensureCursorVisible()
             else:
                 super().mouseMoveEvent(event)
+
         self.gutter.set_hover(self.row_number_at(pos.y()))
         self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if self._clicks_through(pos)
                                   else Qt.CursorShape.IBeamCursor)
@@ -479,14 +525,18 @@ class DiffView(QPlainTextEdit):
     def viewportEvent(self, event: QEvent) -> bool:
         if event.type() is QEvent.Type.Leave:
             self.gutter.set_hover(None)
+
         if event.type() is QEvent.Type.ToolTip and self._hunk_tooltip and not self._link:
             help_event: QHelpEvent = event  # type: ignore[assignment]
             row = self.row_at(help_event.pos())
+
             if row is not None and row.kind is RowKind.HUNK:
                 QToolTip.showText(help_event.globalPos(), self._hunk_tooltip, self.viewport())
             else:
                 QToolTip.hideText()
+
             return True
+
         return super().viewportEvent(event)
 
     # ---- theme and painting --------------------------------------------------
@@ -534,37 +584,49 @@ class DiffView(QPlainTextEdit):
         # QPlainTextEdit doesn't fill behind its text, so these show through.
         painter = QPainter(self.viewport())
         width = self.viewport().width()
+
         for n, row, top, height in self.visible_rows(event.rect()):
             color = self.background(n, row)
+
             if color is not None:
                 painter.fillRect(QRectF(0, top, width, height), color)
+
             if n in self._partners:
                 self._paint_words(painter, n, row, top, height)
+
             found = self._find_spans.get(n)
+
             if found:
                 for rect in self.span_rects(n, found, top, height):
                     painter.fillRect(rect, self._find_bg)
+
         painter.end()
         super().paintEvent(event)
+
         if self.selection:
             painter = QPainter(self.viewport())
             self.selection.paint_outlines(painter, event.rect(), self._outline)
             painter.end()
+
         if self._find_current is not None:
             self._paint_find_current(event)
+
         if self._link:
             self._paint_links(event)
 
     def _paint_find_current(self, event: QPaintEvent) -> None:
         """The current Find match's outline, over the text and its selection."""
         row, start, end = self._find_current  # type: ignore[misc]
+
         for n, _row, top, height in self.visible_rows(event.rect()):
             if n == row:
                 painter = QPainter(self.viewport())
                 painter.setPen(QPen(self._find_outline, _FIND_OUTLINE))
                 half = _FIND_OUTLINE / 2
+
                 for rect in self.span_rects(n, ((start, end),), top, height):
                     painter.drawRect(rect.adjusted(half, half, -half, -half))
+
                 painter.end()
                 return
 
@@ -572,15 +634,20 @@ class DiffView(QPlainTextEdit):
         """Row ``n``'s changed character ranges (none if it isn't paired, or its
         pair has too little in common); worked out once per ``set_rows``."""
         spans = self._spans.get(n)
+
         if spans is None:
             row, partner = self._rows[n], self._partners.get(n)
             spans = ()
+
             if partner is not None:
                 removed = row.kind is RowKind.REMOVED
                 both = word_spans(row.text, partner) if removed else word_spans(partner, row.text)
+
                 if both is not None:
                     spans = both[0] if removed else both[1]
+
             self._spans[n] = spans
+
         return spans
 
     def word_rects(self, n: int, top: float, height: float) -> list[QRectF]:
@@ -591,24 +658,31 @@ class DiffView(QPlainTextEdit):
         """Where character ranges ``spans`` of row ``n`` are, in viewport coordinates."""
         if not spans:
             return []
+
         block = self.document().findBlockByNumber(n)
         line = block.layout().lineAt(0)
+
         if not line.isValid():
             return []
+
         left = self.blockBoundingGeometry(block).translated(self.contentOffset()).left()
         text = self._rows[n].text
         rects = []
+
         for start, end in spans:
             x0 = line.cursorToX(_utf16(text, start))[0]
             x1 = line.cursorToX(_utf16(text, end))[0]
             rects.append(QRectF(left + x0, top, x1 - x0, height))
+
         return rects
 
     def _paint_words(self, painter: QPainter, n: int, row: DiffRow,
                      top: float, height: float) -> None:
         color = self._word_bg.get(row.kind)
+
         if color is None:
             return
+
         for rect in self.word_rects(n, top, height):
             painter.fillRect(rect, color)
 
@@ -618,24 +692,30 @@ class DiffView(QPlainTextEdit):
         painter.setFont(self.font())
         painter.setPen(self._link_color)
         background = self._backgrounds.get(RowKind.HUNK, self._base)
+
         for _n, row, top, height in self.visible_rows(event.rect()):
             if row.kind is RowKind.HUNK:
                 rect = self._link_rect(top, height)
                 painter.fillRect(rect, background)
                 painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self._link)
+
         painter.end()
 
     def _color_text(self) -> None:
         """Colour the text of hunk headers, notes and folds (there are few of them)."""
         if not self._rows:
             return
+
         doc = self.document()
         cursor = QTextCursor(doc)
         cursor.beginEditBlock()
+
         for n, row in enumerate(self._rows):
             color = self._text_colors.get(row.kind)
+
             if color is None:
                 continue
+
             block = doc.findBlockByNumber(n)
             cursor.setPosition(block.position())
             cursor.setPosition(block.position() + block.length() - 1,
@@ -643,6 +723,7 @@ class DiffView(QPlainTextEdit):
             fmt = QTextCharFormat()
             fmt.setForeground(color)
             cursor.mergeCharFormat(fmt)
+
         cursor.endEditBlock()
 
     # ---- the gutter's place ----------------------------------------------------
@@ -666,6 +747,7 @@ class DiffView(QPlainTextEdit):
     def _scroll_gutter(self, rect: QRect, dy: int) -> None:
         if dy:
             self.gutter.scroll(0, dy)
+
             if self.gutter.hover is not None:  # another row is under the pointer now
                 y = self.viewport().mapFromGlobal(QCursor.pos()).y()
                 self.gutter.set_hover(self.row_number_at(y))
@@ -692,16 +774,20 @@ def _nearest(rows: Sequence[DiffRow], key: LineKey) -> int | None:
     first row after it."""
     _kind, old, new = key
     after = None
+
     for n, row in enumerate(rows):
         if _line_key(row) == key:
             return n
+
         if after is None and (
                 (new is not None and row.new_no is not None and row.new_no >= new)
                 or (new is None and old is not None and row.old_no is not None
                     and row.old_no >= old)):
             after = n
+
     if after and rows[after - 1].kind is RowKind.FOLD:
         return after - 1
+
     return after
 
 
@@ -715,9 +801,13 @@ def _from_utf16(text: str, u: int) -> int:
     """The index into ``text`` of Qt's position ``u`` (the inverse of ``_utf16``)."""
     if text.isascii():
         return u
+
     units = 0
+
     for i, ch in enumerate(text):
         if units >= u:
             return i
+
         units += 2 if ord(ch) > 0xFFFF else 1
+
     return len(text)

@@ -159,11 +159,13 @@ def whole_diff(n, changed):
     """A whole-file diff of ``n`` lines, the lines numbered in ``changed`` (from 1)
     replaced, cut into hunks as the worker does."""
     lines = []
+
     for i in range(1, n + 1):
         if i in changed:
             lines += [DiffLine(R, i, None, f"old {i}"), DiffLine(A, None, i, f"new {i}")]
         else:
             lines.append(DiffLine(C, i, i, f"line {i}"))
+
     return split_hunks(FileDiff("f", (Hunk(f"@@ -1,{n} +1,{n} @@", 1, 1, tuple(lines)),)))
 
 
@@ -185,6 +187,7 @@ class WholeRowsTests(unittest.TestCase):
         rows = whole_rows(self.DIFF, "slim")
         found = self.headers(rows)
         self.assertEqual([(t, h) for _n, t, h in found], [("", 0), ("", 1)])
+
         for n, _t, _h in found:
             self.assertIs(rows[n + 1].kind, K.REMOVED)
             self.assertIs(rows[n - 1].kind, K.CONTEXT)
@@ -199,6 +202,7 @@ class WholeRowsTests(unittest.TestCase):
             left, right = whole_split_rows(self.DIFF, headers)
             self.assertEqual(len(left), len(right))
             self.assertEqual(self.headers(left), self.headers(right))
+
         left, right = whole_split_rows(self.DIFF, "slim")
         n = self.headers(left)[0][0]
         self.assertEqual((left[n + 1].kind, right[n + 1].kind), (K.REMOVED, K.ADDED))

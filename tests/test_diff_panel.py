@@ -122,6 +122,7 @@ class DiffPanelTests(unittest.TestCase):
         wait_idle(self.session)
         side_by_side = self.ctx.actions.side_by_side_diff
         side_by_side.setChecked(True)
+
         for file, why in ((FileSelection("new.txt", FileSource.WORKTREE), "added"),
                           (B, "deleted"),
                           (FileSelection("c.txt", FileSource.COMMIT, sha), "added")):
@@ -130,6 +131,7 @@ class DiffPanelTests(unittest.TestCase):
                 self.assertEqual(self.page(), "unified")
                 self.assertEqual(self.hint(), f"Unified: whole file {why}")
                 self.assertTrue(side_by_side.isChecked())
+
         self.select(A)  # changes on both sides: side by side again
         self.assertEqual(self.page(), "split")
         self.assertEqual(self.hint(), "")
@@ -212,10 +214,13 @@ class DiffPanelTests(unittest.TestCase):
     def test_loading_shows_after_a_delay(self):
         with mock.patch.object(diff_panel, "LOADING_DELAY_MS", 0):
             panel = self.make_panel()
+
         self.ctx.selection.file = B
+
         while self.session.busy:  # the timer fires before the worker is done… or not
             QCoreApplication.processEvents()
             QThread.msleep(1)
+
         QCoreApplication.processEvents()
         self.assertEqual(self.page(panel), "unified")  # the result replaces it
         panel._loading.timeout.emit()  # as if the worker were slow
@@ -246,8 +251,10 @@ class DiffPanelHunkTests(unittest.TestCase):
         commit_file(self.repo, "a.txt", base, "first")
         # Two hunks: lines 5 to 40 changed (a long one), and line 190.
         changed = base.replace("line 5\n", "FIVE\n").replace("line 190\n", "NINETY\n")
+
         for n in range(6, 41):
             changed = changed.replace(f"line {n}\n", f"LINE {n}\n")
+
         (self.repo / "a.txt").write_text(changed)
         (self.repo / "new.txt").write_text("one\ntwo\n")
         self.ctx = make_panel_context()
@@ -550,12 +557,14 @@ class DiffPanelHunkTests(unittest.TestCase):
         menu = self.menu(view, len(view.rows) - 2)  # the selection, in the second hunk
         sub = next(a.menu() for a in menu.actions() if a.text() == "Copy as Patch")
         self.assertEqual([a.text() for a in sub.actions()], COPY_ENTRIES)
+
         for entry, lines in (("Hunk", hunk_lines(diff, 1)),
                              ("Selected Lines", view.selected_lines()),
                              ("File", all_lines(diff))):
             QApplication.clipboard().clear()
             self.trigger_patch(menu, "Copy as Patch", entry)
             self.assertEqual(QApplication.clipboard().text(), copy_patch(diff, lines), entry)
+
         self.assertIn("-line 5\n+FIVE\n line 6\n", copy_patch(diff, view.selected_lines()))
 
     def test_a_commits_diff_copies_as_a_patch(self):
@@ -592,6 +601,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         menu = self.menu(self.panel._unified, 1)
         actions = [a for a in menu.actions() if a.text() in PATCH_ENTRIES]
         self.assertEqual(len(actions), 2)
+
         for action in actions:
             self.assertFalse(action.isEnabled())
             self.assertIn("renamed", action.toolTip())
@@ -639,8 +649,10 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_a_failed_save_says_why(self):
         self.select("a.txt")
+
         with mock.patch("rzgit.ui.save_dialog.QMessageBox.warning") as warning:
             self.save_from_menu("File…", Path(self._tmp.name) / "no such folder" / "x.patch")
+
         self.assertEqual(warning.call_count, 1)
         self.assertIn("Couldn't save", warning.call_args.args[2])
         self.assertIsNone(self.ctx.saver.saver.folder("patch"))
@@ -734,9 +746,11 @@ class DiffPanelWholeFileTests(unittest.TestCase):
     def test_hunk_headers_full_slim_and_off(self):
         self.whole()
         header_texts = {}
+
         for mode in HunkHeaders:
             self.actions.hunk_headers[mode].setChecked(True)
             header_texts[mode] = [r.text for r in self.view().rows if r.kind is RowKind.HUNK]
+
         self.assertEqual(header_texts[HunkHeaders.FULL],
                          [h.header for h in self.session.diff.hunks])
         self.assertEqual(header_texts[HunkHeaders.SLIM], ["", ""])
@@ -954,6 +968,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
     def test_the_hunk_on_screen_keeps_its_height_and_the_selection_stays(self):
         self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 10)
         self.settle()
+
         for side_by_side in (False, True):
             with self.subTest(side_by_side=side_by_side):
                 self.actions.side_by_side_diff.setChecked(side_by_side)
@@ -963,20 +978,26 @@ class DiffPanelWholeFileTests(unittest.TestCase):
                 seventy = next(n for n, r in enumerate(view.rows) if r.text == "SEVENTY")
                 view.selection.set_rows([seventy])
                 second = self.header_rows(view)[1]
+
                 for v in views:
                     v.verticalScrollBar().setValue(second - 3)  # its header 3 rows down
+
                 self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 20)
                 self.settle()
+
                 for v in views:
                     self.assertEqual(self.first_row(v), self.header_rows(v)[1] - 3)
+
                 self.assertEqual([view.rows[n].text for n in view.selection.rows], ["SEVENTY"])
                 self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 10)
                 self.settle()
 
     def test_the_whole_file_ignores_the_context_lines(self):
         self.whole()
+
         with mock.patch.object(self.session, "request_diff") as request:
             self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 10)
+
         request.assert_not_called()
         self.assertIsNone(self.session.diff_context)
         self.whole(False)  # read at the new count

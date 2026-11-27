@@ -68,9 +68,12 @@ class CommitGraph:
         if it hasn't been yet."""
         if not 0 <= index < len(self._commits):
             raise IndexError(index)
+
         rows = self._rows
+
         while len(rows) <= index:
             rows.append(self._step(self._commits[len(rows)]))
+
         return rows[index]
 
     @property
@@ -85,17 +88,21 @@ class CommitGraph:
         lane = self._waiting_for(commit.sha)
         # Lines only change lane in a bottom half: the top half is straight down.
         upper = tuple((i, i, colors[i]) for i, s in enumerate(lanes) if s is not None)
+
         if lane < 0:  # a branch tip
             lane = self._free_lane()
             colors[lane] = self._new_color(lane)
+
         color = colors[lane]
         lanes[lane] = None
         lower: list[Line] = []
         done: set[int] = set()  # lanes this row has drawn the bottom half of
         parents = tuple(dict.fromkeys(commit.parents))  # a parent named twice is one line
+
         if parents:
             first = parents[0]
             other = self._waiting_for(first)
+
             if other < 0:  # the first parent continues in this lane
                 lanes[lane] = first
                 lower.append((lane, lane, color))
@@ -106,19 +113,25 @@ class CommitGraph:
                 lanes[lane], lanes[other] = first, None
                 lower += [(lane, lane, color), (other, lane, colors[other])]
                 done |= {lane, other}
+
         for parent in parents[1:]:
             target = self._waiting_for(parent)
+
             if target < 0:
                 target = self._free_lane()
                 lanes[target] = parent
                 colors[target] = self._new_color(target)
                 done.add(target)
+
             lower.append((lane, target, colors[target]))
+
         lower.extend((i, i, colors[i]) for i, s in enumerate(lanes)
                      if s is not None and i not in done)
+
         while lanes and lanes[-1] is None:
             lanes.pop()
             colors.pop()
+
         return GraphRow(lane, color, upper, tuple(lower))
 
     def _waiting_for(self, sha: str) -> int:
@@ -132,10 +145,12 @@ class CommitGraph:
         """The leftmost free lane, made if there is none. It's marked taken (with
         an empty sha) until the caller says what it waits for."""
         lanes = self._lanes
+
         for i, s in enumerate(lanes):
             if s is None:
                 lanes[i] = ""
                 return i
+
         lanes.append("")
         self._lane_colors.append(0)
         return len(lanes) - 1

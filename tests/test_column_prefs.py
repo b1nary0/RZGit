@@ -77,16 +77,20 @@ class ColumnPrefsTests(unittest.TestCase):
     def test_malformed_widths_are_dropped(self):
         self.settings.column_prefs = {"stash": {"widths": {"Age": "wide"}},
                                       "files": {"widths": {"Status": 40}}}
+
         with self.assertLogs("rzgit.core.column_prefs", "WARNING"):
             prefs = ColumnPrefs(self.settings)
+
         self.assertEqual(prefs.widths("stash"), {})
         self.assertEqual(prefs.widths("files"), {"Status": 40})
 
     def test_malformed_entries_are_dropped(self):
         self.settings.column_prefs = {"stash": {"hidden": ["Age"]}, "files": {"hidden": "Status"},
                                       "history": [1]}
+
         with self.assertLogs("rzgit.core.column_prefs", "WARNING"):
             prefs = ColumnPrefs(self.settings)
+
         self.assertEqual(prefs.hidden("stash"), {"Age"})
         self.assertEqual(prefs.hidden("files"), frozenset())
         self.assertEqual(prefs.hidden("history"), frozenset())

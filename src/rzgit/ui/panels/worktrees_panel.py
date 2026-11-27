@@ -54,8 +54,10 @@ PATH_MAX_CHARS = 48  # the path column fits its text up to about this; it elides
 def short_path(path: str, home: str | None = None) -> str:
     """``path`` with the home folder as ``~``."""
     home = (home if home is not None else os.path.expanduser("~")).rstrip("/")
+
     if home and (path == home or path.startswith(home + "/")):
         return "~" + path[len(home):]
+
     return path
 
 
@@ -64,6 +66,7 @@ def branch_text(worktree: Worktree) -> str:
         return worktree.branch
     if worktree.head is None:
         return "(no commits)"
+
     return f"detached at {worktree.head[:8]}"
 
 
@@ -77,6 +80,7 @@ def state_text(worktree: Worktree, state: WorktreeState | None) -> str:
         text = "clean"
     else:
         text = f"{state.changed:,} changed file" + ("" if state.changed == 1 else "s")
+
     return text + (" · locked" if worktree.locked else "")
 
 
@@ -84,11 +88,15 @@ def sync_text(state: WorktreeState | None) -> str:
     """``↑2 ↓1``, leaving out a count of 0: nothing when even or without an upstream."""
     if state is None:
         return ""
+
     parts = []
+
     if state.ahead:
         parts.append(f"↑{state.ahead}")
+
     if state.behind:
         parts.append(f"↓{state.behind}")
+
     return " ".join(parts)
 
 
@@ -101,11 +109,15 @@ def sync_tooltip(state: WorktreeState | None) -> str:
         return f"{state.upstream} is gone"
     if not state.ahead and not state.behind:
         return f"up to date with {state.upstream}"
+
     parts = []
+
     if state.ahead:
         parts.append(f"{state.ahead} ahead of")
+
     if state.behind:
         parts.append(f"{state.behind} behind")
+
     return f"{', '.join(parts)} {state.upstream}"
 
 
@@ -175,6 +187,7 @@ class WorktreesPanel(Panel):
                                  self.sort.menuAction()))
 
         self._muted = QColor(self.ctx.theme.current.colors.text_muted)
+
         if (reader := self.ctx.worktrees) is not None:
             reader.worktrees_changed.connect(self._render)
             reader.state_changed.connect(self._render_state)
@@ -182,6 +195,7 @@ class WorktreesPanel(Panel):
             # Read only while this panel exists (spec §4.4).
             self.destroyed.connect(lambda _obj=None: reader.detach())  # not self: it's gone
             reader.attach()
+
         self.ctx.session.repo_changed.connect(self._render)
         self._render()
 
@@ -230,33 +244,43 @@ class WorktreesPanel(Panel):
         self.set_header(f"{self.title} ({len(worktrees):,})" if worktrees else self.title)
         self.set_collapsed(len(worktrees) <= 1 and not error)  # nothing to choose from
         tree = self._tree
+
         if tree is None:
             if self.collapsed:
                 self._update_actions()
                 return
+
             tree = self._build_list()
+
         selected = self.selected_path()
         owner = self._owner_path()
         blocked = tree.blockSignals(True)
+
         try:
             tree.clear()
+
             for worktree in self.sort.apply(worktrees):
                 item = QTreeWidgetItem(
                     [worktree.name, branch_text(worktree), "", "", short_path(worktree.path)])
                 item.setData(NAME, _PATH_ROLE, worktree.path)
+
                 if worktree.path == owner:
                     font = item.font(NAME)
                     font.setBold(True)
                     item.setFont(NAME, font)
+
                 for column in _MUTED:
                     item.setForeground(column, self._muted)
+
                 tree.addTopLevelItem(item)
                 self._fill_state(item, worktree)
+
                 if worktree.path == selected:
                     item.setSelected(True)
                     tree.setCurrentItem(item)
         finally:
             tree.blockSignals(blocked)
+
         self._fit_columns()
         tree.setVisible(bool(worktrees))
         self._placeholder.setVisible(not worktrees)
@@ -264,6 +288,7 @@ class WorktreesPanel(Panel):
 
     def _on_sorted(self) -> None:
         self._render()
+
         if self._tree is not None and (item := self._selected_item()) is not None:
             self._tree.scrollToItem(item)
 
@@ -276,6 +301,7 @@ class WorktreesPanel(Panel):
         the list doesn't move when the window is activated (spec §5.4)."""
         if self.is_owner(worktree):
             return float("inf")
+
         at = self.ctx.recent.last_opened(worktree.path)
         return NEVER_USED if at is None else at
 
@@ -290,17 +316,22 @@ class WorktreesPanel(Panel):
         item.setText(SYNC, sync_text(state))
         tip = f"{worktree.path}{THIS_WINDOW if worktree.path == self._owner_path() else ''}"
         tip += f"\n{branch_text(worktree)}"
+
         if worktree.locked:
             tip += "\nlocked" + (f": {worktree.lock_reason}" if worktree.lock_reason else "")
+
         for column in (NAME, BRANCH, STATE, PATH):
             item.setToolTip(column, tip)
+
         item.setToolTip(SYNC, sync_tooltip(state) or tip)
 
     def _render_state(self, path: str, _state: object) -> None:
         if self._tree is None or self._labels is None:
             return
+
         for row in range(self._tree.topLevelItemCount()):
             item = self._tree.topLevelItem(row)
+
             if item.data(NAME, _PATH_ROLE) == path and (worktree := self.worktree_at(item)):
                 self._fill_state(item, worktree)
                 self._labels.fit(STATE)
@@ -311,19 +342,25 @@ class WorktreesPanel(Panel):
         """The others fit their text; the name takes the rest (spec §5.2). A long
         path is capped, so the name keeps room."""
         assert self._tree is not None and self._labels is not None
+
         for column in (BRANCH, STATE, SYNC):
             self._labels.fit(column)
+
         cap = self._tree.fontMetrics().averageCharWidth() * PATH_MAX_CHARS
         natural = max(self._tree.sizeHintForColumn(PATH), self._labels.sectionSizeHint(PATH))
         self._labels.set_fitted(PATH, min(natural, cap))
 
     def apply_theme(self, theme: AppTheme) -> None:
         self._muted = QColor(theme.colors.text_muted)
+
         if self._tree is None or self._labels is None:
             return  # the list takes the theme when it's built
+
         self._labels.set_theme(theme)
+
         for row in range(self._tree.topLevelItemCount()):
             item = self._tree.topLevelItem(row)
+
             for column in _MUTED:
                 item.setForeground(column, self._muted)
 
@@ -340,6 +377,7 @@ class WorktreesPanel(Panel):
     def worktree_at(self, item: QTreeWidgetItem | None) -> Worktree | None:
         if item is None:
             return None
+
         path = item.data(NAME, _PATH_ROLE)
         return next((w for w in self.worktrees if w.path == path), None)
 
@@ -352,12 +390,14 @@ class WorktreesPanel(Panel):
 
     def _open(self, item: QTreeWidgetItem | None) -> None:
         worktree = self.worktree_at(item)
+
         if worktree is not None and not worktree.missing:
             self.ctx.actions.request_open_worktree(worktree.path)
 
     def _show_menu(self, pos: QPoint) -> None:
         assert self._tree is not None  # it sent the request
         worktree = self.worktree_at(self._tree.itemAt(pos))
+
         if worktree is not None:
             self.menu_for(worktree).exec(self._tree.viewport().mapToGlobal(pos))
 
@@ -372,12 +412,14 @@ class WorktreesPanel(Panel):
         here.setEnabled(not worktree.missing and worktree.path != self._owner_path())
         here.triggered.connect(lambda _=False: actions.request_open_worktree_here(worktree.path))
         menu.addSeparator()
+
         for text, op in ((OPEN_FOLDER, WorktreeOp.OPEN_FOLDER),
                          (OPEN_TERMINAL, WorktreeOp.OPEN_TERMINAL)):
             action = menu.addAction(text)
             action.setEnabled(not worktree.missing)
             action.triggered.connect(
                 lambda _=False, op=op: actions.request_worktree(op, worktree.path))
+
         menu.addSeparator()
         blocked = self.cant_remove(worktree)
         remove = menu.addAction(REMOVE + (f" ({blocked})" if blocked else ""))
@@ -394,6 +436,7 @@ class WorktreesPanel(Panel):
             return "this window"
         if worktree.locked:
             return "locked"
+
         return None
 
     def _refresh(self) -> None:

@@ -37,11 +37,13 @@ class Clones:
         seed = make_repo(self.tmp / "seed")
         commit_file(seed, "a.txt", "1\n2\n3\n", "first")
         git(self.tmp, "clone", "-q", "--bare", str(seed), "origin.git")
+
         for name in ("repo", "other"):
             git(self.tmp, "clone", "-q", "origin.git", name)
             git(self.tmp / name, "config", "user.name", "Test User")
             git(self.tmp / name, "config", "user.email", "test@example.com")
             git(self.tmp / name, "config", "commit.gpgsign", "false")
+
         self.path, self.other = self.tmp / "repo", self.tmp / "other"
 
     def push_from_other(self, name="b.txt", content="b", message="theirs"):
@@ -122,9 +124,11 @@ class PullCommandTests(Clones, unittest.TestCase):
         self.push_from_other("a.txt", "theirs\n", "theirs")
         commit_file(self.path, "a.txt", "ours\n", "ours")
         before = self.head()
+
         for mode in (PullMode.MERGE, PullMode.REBASE):
             with self.assertRaises(GitError) as caught:
                 self.pull(mode)
+
             self.assertIn("aborted, so nothing changed", str(caught.exception))
             self.assertEqual(self.head(), before)
             self.assertEqual(git(self.path, "status", "--porcelain"), "")
@@ -133,8 +137,10 @@ class PullCommandTests(Clones, unittest.TestCase):
         self.push_from_other()
         git(self.path, "switch", "-q", "-c", "other", "--track", "origin/main")
         git(self.path, "reset", "-q", "--hard", "main")  # behind its upstream too
+
         with self.assertRaises(GitError):
             self.pull(branch="main")
+
         self.assertNotEqual(self.head("main"), self.head("origin/main"))
         self.assertNotEqual(self.head("other"), self.head("origin/main"))
 
@@ -165,8 +171,10 @@ class PullCommandTests(Clones, unittest.TestCase):
         self.push_from_other("a.txt", "theirs\n", "theirs")
         commit_file(self.path, "a.txt", "ours\n", "ours")
         (self.path / "b.txt").write_text("mine")
+
         with self.assertRaises(GitError):
             self.pull(PullMode.MERGE, stash=True)
+
         self.assertEqual(git(self.path, "stash", "list"), "")
         self.assertEqual(git(self.path, "status", "--porcelain"), "?? b.txt\n")
 
@@ -174,17 +182,21 @@ class PullCommandTests(Clones, unittest.TestCase):
         self.diverge()
         (self.path / "a.txt").write_text("mine\n")
         before = self.head()
+
         with self.assertRaises(GitError):
             self.pull(PullMode.REBASE)
+
         self.assertEqual(self.head(), before)
         self.assertEqual((self.path / "a.txt").read_text(), "mine\n")
 
     def test_the_rebase_default(self):
         self.assertFalse(self.repo.pull_rebases("main"))
+
         for value, rebases in (("true", True), ("merges", True), ("interactive", True),
                                ("false", False)):
             git(self.path, "config", "pull.rebase", value)
             self.assertEqual(self.repo.pull_rebases("main"), rebases, value)
+
         git(self.path, "config", "pull.rebase", "true")
         git(self.path, "config", "branch.main.rebase", "false")  # the branch's wins
         self.assertFalse(self.repo.pull_rebases("main"))
@@ -311,12 +323,14 @@ class SessionPullTests(Clones, unittest.TestCase):
         script = self.tmp / "fake-ssh"
         script.write_text("#!/bin/sh\nexec sleep 30\n")
         script.chmod(0o755)
+
         with mock.patch.dict("os.environ", {"GIT_SSH_COMMAND": str(script)}):
             (self.path / "a.txt").write_text("mine\n")
             before = self.head()
             self.session.pull(stash=True)
             self.session.cancel_network()
             wait_network(self.session)
+
         self.assertEqual(self.head(), before)
         self.assertEqual(git(self.path, "stash", "list"), "")
         self.assertEqual(self.rec.values("error_occurred"), [])
@@ -359,6 +373,7 @@ class PullActionTests(unittest.TestCase):
         self.session.open(self.repo)
         wait_idle(self.session)
         self.assertFalse(pull.isEnabled())  # no upstream
+
         with mock.patch.object(type(self.session), "branches",
                                (Branch("main", True, upstream="origin/main", ahead=0,
                                        behind=3, remote="origin"),)):
@@ -368,12 +383,14 @@ class PullActionTests(unittest.TestCase):
                              ("&Pull ↓3", "Pull origin/main into main"))
             # RZG-94: the button has the text without it, and the count apart.
             self.assertEqual((pull.iconText(), upstream_count(pull)), ("Pull", "↓3"))
+
         with mock.patch.object(type(self.session), "branches",
                                (Branch("main", True, upstream="origin/main", ahead=1,
                                        behind=0, remote="origin"),)):
             self.session.branches_changed.emit(())
             self.assertEqual(pull.text(), "&Pull")
             self.assertEqual((pull.iconText(), upstream_count(pull)), ("Pull", ""))
+
         with mock.patch.object(type(self.session), "branches",  # its upstream is gone
                                (Branch("main", True, upstream="origin/main", remote="origin"),)):
             self.session.branches_changed.emit(())
@@ -387,6 +404,7 @@ class PullActionTests(unittest.TestCase):
         requested = []
         self.actions.pull_requested.connect(lambda: requested.append(True))
         pull, fetch = self.actions.pull, self.actions.fetch
+
         with mock.patch.object(type(self.session), "branches", branches), \
                 mock.patch.object(type(self.session), "remotes", ("origin",)), \
                 mock.patch.object(self.session, "cancel_network") as cancel:
@@ -394,6 +412,7 @@ class PullActionTests(unittest.TestCase):
             pull.trigger()
             self.assertEqual(requested, [True])
             pulling = NetworkCommand(NetworkKind.PULL, remote="origin", branch="main")
+
             with mock.patch.object(type(self.session), "network", pulling):
                 self.session.network_changed.emit(pulling)
                 self.assertEqual((pull.text(), pull.toolTip(), pull.isEnabled()),
@@ -404,13 +423,16 @@ class PullActionTests(unittest.TestCase):
                 cancel.assert_called_once_with()
                 fetch.trigger()  # disabled: nothing
                 cancel.assert_called_once_with()
+
             fetching = NetworkCommand(NetworkKind.FETCH)
+
             with mock.patch.object(type(self.session), "network", fetching):
                 self.session.network_changed.emit(fetching)
                 self.assertFalse(pull.isEnabled())
                 self.assertEqual(pull.text(), "&Pull ↓1")
                 self.assertEqual((pull.iconText(), upstream_count(pull)), ("Pull", "↓1"))
                 self.assertTrue(fetch.isEnabled())
+
             self.assertEqual(requested, [True])
             self.session.network_changed.emit(None)
             self.assertTrue(pull.isEnabled() and fetch.isEnabled())
@@ -444,11 +466,13 @@ class PullDialogsTests(unittest.TestCase):
 
     def run_pull(self, *answers):
         self.answers = list(answers)
+
         with mock.patch.object(self.dialogs, "ask", side_effect=self.fake_ask):
             self.actions.pull_requested.emit()
 
     def run_diverged(self, command, diverged, *answers):
         self.answers = list(answers)
+
         with mock.patch.object(self.dialogs, "ask", side_effect=self.fake_ask):
             self.dialogs.diverged(command, diverged)
 
@@ -494,10 +518,12 @@ class PullDialogsTests(unittest.TestCase):
     def test_the_sessions_signal_reaches_the_box(self):
         session = RepoSession()
         self.addCleanup(session.shutdown)
+
         with mock.patch.object(PullDialogs, "diverged") as diverged:
             PullDialogs(self.window, session, self.actions)
             command, result = GitCommand(CommandKind.PULL, branch="main"), PullDiverged(1, 1, False)
             session.pull_diverged.emit(command, result)
+
         diverged.assert_called_once_with(command, result)
 
 

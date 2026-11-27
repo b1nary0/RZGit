@@ -68,8 +68,10 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle("RZGit")
         self.resize(1100, 700)
+
         if restore_geometry and (geometry := settings.window_geometry) is not None:
             self.restoreGeometry(geometry)
+
         # Before the panels are built, so the Diff panel starts in the saved view.
         ctx.actions.side_by_side_diff.setChecked(settings.side_by_side_diff)
         ctx.actions.whole_file_diff.setChecked(settings.whole_file_diff)
@@ -81,9 +83,11 @@ class MainWindow(QMainWindow):
         self._build_actions()
 
         session.repo_changed.connect(self._on_repo_changed)
+
         for signal in (session.head_changed, session.history_changed, session.status_changed,
                        session.commit_count_changed):
             signal.connect(self._update_status_bar)
+
         session.error_occurred.connect(self._show_error)
         session.notice_occurred.connect(self._show_notice)
         session.busy_changed.connect(self._busy_label.setVisible)
@@ -155,9 +159,11 @@ class MainWindow(QMainWindow):
         view_menu.addAction(actions.topo_order)
         view_menu.addSeparator()
         theme_menu = view_menu.addMenu("&Theme")
+
         for mode, action in actions.theme_modes.items():
             theme_menu.addAction(action)
             action.triggered.connect(lambda _checked=False, mode=mode: self.ctx.theme.set_mode(mode))
+
         theme_menu.addSeparator()
         theme_menu.addAction(actions.colour_blind)
         actions.colour_blind.toggled.connect(self.ctx.theme.set_colour_blind)
@@ -168,8 +174,10 @@ class MainWindow(QMainWindow):
         self.layout_host = LayoutHost(self.ctx)
         settings = self.settings
         state = restore_layout(settings.layout, settings.layout_preset)
+
         if state.area_of(HistoryPanel.panel_id) is Area.MAIN:  # opens on History (§6.3)
             state = state.with_current_tab(HistoryPanel.panel_id)
+
         self.layout_host.apply(state)
         self.setCentralWidget(self.layout_host)
         self.statusBar().showMessage("No repository open")
@@ -210,12 +218,14 @@ class MainWindow(QMainWindow):
         self.settings.theme_mode = self.ctx.theme.mode.value
         self.settings.colour_blind = self.ctx.theme.colour_blind
         super().closeEvent(event)
+
         if event.isAccepted():
             self.close_commit_windows()
             self.closed.emit()
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
+
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             # Another window may have changed the shared theme (§8.1).
             self._check_theme_actions()
@@ -240,6 +250,7 @@ class MainWindow(QMainWindow):
     def bring_to_front(self) -> None:
         if self.isMinimized():
             self.showNormal()
+
         self.show()
         self.raise_()
         self.activateWindow()
@@ -247,6 +258,7 @@ class MainWindow(QMainWindow):
     def discard_selected(self) -> None:
         """Discard the unstaged changes of the selected files, once confirmed."""
         paths = self.ctx.actions.selected(FileSource.WORKTREE)
+
         if paths and self.confirm_discard(paths):
             self.session.discard(paths)
 
@@ -271,6 +283,7 @@ class MainWindow(QMainWindow):
         """Amend ``last``? Asked only if it's pushed (spec §8)."""
         if not last.pushed:
             return True
+
         box = QMessageBox(QMessageBox.Icon.Warning, "Amend",
                           f"Amend {last.sha[:8]}, a pushed commit?", parent=self)
         box.setInformativeText(
@@ -284,8 +297,10 @@ class MainWindow(QMainWindow):
 
     def confirm_discard(self, paths: tuple[str, ...]) -> bool:
         shown = "\n".join(paths[:_LISTED])
+
         if len(paths) > _LISTED:
             shown += f"\n… and {len(paths) - _LISTED:,} more"
+
         files = "1 file" if len(paths) == 1 else f"{len(paths):,} files"
         box = QMessageBox(QMessageBox.Icon.Warning, "Discard Changes",
                           f"Discard the unstaged changes to {files}?", parent=self)
@@ -303,6 +318,7 @@ class MainWindow(QMainWindow):
         """Reopen the last repository, quietly: if it's gone, say so in the status bar
         and keep the setting (its drive may be back next time; spec §6.3)."""
         path = self.settings.last_repo
+
         if path and not self.session.open(path, report=False):
             self.statusBar().showMessage(f"Last repository not found: {path}")
 
@@ -325,15 +341,19 @@ class MainWindow(QMainWindow):
         that one and leave this window as it is (§8.1). False if it isn't a repo."""
         if self.windows is None:
             return self.session.open(path)
+
         try:
             repo = Repo(path)
         except GitError as exc:
             self._show_error(str(exc))
             return False
+
         other = self.windows.window_for(repo.root)
+
         if other is not None and other is not self:
             other.bring_to_front()
             return True
+
         return self.session.open(repo)
 
     def show_settings(self) -> None:
@@ -342,9 +362,11 @@ class MainWindow(QMainWindow):
         if self.windows is not None:
             self.windows.show_settings()
             return
+
         if self._settings_window is None:
             self._settings_window = SettingsWindow(self.ctx.prefs, self.ctx.theme)
             self.closed.connect(self._settings_window.close)
+
         show_window(self._settings_window)
 
     def open_in_window(self, path: str | Path) -> MainWindow | None:
@@ -352,12 +374,14 @@ class MainWindow(QMainWindow):
         Without other windows, ``path`` opens here."""
         if self.windows is None:
             return self if self.open_repo(path) else None
+
         return self.windows.open(path, from_window=self)
 
     def show_worktrees(self) -> None:
         """Show the Worktrees panel if it is hidden, and bring its tab to the front (§8)."""
         self.layout_host.show_panel(WorktreesPanel.panel_id)
         panel = self.layout_host.panels.get(WorktreesPanel.panel_id)
+
         if panel is not None:
             panel.request_activation()
 
@@ -372,9 +396,11 @@ class MainWindow(QMainWindow):
         if (window := self._commit_windows.get(commit.sha)) is None:
             if self.session.repo is None:
                 return None
+
             window = CommitWindow(commit, self.ctx, self.settings)
             self._commit_windows[commit.sha] = window
             window.closed.connect(lambda sha=commit.sha: self._commit_windows.pop(sha, None))
+
         show_window(window)
         return window
 
@@ -382,16 +408,19 @@ class MainWindow(QMainWindow):
         """Close this window's commit windows: it closes, or its repository changes."""
         for window in list(self._commit_windows.values()):
             window.close()
+
         self._commit_windows.clear()
 
     def _on_repo_changed(self, repo: Repo | None) -> None:
         self.close_commit_windows()  # they showed the repository that was open
+
         if repo is None:
             self.setWindowTitle("RZGit")
         else:
             self.setWindowTitle(f"{repo.worktree_name} — RZGit")
             self._save_last_repo()
             self.ctx.recent.touch(repo)  # every route to opening one (§6.3)
+
         self._update_status_bar()
 
     def _show_error(self, message: str) -> None:
@@ -409,10 +438,13 @@ class MainWindow(QMainWindow):
     def _update_status_bar(self, _value: object = None) -> None:
         if self._saved_notice.isActive():
             return  # it comes back when the notice ends
+
         s = self.session
+
         if s.repo is None:
             self.statusBar().showMessage("No repository open")
             return
+
         commits = commit_summary(len(s.history), s.history_complete, s.commit_count)
         self.statusBar().showMessage(
             f"{s.repo.root}  ·  {s.head or 'detached HEAD'}  ·  "
@@ -428,6 +460,8 @@ def commit_summary(loaded: int, complete: bool, count: int | None) -> str:
     """"2,421 commits" from the exact count; until it's known, "500+ commits" (spec §8)."""
     if count is None:
         count = loaded
+
         if not complete:
             return f"{count:,}+ commits"
+
     return f"{count:,} commit" + ("" if count == 1 else "s")

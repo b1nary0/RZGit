@@ -78,12 +78,14 @@ class RefLabelPainterTests(unittest.TestCase):
 
     def test_the_needed_width_shows_it_all(self):
         labels = [branch("main"), tag("v1.0")]
+
         for centre in (4, 60):
             with self.subTest(centre=centre):
                 width = self.refs.needed_width(labels, centre)
                 pills = self.refs.layout(labels, width, centre)
                 self.assertEqual(pills[0].text, "main")
                 self.assertEqual(pills[-1].x + pills[-1].width, width - M.ref_label_gap)
+
         self.assertEqual(self.refs.needed_width([], 10), 0)
 
     def test_the_current_branch_is_bold_and_wider(self):
@@ -115,11 +117,13 @@ class RefLabelPainterTests(unittest.TestCase):
 
     def test_a_pill_is_opaque_over_the_graph(self):
         under = "#ff00ff"  # a graph line, say
+
         for label in (branch("main"), remote("origin/x"), tag("v1.0")):
             with self.subTest(label.kind):
                 image = self.draw([label], 120, under=under)
                 inside = image.pixelColor(60 - self.refs.pill_width(label) // 2 + 2, HEIGHT // 2)
                 self.assertGreater(self.distance(inside, QColor(under)), 150, inside.name())
+
         striped = self.draw([remote("origin/x")], 120, under=under, striped=True)
         inside = striped.pixelColor(60 - self.refs.pill_width(remote("origin/x")) // 2 + 2,
                                     HEIGHT // 2)
@@ -127,6 +131,7 @@ class RefLabelPainterTests(unittest.TestCase):
 
     def test_colours_by_kind(self):
         lanes = LIGHT_THEME.graph.lanes
+
         for label, border in ((branch("main"), lanes[2]), (remote("origin/x"), lanes[2]),
                               (tag("v1.0"), LIGHT_THEME.graph.tag_border)):
             with self.subTest(label.kind):
@@ -134,6 +139,7 @@ class RefLabelPainterTests(unittest.TestCase):
                 x = M.ref_label_gap + 4  # inside the pill, left of its text
                 edge = image.pixelColor(x, (HEIGHT - self.pill_height()) // 2)
                 self.assertLess(self.distance(edge, QColor(border)), 60, edge.name())
+
         bg = QColor(LIGHT_THEME.colors.content_bg)
         inside = lambda img: img.pixelColor(M.ref_label_gap + 2, HEIGHT // 2)  # noqa: E731
         self.assertNotEqual(inside(self.draw([branch("main")], 120, lane=2, centre=0)), bg)  # tint

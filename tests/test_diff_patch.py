@@ -140,12 +140,15 @@ class DiffPatchTests(PatchCase):
     def test_any_choice_then_the_rest_gives_the_whole_change(self):
         rng = random.Random(23)
         words = ["alpha", "beta", "gamma", "delta", "eps", ""]
+
         for round_ in range(40):
             with self.subTest(round=round_):
                 base = [rng.choice(words) + str(rng.randrange(5)) for _ in range(rng.randrange(1, 25))]
                 new = list(base)
+
                 for _ in range(rng.randrange(1, 6)):  # random edits
                     at = rng.randrange(len(new) + 1)
+
                     match rng.randrange(3):
                         case 0 if new and at < len(new):
                             del new[at]
@@ -153,38 +156,49 @@ class DiffPatchTests(PatchCase):
                             new[at] = new[at] + "!"
                         case _:
                             new.insert(at, rng.choice(words) + "+")
+
                 name = f"r{round_}.txt"
                 self.commit(name, "".join(f"{x}\n" for x in base))
                 self.write(name, "".join(f"{x}\n" for x in new))
                 diff = self.diff(name)
+
                 if not diff.hunks:
                     continue
+
                 changed = [(h, i) for h, hunk in enumerate(diff.hunks)
                            for i, line in enumerate(hunk.lines) if line.kind is not LineKind.CONTEXT]
                 some = {x for x in changed if rng.random() < 0.5}
+
                 if some:
                     self.stage(diff, some)
+
                 rest = self.diff(name)  # unstaged: what the first patch left
+
                 if rest.hunks:
                     self.stage(rest, {(h, i) for h, hunk in enumerate(rest.hunks)
                                       for i, line in enumerate(hunk.lines)
                                       if line.kind is not LineKind.CONTEXT})
+
                 self.assertEqual(self.index(name), (self.path / name).read_bytes())
                 # And back: unstage some, then the rest, gives HEAD again.
                 staged = self.diff(name, DiffSource.INDEX)
                 changed = [(h, i) for h, hunk in enumerate(staged.hunks)
                            for i, line in enumerate(hunk.lines) if line.kind is not LineKind.CONTEXT]
                 some = {x for x in changed if rng.random() < 0.5}
+
                 if some:
                     self.repo.apply(build_patch(staged, some, reverse=True), cached=True,
                                     reverse=True)
+
                 left = self.diff(name, DiffSource.INDEX)
+
                 if left.hunks:
                     everything = {(h, i) for h, hunk in enumerate(left.hunks)
                                   for i, line in enumerate(hunk.lines)
                                   if line.kind is not LineKind.CONTEXT}
                     self.repo.apply(build_patch(left, everything, reverse=True), cached=True,
                                     reverse=True)
+
                 self.assertEqual(self.index(name), "".join(f"{x}\n" for x in base).encode())
 
     # ---- exact bytes -------------------------------------------------------------
@@ -258,8 +272,10 @@ class DiffPatchTests(PatchCase):
         patch = build_patch(diff, hunk_lines(diff, 0))
         self.write("f.txt", "A\nb\nc\n")  # the index changes meanwhile
         git(self.path, "add", "f.txt")
+
         with self.assertRaises(GitError):
             self.repo.apply(patch, cached=True)
+
         self.assertEqual(self.index("f.txt"), b"A\nb\nc\n")
 
     def test_text_that_isnt_utf8_is_refused(self):
@@ -267,6 +283,7 @@ class DiffPatchTests(PatchCase):
         self.write("l.txt", "caf\xe9!\n".encode("latin-1"))
         diff = self.diff("l.txt")
         self.assertIsNotNone(can_patch(diff))
+
         with self.assertRaises(GitError):
             build_patch(diff, hunk_lines(diff, 0))
 
@@ -300,9 +317,11 @@ class CopyPatchTests(PatchCase):
         diff, whole = self.diff("f.txt"), self.whole("f.txt")
         self.assertEqual(len(whole.hunks), 2)
         self.assertGreater(len(whole.hunks[0].lines), 20)  # the piece runs from the top
+
         for h in (0, 1):
             self.assertEqual(copy_patch(whole, hunk_lines(whole, h)),
                              copy_patch(diff, hunk_lines(diff, h)))
+
         patch = copy_patch(whole, all_lines(whole))
         self.assertEqual(self.hunk_heads(patch), ["@@ -7,7 +7,7 @@", "@@ -37,7 +37,7 @@"])
         self.assertEqual(patch.count("\n"), 3 + 2 * 9)  # 3 header lines, then @@ and 3 + 2 + 3 each
@@ -313,8 +332,10 @@ class CopyPatchTests(PatchCase):
     def test_unchosen_removed_lines_become_context_and_long_context_splits(self):
         self.commit("f.txt", lines_of(20))
         new = lines_of(20).replace("line 2\n", "two\n").replace("line 19\n", "nineteen\n")
+
         for n in range(5, 15):
             new = new.replace(f"line {n}\n", "")
+
         self.write("f.txt", new)
         diff = self.diff("f.txt")
         self.assertEqual(len(diff.hunks), 1)  # git joins the changes
@@ -334,8 +355,10 @@ class CopyPatchTests(PatchCase):
         self.commit("f.txt", lines_of(30))
         new = lines_of(30).replace("line 2\n", "line 2\na\nb\nc\n").replace(
             "line 20\n", "twenty\n")
+
         for n in range(6, 16):
             new = new.replace(f"line {n}\n", "")
+
         self.write("f.txt", new)
         diff = self.diff("f.txt")
         self.assertEqual(len(diff.hunks), 1)
@@ -354,14 +377,17 @@ class CopyPatchTests(PatchCase):
 
     def test_seven_context_lines_split_a_hunk_six_do_not(self):
         self.commit("f.txt", lines_of(30))
+
         for gap, heads in ((7, ["@@ -2,7 +2,7 @@", "@@ -10,7 +10,7 @@"]),
                            (6, ["@@ -2,14 +2,14 @@"])):
             with self.subTest(gap=gap):
                 last = 5 + gap + 1  # the second change, after ``gap`` lines of context
                 new = lines_of(30).replace("line 5\n", "five\n").replace(
                     f"line {last}\n", "changed\n")
+
                 for n in range(6, last - 2):  # removed, then context once unchosen
                     new = new.replace(f"line {n}\n", "")
+
                 self.write("f.txt", new)
                 diff = self.diff("f.txt")
                 self.assertEqual(len(diff.hunks), 1)
@@ -373,12 +399,15 @@ class CopyPatchTests(PatchCase):
     def test_any_choice_copies_what_staging_it_gives(self):
         rng = random.Random(76)
         words = ["alpha", "beta", "gamma", ""]
+
         for round_ in range(40):
             with self.subTest(round=round_):
                 base = [rng.choice(words) + str(rng.randrange(4)) for _ in range(rng.randrange(1, 40))]
                 new = list(base)
+
                 for _ in range(rng.randrange(1, 7)):
                     at = rng.randrange(len(new) + 1)
+
                     match rng.randrange(3):
                         case 0 if new and at < len(new):
                             del new[at]
@@ -386,12 +415,15 @@ class CopyPatchTests(PatchCase):
                             new[at] = new[at] + "!"
                         case _:
                             new.insert(at, rng.choice(words) + "+")
+
                 name = f"c{round_}.txt"
                 self.commit(name, "".join(f"{x}\n" for x in base))
                 self.write(name, "".join(f"{x}\n" for x in new))
                 diff = self.whole(name) if round_ % 2 else self.diff(name)
+
                 if not diff.hunks:
                     continue
+
                 some = {x for x in all_lines(diff) if rng.random() < 0.5} or all_lines(diff)
                 patch = copy_patch(diff, some)
                 self.stage(diff, some)  # what staging the same lines makes of HEAD
@@ -413,6 +445,7 @@ class CopyPatchTests(PatchCase):
         self.git_apply(patch)
         self.assertEqual((self.path / "tool.sh").read_text(), "#!/bin/sh\necho b\n")
         self.assertTrue((self.path / "tool.sh").stat().st_mode & 0o100)
+
         with self.assertRaises(subprocess.CalledProcessError):  # it's there now
             self.git_apply(patch)
 

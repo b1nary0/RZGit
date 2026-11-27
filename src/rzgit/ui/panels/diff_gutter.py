@@ -125,10 +125,14 @@ class DiffGutter(QWidget):
                 continue
             if row.kind is RowKind.FOLD:
                 return row.fold
+
             key = self._view.fold_marks.get(n)
+
             if key is not None and self.mark_rect(top, height).contains(pos):
                 return key
+
             return None
+
         return None
 
     def width_needed(self) -> int:
@@ -148,9 +152,11 @@ class DiffGutter(QWidget):
         shows once the pointer is there)."""
         if not self._label:
             return None
+
         for n, row, top, height in self._view.visible_rows(self.rect()):
             if _has_button(row) and self.button_rect(top, height).contains(pos):
                 return n, row
+
         return None
 
     # ---- painting --------------------------------------------------------------
@@ -163,18 +169,25 @@ class DiffGutter(QWidget):
         marks_left = self.marks_left()
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         centre = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter
+
         for n, row, top, height in self._view.visible_rows(event.rect()):
             background = self._view.background(n, row)
+
             if background is not None:
                 painter.fillRect(QRectF(0, top, self.width(), height), background)
+
             painter.setPen(self._text)
+
             for i, side in enumerate(self._numbers):
                 number = row.old_no if side == "old" else row.new_no
+
                 if number is not None:
                     rect = QRect(numbers_left + i * column, int(top), column - PADDING,
                                  int(height))
                     painter.drawText(rect, right, str(number))
+
             mark = MARKS.get(row.kind)
+
             if mark is not None:
                 painter.setPen(self._mark_colors[row.kind])
                 painter.drawText(QRect(marks_left, int(top), self.mark_width(), int(height)),
@@ -182,9 +195,12 @@ class DiffGutter(QWidget):
             elif row.kind is RowKind.FOLD or n in self._view.fold_marks:
                 painter.drawText(self.mark_rect(top, height), centre,
                                  FOLDED_MARK if row.kind is RowKind.FOLD else FOLD_MARK)
+
             shown = n == self._hover or n in self._view.selection
+
             if self._label and shown and _has_button(row):
                 self._paint_button(painter, self.button_rect(top, height), self._on_button)
+
         painter.end()
 
     def _paint_button(self, painter: QPainter, rect: QRect, hover: bool) -> None:
@@ -201,8 +217,10 @@ class DiffGutter(QWidget):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         pos = event.position().toPoint()
+
         if event.buttons() & Qt.MouseButton.LeftButton:
             self._view.selection.drag_to(pos.y())
+
         on = self.button_at(pos) is not None or self.fold_at(pos) is not None
         self.set_hover(self._view.row_number_at(pos.y()), on)
         super().mouseMoveEvent(event)
@@ -215,15 +233,18 @@ class DiffGutter(QWidget):
         if event.button() is not Qt.MouseButton.LeftButton:
             super().mousePressEvent(event)
             return
+
         pos = event.position().toPoint()
         hit = self.button_at(pos)
         key = self.fold_at(pos)
+
         if hit is not None:
             self.button_clicked.emit(hit[0])
         elif key is not None:
             self._view.fold_clicked.emit(key)
         else:
             self._view.selection.press_at(int(event.position().y()), event.modifiers())
+
         event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:

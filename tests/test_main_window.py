@@ -34,10 +34,12 @@ from tests.support import commit_file, git, make_panel_context, make_repo, qt_ap
 def bright_share(image, step=3):
     """The share of pixels that are light: text is, a light background would be."""
     total = bright = 0
+
     for y in range(0, image.height(), step):
         for x in range(0, image.width(), step):
             total += 1
             bright += image.pixelColor(x, y).lightness() > 160
+
     return bright / max(total, 1)
 
 
@@ -49,6 +51,7 @@ def strip_sizes(node):
                 dict(node.hidden))
     if isinstance(node, SplitNode):
         return SplitNode(node.orientation, tuple(strip_sizes(c) for c in node.children))
+
     return node
 
 
@@ -109,9 +112,11 @@ class MainWindowTests(unittest.TestCase):
         recent = window.ctx.recent
         window.open_last_repo()
         self.assertEqual(recent.repositories(), (one.resolve(),))
+
         with mock.patch("rzgit.ui.main_window.QFileDialog.getExistingDirectory",
                         return_value=str(two)):
             window.ctx.actions.open_repo.trigger()
+
         self.assertEqual(recent.repositories(), (two.resolve(), one.resolve()))
         window.session.open(one)
         self.assertEqual(recent.repositories(), (one.resolve(), two.resolve()))
@@ -127,6 +132,7 @@ class MainWindowTests(unittest.TestCase):
 
     def test_a_last_repository_that_is_gone_is_skipped_quietly(self):
         (self.tmp / "plain").mkdir()
+
         for missing in (self.tmp / "moved", self.tmp / "plain"):  # gone; no longer a repo
             settings = AppSettings(self.settings_path)
             settings.last_repo = missing
@@ -134,8 +140,10 @@ class MainWindowTests(unittest.TestCase):
             window = self.start()
             errors = []
             window.session.error_occurred.connect(errors.append)
+
             with mock.patch("rzgit.ui.main_window.QMessageBox") as box:
                 window.open_last_repo()
+
             self.assertIsNone(window.session.repo)
             self.assertEqual(errors, [])
             box.warning.assert_not_called()
@@ -178,8 +186,10 @@ class MainWindowTests(unittest.TestCase):
 
     def test_corrupt_saved_layout_starts_with_the_default(self):
         self.settings_path.write_text('[General]\nlayout="{broken"\n')
+
         with self.assertLogs("rzgit.core.app_settings", "WARNING"):
             window = self.start()
+
         self.assertEqual(strip_sizes(window.layout_host.state()), strip_sizes(DEFAULT_LAYOUT))
 
     def test_reset_layout_restores_the_default_and_keeps_panels(self):
@@ -210,8 +220,10 @@ class MainWindowTests(unittest.TestCase):
         action = window.ctx.actions.open_in_vscode(("gone.txt",), window)
         self.addCleanup(action.deleteLater)
         self.assertNotEqual(action.toolTip(), NO_VSCODE_CHECK)  # the launcher's check
+
         with mock.patch.object(window.vscode, "start_detached") as start:
             window.ctx.actions.open_in_vscode_requested.emit(("gone.txt",), None)
+
         start.assert_not_called()
 
     def test_no_toolbar_the_controls_panel_has_its_buttons(self):
@@ -301,9 +313,11 @@ class MainWindowTests(unittest.TestCase):
         window.ctx.selection.select([shown], shown)  # the Diff panel shows it
         wait_idle(window.session)
         self.app.processEvents()
+
         for name, panel in window.layout_host.panels.items():
             if panel.isVisible() and panel.width() > 0 and panel.height() > 0:
                 self.assertLess(bright_share(panel.grab().toImage()), 0.08, name)
+
         self.assertLess(bright_share(window.grab().toImage()), 0.08)
 
     def test_a_saved_layout_survives_a_restart(self):
@@ -361,6 +375,7 @@ class MainWindowTests(unittest.TestCase):
         self.assertLessEqual(abs(sum(main.sizes()) - main_height), 2)  # the divider
         self.assertEqual(main.sizes()[1], 220)  # MAIN's size for it
         shown = main.sizes()
+
         for _ in range(3):  # back and forth, with no drift
             history._view.setCurrentIndex(history._model.index(0, 0))
             self.app.processEvents()
@@ -370,6 +385,7 @@ class MainWindowTests(unittest.TestCase):
             self.app.processEvents()
             self.assertLessEqual(abs(main.sizes()[0] - shown[0]), 1)  # the divider
             self.assertEqual(main.sizes()[1], 220)
+
         self.assertEqual(panels["commit_details"]._summary.text(), "first")
         self.assertFalse(panels["files"].isVisible())
         self.assertEqual(sidebar.sizes()[0], branches_height)
@@ -443,9 +459,11 @@ class MainWindowTests(unittest.TestCase):
         wait_idle(window.session)
         stashes = window.layout_host.panels["stash"]
         stashes._tree.setCurrentItem(stashes._tree.topLevelItem(0))
+
         with mock.patch("rzgit.ui.main_window.QMessageBox.information") as info:
             window.ctx.actions.request_stash(StashOp.POP, window.session.stashes[0])
             wait_idle(window.session)
+
         info.assert_called_once()
         self.assertIn("unstaged", info.call_args.args[2])
         self.assertIsNone(window.ctx.selection.commit)
@@ -508,11 +526,15 @@ class MainWindowTests(unittest.TestCase):
         """The tab group holding ``panel_id``, on screen."""
         state = window.layout_host.state()
         nodes = [state.tree(state.area_of(panel_id))]
+
         while nodes:
             node = nodes.pop()
+
             if isinstance(node, TabsNode) and PanelNode(panel_id) in node.children:
                 return node
+
             nodes.extend(getattr(node, "children", ()))
+
         return None
 
     def start_with(self, state):
@@ -596,14 +618,18 @@ class MainWindowTests(unittest.TestCase):
         window.session.open(repo)
         wait_idle(window.session)
         diff = Repo(repo).diff("a.txt", DiffSource.WORKTREE)
+
         with mock.patch.object(window, "confirm_discard_lines", return_value=False) as ask:
             window.ctx.actions.request_discard_lines(diff, hunk_lines(diff, 0))
             wait_idle(window.session)
+
         ask.assert_called_once_with("a.txt", 2)
         self.assertEqual((repo / "a.txt").read_text(), "a\nB\n")  # declined
+
         with mock.patch.object(window, "confirm_discard_lines", return_value=True):
             window.ctx.actions.request_discard_lines(diff, hunk_lines(diff, 0))
             wait_idle(window.session)
+
         self.assertEqual((repo / "a.txt").read_text(), "a\nb\n")
 
     def test_repository_menu_has_the_staging_and_commit_actions(self):
@@ -626,6 +652,7 @@ class MainWindowTests(unittest.TestCase):
         wait_idle(window.session)
         window.ctx.selection.files = (FileSelection("a.txt", FileSource.WORKTREE),
                                       FileSelection("b.txt", FileSource.INDEX))
+
         with mock.patch.object(window, "confirm_discard", return_value=False) as confirm, \
                 mock.patch.object(window.session, "discard") as discard:
             window.ctx.actions.discard.trigger()
@@ -644,10 +671,12 @@ class MainWindowTests(unittest.TestCase):
 
         def answer(discard):
             box = QApplication.activeModalWidget()
+
             try:
                 seen["text"], seen["info"] = box.text(), box.informativeText()
                 seen["default_is_cancel"] = (
                     box.defaultButton() is box.button(QMessageBox.StandardButton.Cancel))
+
                 if discard:
                     next(b for b in box.buttons()
                          if box.buttonRole(b) is QMessageBox.ButtonRole.DestructiveRole).click()
@@ -667,8 +696,10 @@ class MainWindowTests(unittest.TestCase):
     def test_branch_requests_reach_the_branch_dialogs(self):
         from rzgit.ui.app_actions import BranchOp
         window = self.start()
+
         with mock.patch.object(window.branch_dialogs, "ask", return_value=None) as ask:
             window.ctx.actions.request_branch(BranchOp.MERGE, "feature")
+
         ask.assert_called_once()
 
     def test_amending_asks_only_for_a_pushed_commit(self):
@@ -681,6 +712,7 @@ class MainWindowTests(unittest.TestCase):
 
         def answer():
             box = QApplication.activeModalWidget()
+
             try:
                 seen["text"] = box.text()
                 seen["default_is_cancel"] = (
@@ -732,12 +764,15 @@ class MainWindowTests(unittest.TestCase):
 
     def test_status_bar_counts_every_commit_not_just_the_loaded_page(self):
         repo = make_repo(self.tmp / "repo")
+
         for n in range(1, 6):
             commit_file(repo, "a.txt", str(n), f"c{n}")
+
         with mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 2):
             window = self.start()
             window.session.open(repo)
             wait_idle(window.session)
+
         self.assertEqual(len(window.session.history), 2)  # one page loaded…
         self.assertIn("  ·  5 commits  ·  ", window.statusBar().currentMessage())  # …all counted
 

@@ -24,6 +24,7 @@ TOOLTIP = "Back to top (Ctrl+Home)"
 def label(new_commits: int) -> str:
     if new_commits <= 0:
         return "↑ Back to top"
+
     return f"↑ {new_commits} new commit{'' if new_commits == 1 else 's'}"
 
 
@@ -78,13 +79,16 @@ class BackToTopButton(QWidget):
     def set_wanted(self, wanted: bool) -> None:
         if wanted == self._wanted:
             return
+
         self._wanted = wanted
         target = 1.0 if wanted else 0.0
         self._fade.stop()
+
         if not animations_enabled():
             self._set_opacity(target)
             self.setVisible(wanted)
             return
+
         self.show()
         self._fade.setStartValue(self._opacity)
         self._fade.setEndValue(target)
@@ -120,17 +124,20 @@ class BackToTopButton(QWidget):
     def paintEvent(self, _event: QPaintEvent) -> None:
         if self._opacity <= 0:
             return
+
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setOpacity(self._opacity)
         pill = self.pill_rect()
         painter.setPen(Qt.PenStyle.NoPen)
+
         for grow, alpha in zip((SHADOW, SHADOW / 2), SHADOW_ALPHA):
             shadow = QColor(self._shadow)
             shadow.setAlpha(alpha)
             painter.setBrush(shadow)
             painter.drawRoundedRect(pill.adjusted(-grow / 2, grow, grow / 2, grow),
                                     RADIUS + grow / 2, RADIUS + grow / 2)
+
         painter.setPen(self._border)
         painter.setBrush(self._hover if self.underMouse() else self._bg)
         painter.drawRoundedRect(pill, RADIUS, RADIUS)
@@ -145,6 +152,7 @@ class BackToTopButton(QWidget):
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         event.accept()
+
         if (event.button() == Qt.MouseButton.LeftButton and self._wanted
                 and self.rect().contains(event.position().toPoint())):
             self.clicked.emit()

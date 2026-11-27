@@ -40,20 +40,24 @@ class CommitFilesPanel(Panel):
 
     def _on_commit(self, commit: Commit | None) -> None:
         self.ctx.session.request_commit_files(commit.sha if commit is not None else None)
+
         if commit is not None and self._list is None:
             self._list = FileList(self.ctx, FileSource.COMMIT, ([], []), self.panel_id,
                                   self.sort)
             self.layout().addWidget(self._list)
             self._list.ensurePolished()  # styled before its first rows (see StagedPanel)
             self._list.render()
+
         self._update_header()
         self.set_collapsed(commit is None)
 
     def _update_header(self, *_args: object) -> None:
         commit = self.ctx.selection.commit
+
         if commit is None:
             self.set_header(self.title)
             return
+
         files = self.ctx.session.commit_files
         loaded = self.ctx.session.commit_files_sha == commit.sha and files is not None
         count = f" ({len(files):,})" if loaded else ""

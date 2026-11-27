@@ -66,8 +66,10 @@ def network_env() -> dict[str, str]:
     """The environment of a git command that talks to a remote (spec §4.1): a
     desktop askpass, if one is set, answers ssh's prompts even without DISPLAY."""
     env = _git_env()
+
     if env.get("SSH_ASKPASS") and "SSH_ASKPASS_REQUIRE" not in env:
         env["SSH_ASKPASS_REQUIRE"] = "prefer"
+
     return env
 
 
@@ -76,6 +78,7 @@ def _ahead_behind(upstream: str, track: str) -> tuple[int | None, int | None]:
     without an upstream or when it's gone."""
     if not upstream or track == "gone":
         return None, None
+
     counts = dict(part.split() for part in track.split(", ") if part)
     return int(counts.get("ahead", 0)), int(counts.get("behind", 0))
 
@@ -100,6 +103,7 @@ def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *, t
          input: str | bytes | None = None):
     # With no input, stdin is closed: git can never wait on the app's terminal.
     stdin = {"input": input} if input is not None else {"stdin": subprocess.DEVNULL}
+
     try:
         proc = subprocess.run(
             ["git", *args],
@@ -113,6 +117,7 @@ def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *, t
         )
     except OSError as exc:  # missing cwd, git not installed, …
         raise GitError(f"Can't run git in {cwd}: {exc.strerror or exc}") from exc
+
     if proc.returncode not in ok_codes:
         out, err = (proc.stdout, proc.stderr) if text else (
             proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace"))
@@ -121,6 +126,7 @@ def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *, t
             err.strip() or out.strip() or f"git {' '.join(args)} failed",
             proc.returncode,
         )
+
     return proc.stdout
 
 
@@ -138,8 +144,10 @@ def _search_record(record: str) -> tuple[Commit, str, str, str]:
 class Repo:
     def __init__(self, path: str | Path):
         path = Path(path).expanduser()
+
         if not path.is_dir():
             raise GitError(f"Not a directory: {path}")
+
         # One process: the top level, and the dirs that tell a linked worktree (spec §6.3).
         out = run_git(path, "rev-parse", "--show-toplevel", "--path-format=absolute",
                       "--git-dir", "--git-common-dir")
@@ -169,6 +177,7 @@ class Repo:
         except GitError as exc:
             if exc.returncode == 1:  # -q: HEAD doesn't resolve yet
                 return None
+
             raise
 
     def current_branch(self) -> str | None:
@@ -178,6 +187,7 @@ class Repo:
         except GitError as exc:
             if exc.returncode == 1:  # -q: HEAD isn't a symbolic ref (detached)
                 return None
+
             raise
 
     def branches(self) -> list[Branch]:
@@ -189,12 +199,14 @@ class Repo:
         )
         rows = [line.split("\0") for line in out.splitlines()]
         merged: set[str] = set()
+
         if rows:
             try:
                 merged = set(self.git("for-each-ref", "--merged", "HEAD",
                                       "--format=%(refname:short)", "refs/heads").splitlines())
             except GitError:  # HEAD has no commit yet: nothing is merged into it
                 pass
+
         return [Branch(name, head == "*", name in merged, upstream or None,
                        *_ahead_behind(upstream, track),
                        date=datetime.fromisoformat(date) if date else None,
@@ -215,9 +227,11 @@ class Repo:
         out = self.git("for-each-ref", "--format=%(objectname)%00%(*objectname)%00%(refname)",
                        "refs/heads", "refs/remotes", "refs/tags")
         refs = []
+
         for line in out.splitlines():
             sha, peeled, name = line.split("\0", 2)
             refs.append(Ref(name, peeled or sha))
+
         return refs
 
     def start_network_git(self, *args: str) -> subprocess.Popen[bytes]:
@@ -240,8 +254,10 @@ class Repo:
         """HEAD's commit: its full message and whether it's on a remote-tracking
         branch. None before the first commit."""
         sha = self.head_sha()
+
         if sha is None:
             return None
+
         message = self.git("log", "-1", "--format=%B", sha).rstrip("\n")
         pushed = self.git("for-each-ref", "--count=1", "--contains", sha,
                           "--format=%(refname)", "refs/remotes").strip()
@@ -251,6 +267,7 @@ class Repo:
         """How many commits HEAD reaches (0 before the first commit)."""
         if not self.has_commits():
             return 0
+
         return int(self.git("rev-list", "--count", "HEAD"))
 
     def log(self, limit: int = 500, skip: int = 0,
@@ -259,16 +276,21 @@ class Repo:
         (newest first; every commit above its parents), with their parents."""
         if not self.has_commits():
             return []
+
         fmt = "%H%x1f%P%x1f%an%x1f%aI%x1f%s%x1e"
         out = self.git("log", str(order), f"--format={fmt}", f"-n{limit}", f"--skip={skip}")
         commits = []
+
         for record in out.split("\x1e"):
             record = record.strip("\n")
+
             if not record:
                 continue
+
             sha, parents, author, date, subject = record.split("\x1f", 4)
             commits.append(Commit(sha, author, datetime.fromisoformat(date), subject,
                                   parents=tuple(parents.split())))
+
         return commits
 
     def search_log(self, order: HistoryOrder = HistoryOrder.DATE,
@@ -278,31 +300,41 @@ class Repo:
         §4.1). Streamed as git writes it; closing the iterator early kills git."""
         if not self.has_commits():
             return
+
         fmt = "%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%B%x1e"
         args = ["git", "log", str(order), f"--format={fmt}"]
+
         try:
             proc = subprocess.Popen(args, cwd=self.root, env=_git_env(), stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except OSError as exc:
             raise GitError(f"Can't run git in {self.root}: {exc.strerror or exc}") from exc
+
         assert proc.stdout is not None and proc.stderr is not None
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         rest = ""
+
         try:
             while chunk := proc.stdout.read1(1 << 16):
                 *records, rest = (rest + decoder.decode(chunk)).split("\x1e")
+
                 for record in records:
                     yield _search_record(record)
+
             rest += decoder.decode(b"", final=True)
+
             if rest.strip("\n"):
                 yield _search_record(rest)
+
             err = proc.stderr.read().decode("utf-8", "replace")
+
             if proc.wait() != 0:
                 raise GitError(err.strip() or "git log failed", proc.returncode)
         finally:
             if proc.poll() is None:  # stopped early
                 proc.kill()
                 proc.wait()
+
             proc.stdout.close()
             proc.stderr.close()
 
@@ -311,17 +343,23 @@ class Repo:
         entries = out.split("\0")
         result = []
         i = 0
+
         while i < len(entries):
             entry = entries[i]
             i += 1
+
             if len(entry) < 4:
                 continue
+
             x, y, path = entry[0], entry[1], entry[3:]
             orig = None
+
             if x in "RC":  # rename/copy: next NUL field is the source path
                 orig = entries[i]
                 i += 1
+
             result.append(FileStatus(x, y, path, orig))
+
         return result
 
     def commit_files(self, sha: str) -> list[FileStatus]:
@@ -334,18 +372,23 @@ class Repo:
         fields = out.split("\0")
         result = []
         i = 0
+
         while i < len(fields):
             code = fields[i].strip()
             i += 1
+
             if not code:
                 continue
+
             if code[0] in "RC":  # R100 old new
                 orig, path = fields[i], fields[i + 1]
                 i += 2
             else:
                 orig, path = None, fields[i]
                 i += 1
+
             result.append(FileStatus(code[0], " ", path, orig))
+
         return result
 
     def commit_details(self, sha: str) -> CommitDetails:
@@ -415,6 +458,7 @@ class Repo:
         files are never ignored."""
         if not paths:
             return set()
+
         out = run_git(self.root, "check-ignore", "-z", "--stdin", ok_codes=(0, 1),
                       input="\0".join(paths) + "\0")
         return {p for p in out.split("\0") if p}
@@ -431,6 +475,7 @@ class Repo:
         the first commit). The working tree is left alone."""
         if not paths:
             return
+
         if self.has_commits():
             self._literal("restore", "--staged", "--", *paths)
         else:
@@ -482,10 +527,13 @@ class Repo:
         True if a stash was made: with nothing to stash, git makes none."""
         before = self._resolve("refs/stash")
         args = ["stash", "push", "-q"]
+
         if untracked:
             args.append("--include-untracked")
+
         if message:
             args += ["-m", message]
+
         self.git(*args)
         return self._resolve("refs/stash") != before
 
@@ -493,20 +541,24 @@ class Repo:
         """The stashes, newest first (spec §4.1)."""
         out = self.git("stash", "list", "-z", "--format=%H%x1f%P%x1f%an%x1f%cI%x1f%gs")
         result = []
+
         for index, record in enumerate(r for r in out.split("\0") if r):
             sha, parents, author, date, subject = record.split("\x1f", 4)
             branch, message = _stash_subject(subject)
             shas = tuple(parents.split())  # its base commit first (History's labels, RZG-77)
             result.append(Stash(sha, author, datetime.fromisoformat(date), message,
                                 index, branch, message, len(shas) > 2, parents=shas))
+
         return result
 
     def stash_files(self, stash: Stash) -> list[FileStatus]:
         """The files ``stash`` holds: its tracked changes, as a commit's, then its
         untracked files, each with ``index`` "?"."""
         files = self.commit_files(stash.sha)
+
         if stash.untracked:
             files += [FileStatus("?", "?", path) for path in self.stash_untracked(stash.sha)]
+
         return files
 
     def stash_untracked(self, sha: str) -> list[str]:
@@ -523,8 +575,10 @@ class Repo:
         except GitError as exc:
             lines = [line for line in str(exc).splitlines()
                      if line.startswith(("CONFLICT", "error:", "fatal:"))]
+
             if not lines:
                 raise
+
             raise GitError("\n".join(lines), exc.returncode) from exc
 
     def stash_drop(self, ref: str) -> None:
@@ -552,6 +606,7 @@ class Repo:
         except GitError as exc:
             if self._resolve("MERGE_HEAD") is None:
                 raise
+
             self.git("merge", "--abort")
             raise _aborted(exc, "merge") from exc
 
@@ -573,8 +628,10 @@ class Repo:
         """Whether a diverged pull of ``branch`` rebases by default (spec §4.1):
         ``branch.<name>.rebase``, else ``pull.rebase``; any value but false."""
         value = self.config_value(f"branch.{branch}.rebase")
+
         if value is None:
             value = self.config_value("pull.rebase")
+
         return value is not None and value.strip().lower() not in ("false", "no", "off", "0", "")
 
     def rebase(self, onto: str) -> None:
@@ -585,6 +642,7 @@ class Repo:
         except GitError as exc:
             if not self._rebasing():
                 raise
+
             self.git("rebase", "--abort")
             raise _aborted(exc, "rebase") from exc
 
@@ -595,6 +653,7 @@ class Repo:
         except GitError as exc:
             if exc.returncode == 1:
                 return None
+
             raise
 
     def _rebasing(self) -> bool:
@@ -612,17 +671,22 @@ class Repo:
         ``cached``, else to the working tree; backwards with ``reverse``. git
         checks it all first, so a patch that doesn't fit changes nothing."""
         args = ["apply", "--whitespace=nowarn"]
+
         if cached:
             args.append("--cached")
+
         if reverse:
             args.append("--reverse")
+
         run_git_bytes(self.root, *args, "-", input=patch.encode("utf-8"))
 
     def staged_as_empty_new_file(self, path: str) -> bool:
         """The index holds ``path`` as a new file (not in HEAD) with nothing in it."""
         status = self._literal("diff", "--cached", "--name-status", "-z", "--", path)
+
         if not status.startswith("A\0"):
             return False
+
         return self.git("cat-file", "-s", f":{path}").strip() == "0"
 
     def _literal(self, *args: str) -> str:
@@ -651,6 +715,7 @@ class Repo:
         paths = (old_path, path) if old_path else (path,)
         ok_codes = (0,)
         options = _DIFF_OPTIONS if context is None else (*_DIFF_OPTIONS, f"--unified={context}")
+
         match source:
             case DiffSource.WORKTREE:
                 args = ["diff", *options, "--", path]
@@ -663,14 +728,18 @@ class Repo:
             case DiffSource.COMMIT:
                 if commit is None:
                     raise ValueError("a commit diff needs the commit")
+
                 args = ["show", "--format=", "--diff-merges=first-parent", *options,
                         commit, "--", *paths]
             case _:
                 raise ValueError(f"not a diff source: {source!r}")
+
         raw = run_git_bytes(self.root, *args, ok_codes=ok_codes)
+
         if source is DiffSource.UNTRACKED and not raw:
             # Exit code 1 also means "can't read it"; a readable file always has a header.
             raise GitError(f"Can't read {path}", 1)
+
         return parse_diff(raw, path, max_bytes=max_bytes, max_lines=max_lines)
 
 
@@ -689,14 +758,18 @@ def parse_worktrees(out: str) -> list[Worktree]:
     """``git worktree list --porcelain -z``: attributes end in NUL, a record in
     a second NUL. Git lists the main worktree first."""
     worktrees: list[Worktree] = []
+
     for number, record in enumerate(r for r in out.split("\0\0") if r.strip("\0")):
         fields: dict[str, str] = {}
+
         for attribute in record.split("\0"):
             if attribute:
                 key, _, value = attribute.partition(" ")
                 fields[key] = value
+
         if "worktree" not in fields or "bare" in fields:
             continue
+
         path = str(canonical_path(fields["worktree"]))
         head = fields.get("HEAD", "")
         branch = fields.get("branch")
@@ -709,6 +782,7 @@ def parse_worktrees(out: str) -> list[Worktree]:
             lock_reason=fields.get("locked", ""),
             missing="prunable" in fields or not os.path.isdir(path),
         ))
+
     return worktrees
 
 
@@ -723,6 +797,7 @@ def parse_worktree_status(out: str) -> WorktreeState:
     upstream: str | None = None
     ahead = behind = None
     fields = iter(out.split("\0"))
+
     for entry in fields:
         if entry.startswith("# branch.upstream "):
             upstream = entry.removeprefix("# branch.upstream ")
@@ -734,6 +809,7 @@ def parse_worktree_status(out: str) -> WorktreeState:
         elif entry.startswith("2 "):  # a rename: its old path follows
             changed += 1
             next(fields, None)
+
     return WorktreeState(changed, upstream, ahead, behind)
 
 
@@ -747,6 +823,7 @@ def parse_diff(
     replaced.
     """
     line_count = raw.count(b"\n")
+
     if (max_bytes is not None and len(raw) > max_bytes) or (
         max_lines is not None and line_count > max_lines
     ):
@@ -768,24 +845,30 @@ def parse_diff(
     for line in raw.decode("utf-8", "replace").split("\n"):
         if old_left > 0 or new_left > 0:  # inside a hunk
             kind = line[:1]
+
             if kind == "+":
                 lines.append(DiffLine(LineKind.ADDED, None, new_no, line[1:]))
                 new_no, new_left = new_no + 1, new_left - 1
                 continue
+
             if kind == "-":
                 lines.append(DiffLine(LineKind.REMOVED, old_no, None, line[1:]))
                 old_no, old_left = old_no + 1, old_left - 1
                 continue
+
             if kind == " " or line == "":  # some tools strip the space of a blank line
                 lines.append(DiffLine(LineKind.CONTEXT, old_no, new_no, line[1:]))
                 old_no, new_no = old_no + 1, new_no + 1
                 old_left, new_left = old_left - 1, new_left - 1
                 continue
+
         if line.startswith("\\"):  # "\ No newline at end of file"
             if lines:
                 last = lines[-1]
                 lines[-1] = DiffLine(last.kind, last.old_no, last.new_no, last.text, True)
+
             continue
+
         if m := _HUNK_HEADER.match(line):
             end_hunk()
             lines = []
@@ -795,6 +878,7 @@ def parse_diff(
             new_left = int(m[4]) if m[4] is not None else 1
             old_no, new_no = old_start, new_start
             continue
+
         if line.startswith("diff "):  # another file section: close this one's hunk
             end_hunk()
             header, lines = "", []
@@ -806,6 +890,7 @@ def parse_diff(
             deleted_mode = line[len("deleted file mode "):]
         elif line.startswith("Binary files ") or line == "GIT binary patch":
             binary = True
+
     end_hunk()
     return FileDiff(path, tuple(hunks), old_path, binary, line_count=line_count,
                     new_mode=new_mode, deleted_mode=deleted_mode)
@@ -818,8 +903,10 @@ def _stash_subject(subject: str) -> tuple[str, str]:
     """The branch and message of a stash's reflog subject, "On main: message"
     (or "WIP on main: a1b2c3d subject" when made without a message)."""
     match = _STASH_SUBJECT.match(subject)
+
     if match is None:
         return "", subject
+
     return match.group(1), match.group(2)
 
 
@@ -835,5 +922,6 @@ def _unquote(name: str) -> str:
     """A path as git prints it in headers: C-quoted if it has unusual characters."""
     if not (len(name) >= 2 and name[0] == name[-1] == '"'):
         return name
+
     raw = name[1:-1].encode("latin-1", "backslashreplace").decode("unicode_escape")
     return raw.encode("latin-1", "replace").decode("utf-8", "replace")

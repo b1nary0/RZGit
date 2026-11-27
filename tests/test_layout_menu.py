@@ -61,8 +61,10 @@ class LayoutMenuTests(unittest.TestCase):
 
     def test_save_as_saves_the_current_layout_with_hidden_panels_and_lists_it(self):
         self.host.hide_panel("branches")
+
         with mock.patch.object(self.menu, "ask_name", return_value="  Review "):
             self.action("&Save Layout As…").trigger()
+
         self.assertEqual(self.settings.saved_layouts, [("Review", to_dict(self.host.state()))])
         self.assertIn("branches", self.settings.saved_layouts[0][1]["hidden"])
         self.assertIn("Review", self.texts())
@@ -70,6 +72,7 @@ class LayoutMenuTests(unittest.TestCase):
     def test_cancelling_the_name_prompt_saves_nothing(self):
         with mock.patch.object(self.menu, "ask_name", return_value=None):
             self.menu.save_as()
+
         self.assertEqual(self.settings.saved_layouts, [])
 
     def test_opening_a_saved_layout_restores_it_and_its_hidden_panels(self):
@@ -102,12 +105,16 @@ class LayoutMenuTests(unittest.TestCase):
 
     def test_saving_over_a_saved_name_asks_and_keeps_its_place(self):
         self.settings.saved_layouts = [("Review", {"old": 1}), ("Other", {})]
+
         with mock.patch.object(self.menu, "confirm_replace", return_value=False) as confirm:
             self.assertFalse(self.menu.save("review"))
             confirm.assert_called_once_with("Review")
+
         self.assertEqual(self.settings.saved_layouts[0], ("Review", {"old": 1}))
+
         with mock.patch.object(self.menu, "confirm_replace", return_value=True):
             self.assertTrue(self.menu.save("review"))
+
         self.assertEqual([n for n, _ in self.settings.saved_layouts], ["review", "Other"])
         self.assertEqual(self.settings.saved_layouts[0][1], to_dict(self.host.state()))
 
@@ -116,15 +123,18 @@ class LayoutMenuTests(unittest.TestCase):
             with self.subTest(name), mock.patch.object(self.menu, "show_problem") as problem:
                 self.assertFalse(self.menu.save(name))
                 problem.assert_called_once()
+
         self.assertEqual(self.settings.saved_layouts, [])
 
     def test_the_menu_is_rebuilt_after_managing(self):
         self.settings.saved_layouts = [("Review", {})]
         self.menu.rebuild()
+
         with mock.patch("rzgit.ui.layout.layout_menu.ManageLayoutsDialog") as dialog:
             dialog.return_value.exec.side_effect = lambda: setattr(
                 self.settings, "saved_layouts", [("Renamed", {})])
             self.action("&Manage Layouts…").trigger()
+
         self.assertIn("Renamed", self.texts())
         self.assertNotIn("Review", self.texts())
 
@@ -133,6 +143,7 @@ class LayoutMenuTests(unittest.TestCase):
         self.host.show_panel("files")
         self.host.hide_panel("files")
         self.assertEqual(set(self.host.hidden), {"files"})
+
         for action, preset in zip(self.menu.actions(), PRESETS):
             with self.subTest(preset.title):
                 action.trigger()

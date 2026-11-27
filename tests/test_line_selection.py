@@ -154,16 +154,20 @@ class LineSelectionTests(unittest.TestCase):
             QApplication.processEvents()
             image = view.viewport().grab().toImage()
             gutter = view.gutter.grab().toImage()
+
             for index, kind, shade, line in (
                     (2, "removed", theme.colors.diff_removed_selected_bg, theme.status.deleted),
                     (3, "added", theme.colors.diff_added_selected_bg, theme.status.added)):
                 y = self.y(index, view)
+
                 for x, colour in ((0, line), (image.width() - 1, line),
                                   (image.width() // 2, shade)):
                     self.assertTrue(near(image.pixelColor(x, y), QColor(colour), 8),
                                     (theme.name, kind, x))
+
                 self.assertTrue(near(gutter.pixelColor(gutter.width() - 2, y), QColor(shade), 8),
                                 (theme.name, kind, "gutter"))
+
             y = self.y(5, view)  # not selected: its own background, no outline
             self.assertTrue(near(image.pixelColor(0, y), QColor(theme.colors.diff_added_bg), 8))
 
@@ -178,6 +182,7 @@ class LineSelectionTests(unittest.TestCase):
         x = image.width() // 2
         self.assertTrue(near(image.pixelColor(x, rows[1][0]), outline, 8))  # the top
         self.assertTrue(near(image.pixelColor(x, rows[3][1]), outline, 8))  # the bottom
+
         for inside in (rows[1][1], rows[2][0], rows[2][1], rows[3][0]):  # none between
             self.assertFalse(near(image.pixelColor(x, inside), outline, 8), inside)
 
@@ -188,6 +193,7 @@ class LineSelectionTests(unittest.TestCase):
         self.view.selection.set_rows({2, 5})
         QApplication.processEvents()
         image = self.view.gutter.grab().toImage()
+
         for n, _row, top, height in self.view.visible_rows(self.view.gutter.rect()):
             rect = self.view.gutter.button_rect(top, height)
             shown = near(image.pixelColor(rect.left() + 2, rect.top() + 2), green, 6)
@@ -199,12 +205,14 @@ class LineSelectionTests(unittest.TestCase):
         self.view.selection.set_rows({2, 5})
         QApplication.processEvents()
         gutter = self.view.gutter
+
         for index in (5, 3):  # selected; then a hovered line that isn't
             _n, _row, top, height = next(r for r in self.view.visible_rows(gutter.rect())
                                          if r[0] == index)
             centre = gutter.button_rect(top, height).center()
             self.send(gutter, QEvent.Type.MouseMove, centre.y(), x=centre.x())
             QTest.mouseClick(gutter, LEFT, pos=centre)
+
         self.assertEqual(clicked, [{(0, 1), (1, 0)}, {(0, 2)}])
         self.assertEqual(self.selected(), [2, 5])  # a button click doesn't change it
 

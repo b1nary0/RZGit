@@ -205,6 +205,7 @@ class ControlsPanelTests(unittest.TestCase):
     def test_many_branches_get_a_filter_box(self):
         for i in range(FILTER_AT):
             git(self.repo, "branch", f"topic-{i:02}")
+
         self.open()  # FILTER_AT + 1 branches, with main
         self.menu()
         box = self.panel._filter
@@ -222,6 +223,7 @@ class ControlsPanelTests(unittest.TestCase):
     def test_filter_box_only_above_the_threshold(self):
         for i in range(FILTER_AT - 1):
             git(self.repo, "branch", f"topic-{i:02}")
+
         self.open()  # FILTER_AT branches, with main
         self.menu()
         self.assertIsNone(self.panel._filter)
@@ -267,17 +269,20 @@ class CountButtonTests(unittest.TestCase):
         branch = Branch("main", True, upstream="origin/main", ahead=ahead, behind=behind,
                         remote="origin")
         kind = type(session)
+
         with mock.patch.object(kind, "branches", (branch,)), \
                 mock.patch.object(kind, "remotes", ("origin",)), \
                 mock.patch.object(kind, "head", "main"), \
                 mock.patch.object(kind, "repo", object()), \
                 mock.patch.object(kind, "network", network):
             session.network_changed.emit(network)
+
         qt_app().processEvents()  # the layout gives the buttons their new size hints
 
     def test_the_count_is_its_own_label_beside_the_text(self):
         plain = self.pull.sizeHint().width()
         self.show(ahead=2, behind=3)
+
         for button, count, role in ((self.pull, "↓3", "upstream-behind"),
                                     (self.push, "↑2", "upstream-ahead")):
             self.assertEqual(button.text(), button.defaultAction().iconText())  # no count
@@ -286,6 +291,7 @@ class CountButtonTests(unittest.TestCase):
             self.assertEqual((label.text(), label.isHidden(), label.property("role")),
                              (count, False, role))
             self.assertTrue(label.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+
         self.assertEqual(self.ctx.actions.pull.text(), "&Pull ↓3")  # the menu keeps it all
         self.assertGreater(self.pull.sizeHint().width(), plain + self.pull.count.sizeHint().width())
 
@@ -302,6 +308,7 @@ class CountButtonTests(unittest.TestCase):
 
     def test_the_count_is_drawn_in_its_colour_and_the_text_is_not(self):
         self.show(ahead=2, behind=3)
+
         for button, token in ((self.pull, self.colors.upstream_behind),
                               (self.push, self.colors.upstream_ahead)):
             self.assertTrue(_has(_colours(button.count), token), token)
@@ -320,9 +327,11 @@ class CountButtonTests(unittest.TestCase):
     def test_without_a_count_a_plain_button(self):
         self.show(ahead=2, behind=3)
         self.show(ahead=0, behind=0)
+
         for button in (self.pull, self.push):
             self.assertTrue(button.count.isHidden())
             self.assertEqual(button.sizeHint(), QToolButton.sizeHint(button))
+
         pushing = NetworkCommand(NetworkKind.PUSH, remote="origin", branch="main")
         self.show(ahead=2, behind=3, network=pushing)  # Pushing…: no count while it runs
         self.assertTrue(self.push.count.isHidden())

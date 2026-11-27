@@ -43,6 +43,7 @@ class StashDialogs(QObject):
 
     def stash_changes(self) -> None:
         answer = self.ask_stash()
+
         if answer is not None:
             message, untracked = answer
             self._session.stash_changes(message, untracked)

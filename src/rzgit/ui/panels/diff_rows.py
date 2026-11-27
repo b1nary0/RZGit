@@ -61,10 +61,13 @@ _VISIBLE = str.maketrans({"\r": "␍", " ": "␤", " ": "¶"})
 def unified_rows(diff: FileDiff) -> tuple[DiffRow, ...]:
     """One column: each line once, with its old and new numbers."""
     rows: list[DiffRow] = []
+
     for h, hunk in enumerate(diff.hunks):
         rows.append(DiffRow(RowKind.HUNK, hunk.header, hunk=h))
+
         for i, line in enumerate(hunk.lines):
             rows.extend(_rows(line, h, i))
+
     return tuple(rows)
 
 
@@ -76,11 +79,13 @@ def whole_file(diff: FileDiff) -> str | None:
     """
     if not diff.hunks:
         return None
+
     for kind, start, name in ((LineKind.ADDED, "old_start", "added"),
                               (LineKind.REMOVED, "new_start", "deleted")):
         if all(getattr(h, start) == 0 and h.lines and all(line.kind is kind for line in h.lines)
                for h in diff.hunks):
             return name
+
     return None
 
 
@@ -99,6 +104,7 @@ def split_rows(diff: FileDiff) -> tuple[tuple[DiffRow, ...], tuple[DiffRow, ...]
         for i in range(max(len(removed), len(added))):
             left.append(removed[i] if i < len(removed) else _FILLER)
             right.append(added[i] if i < len(added) else _FILLER)
+
         removed.clear()
         added.clear()
 
@@ -106,10 +112,12 @@ def split_rows(diff: FileDiff) -> tuple[tuple[DiffRow, ...], tuple[DiffRow, ...]
         header = DiffRow(RowKind.HUNK, hunk.header, hunk=h)
         left.append(header)
         right.append(header)
+
         for i, line in enumerate(hunk.lines):
             if line.kind is LineKind.REMOVED:
                 if added:  # removed after added: a new pair of runs
                     flush()
+
                 removed.extend(_rows(line, h, i))
             elif line.kind is LineKind.ADDED:
                 added.extend(_rows(line, h, i))
@@ -118,7 +126,9 @@ def split_rows(diff: FileDiff) -> tuple[tuple[DiffRow, ...], tuple[DiffRow, ...]
                 rows = _rows(line, h, i)
                 left.extend(rows)
                 right.extend(rows)
+
         flush()
+
     return tuple(left), tuple(right)
 
 
@@ -148,19 +158,26 @@ def _place_headers(headers: str,
     before each hunk's first changed row (on either side); off, none."""
     if headers == "full":
         return [tuple(rows) for rows in sides]
+
     out: list[list[DiffRow]] = [[] for _ in sides]
     seen: set[int] = set()
+
     for n in range(len(sides[0])):
         if sides[0][n].kind is RowKind.HUNK:
             continue
+
         hunk = next((rows[n].hunk for rows in sides
                      if rows[n].kind in _CHANGES and rows[n].hunk is not None), None)
+
         if headers == "slim" and hunk is not None and hunk not in seen:
             seen.add(hunk)
+
             for rows in out:
                 rows.append(DiffRow(RowKind.HUNK, "", hunk=hunk))
+
         for rows, side in zip(out, sides):
             rows.append(side[n])
+
     return [tuple(rows) for rows in out]
 
 
@@ -188,9 +205,11 @@ def stretches(rows: Sequence[DiffRow], min_lines: int = FOLD_MIN_LINES,
     def end_run(at_end: bool) -> None:
         keep = context[keep_lines if seen_change else 0:
                        len(context) - (0 if at_end else keep_lines)]
+
         if len(context) > min_lines and keep:
             first = rows[keep[0]]
             found.append(Stretch((first.old_no, first.new_no), keep[0], keep[-1] + 1, len(keep)))
+
         context.clear()
 
     for n, row in enumerate(rows):
@@ -199,6 +218,7 @@ def stretches(rows: Sequence[DiffRow], min_lines: int = FOLD_MIN_LINES,
         elif row.kind is not RowKind.HUNK:
             end_run(at_end=row.kind is RowKind.NOTE and _only_notes(rows, n))
             seen_change = seen_change or row.kind in _CHANGES
+
     end_run(at_end=True)
     return found
 
@@ -215,17 +235,22 @@ def fold(rows: Sequence[DiffRow], found: Sequence[Stretch], folded: Collection[F
     marks: dict[int, FoldKey] = {}
     starts = {s.start: s for s in found}
     n = 0
+
     while n < len(rows):
         stretch = starts.get(n)
+
         if stretch is not None and stretch.key in folded:
             out.append(DiffRow(RowKind.FOLD, f"⋯ {stretch.lines:,} unchanged lines",
                                fold=stretch.key, hidden=tuple(rows[n:stretch.end])))
             n = stretch.end
             continue
+
         if stretch is not None:
             marks[len(out)] = stretch.key
+
         out.append(rows[n])
         n += 1
+
     return tuple(out), marks
 
 
@@ -249,8 +274,10 @@ def new_line_at(rows: Sequence[DiffRow], n: int) -> int | None:
             yield from row.hidden
     n = max(0, min(n, len(rows)))
     after = next((r.new_no for r in lines(rows[n:]) if r.new_no is not None), None)
+
     if after is not None:
         return after
+
     return next((r.new_no for r in reversed(list(lines(rows[:n]))) if r.new_no is not None),
                 None)
 
@@ -265,6 +292,7 @@ def symbol_line_at(rows: Sequence[DiffRow], at: TextPos) -> tuple[str, int | Non
     to) and the new-side line to look for it at (``new_line_at``); "" for none."""
     if not 0 <= at.row < len(rows) or rows[at.row].kind not in _CODE:
         return "", None
+
     found = symbol_at(rows[at.row].text, at.col)
     return (found[1], new_line_at(rows, at.row)) if found is not None else ("", None)
 
@@ -287,10 +315,13 @@ def touched_rows(rows: Sequence[DiffRow], start: TextPos, end: TextPos) -> range
     ends on at column 0, nor the row it starts on at the end, when it goes on."""
     start, end = min(start, end), max(start, end)
     first, last = start.row, end.row
+
     if last > first and end.col == 0:
         last -= 1
+
     if last > first and start.col >= len(rows[first].text):
         first += 1
+
     return range(first, last + 1)
 
 
@@ -299,23 +330,32 @@ def copy_text(rows: Sequence[DiffRow], start: TextPos, end: TextPos) -> str:
     text, without hunk headers, filler and notes, and a fold row's hidden lines in
     its place. Within one row, what it shows (a hunk header too)."""
     start, end = min(start, end), max(start, end)
+
     if start.row == end.row:
         row = rows[start.row]
+
         if row.kind is RowKind.FOLD:
             return _hidden_text(row) if start.col < end.col else ""
+
         return _raw(row)[start.col:end.col]
+
     touched = touched_rows(rows, start, end)
     parts: list[str] = []
+
     for n in range(start.row, end.row + 1):
         row = rows[n]
+
         if row.kind in _NOT_COPIED:
             continue
+
         if row.kind is RowKind.FOLD:
             parts.append(_hidden_text(row) if n in touched else "")
             continue
+
         text = _raw(row)
         parts.append(text[start.col if n == start.row else 0:
                           end.col if n == end.row else len(text)])
+
     return "\n".join(parts)
 
 
@@ -350,6 +390,7 @@ def unified_partners(rows: Sequence[DiffRow]) -> dict[int, str]:
         for r, a in zip(removed, added):
             partners[r] = rows[a].text
             partners[a] = rows[r].text
+
         removed.clear()
         added.clear()
 
@@ -357,11 +398,13 @@ def unified_partners(rows: Sequence[DiffRow]) -> dict[int, str]:
         if row.kind is RowKind.REMOVED:
             if added:
                 flush()
+
             removed.append(n)
         elif row.kind is RowKind.ADDED:
             added.append(n)
         elif row.kind is not RowKind.NOTE:  # a note sits inside a run
             flush()
+
     flush()
     return partners
 
@@ -371,9 +414,11 @@ def split_partners(left: Sequence[DiffRow],
     """For side by side: each side's paired rows → the other side's text."""
     old: dict[int, str] = {}
     new: dict[int, str] = {}
+
     for n, (a, b) in enumerate(zip(left, right)):
         if a.kind is RowKind.REMOVED and b.kind is RowKind.ADDED:
             old[n], new[n] = b.text, a.text
+
     return old, new
 
 
@@ -382,17 +427,23 @@ def word_spans(old: str, new: str) -> tuple[Spans, Spans] | None:
     two have too little in common (or are too long) to compare by words."""
     if len(old) > WORD_MAX_LENGTH or len(new) > WORD_MAX_LENGTH:
         return None
+
     a, b = _tokens(old), _tokens(new)
     matcher = SequenceMatcher(None, [t for t, _ in a], [t for t, _ in b], autojunk=False)
+
     if matcher.ratio() < WORD_MIN_RATIO:
         return None
+
     old_spans: list[tuple[int, int]] = []
     new_spans: list[tuple[int, int]] = []
+
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             continue
+
         _add(old_spans, a, i1, i2)
         _add(new_spans, b, j1, j2)
+
     return tuple(old_spans), tuple(new_spans)
 
 
@@ -405,8 +456,10 @@ def _add(spans: list[tuple[int, int]], tokens: list[tuple[str, int]], i1: int, i
     """Add tokens ``i1:i2`` as one range, joined to the last one if they touch."""
     if i1 == i2:
         return
+
     start = tokens[i1][1]
     end = tokens[i2 - 1][1] + len(tokens[i2 - 1][0])
+
     if spans and spans[-1][1] == start:
         spans[-1] = (spans[-1][0], end)
     else:

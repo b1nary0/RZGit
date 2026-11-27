@@ -50,6 +50,7 @@ class ProtocolTests(unittest.TestCase):
                          Reply(True, "symbol", ""))
         self.assertEqual(parse_reply(b'{"ok": false, "message": "Not a symbol."}\nmore'),
                          Reply(False, "", "Not a symbol."))
+
         for bad in (b"", b"not json\n", b"[1]\n", b'{"ok": "yes"}\n', b"\xff\n"):
             self.assertIsNone(parse_reply(bad), bad)
 
@@ -69,12 +70,14 @@ class VsixTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "x.vsix"
             info = build_vsix(EXTENSION_FOLDER, out)
+
             with zipfile.ZipFile(out) as vsix:
                 names = set(vsix.namelist())
                 manifest = ElementTree.fromstring(vsix.read("extension.vsixmanifest"))
                 ElementTree.fromstring(vsix.read("[Content_Types].xml"))  # well formed
                 self.assertEqual(vsix.read("extension/extension.js"),
                                  (EXTENSION_FOLDER / "extension.js").read_bytes())
+
         self.assertEqual(names, {"[Content_Types].xml", "extension.vsixmanifest",
                                  "extension/package.json", "extension/extension.js",
                                  "extension/README.md"})

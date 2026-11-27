@@ -41,6 +41,7 @@ class PanelRegistryTests(unittest.TestCase):
     def test_index_maps_ids_to_types(self):
         index = index_panel_types((_First, _Second))
         self.assertEqual(dict(index), {"first": _First, "second": _Second})
+
         with self.assertRaises(TypeError):
             index["third"] = _First  # read-only
 

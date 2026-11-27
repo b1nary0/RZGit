@@ -143,11 +143,13 @@ class AppActions(QObject):
         self.whole_file_diff.setCheckable(True)
         self._hunk_headers_group = QActionGroup(self)
         self.hunk_headers: dict[HunkHeaders, QAction] = {}
+
         for headers, text in ((HunkHeaders.FULL, "&Full"), (HunkHeaders.SLIM, "&Slim"),
                               (HunkHeaders.OFF, "&Off")):
             action = QAction(text, self._hunk_headers_group)
             action.setCheckable(True)
             self.hunk_headers[headers] = action
+
         self.hunk_headers[HunkHeaders.SLIM].setChecked(True)
         self.file_tree = self._action("view-list-tree", "Show Files as &Tree")
         self.file_tree.setCheckable(True)
@@ -160,11 +162,13 @@ class AppActions(QObject):
         # View → Theme: one of three, checked by MainWindow (spec §8).
         self._theme_group = QActionGroup(self)
         self.theme_modes: dict[ThemeMode, QAction] = {}
+
         for mode, text in ((ThemeMode.LIGHT, "&Light"), (ThemeMode.DARK, "&Dark"),
                            (ThemeMode.SYSTEM, "&System")):
             action = QAction(text, self._theme_group)
             action.setCheckable(True)
             self.theme_modes[mode] = action
+
         # ... and below them, colour-blind friendly colours for whichever it is.
         self.colour_blind = QAction("Colour-blind &Friendly Colours", self)
         self.colour_blind.setCheckable(True)
@@ -214,11 +218,13 @@ class AppActions(QObject):
         self.unstage_all.triggered.connect(lambda: session.unstage_all())
         # Another repository: its history isn't loaded yet, so don't wait for it.
         session.repo_changed.connect(lambda _repo: self.amend.setChecked(False))
+
         for signal in (session.repo_changed, session.status_changed, session.history_changed,
                        selection.files_changed, session.remotes_changed,
                        session.network_changed, session.branches_changed,
                        session.head_changed):
             signal.connect(self._update_enabled)
+
         self._update_enabled()
 
     def set_commit_ready(self, ready: bool) -> None:
@@ -247,6 +253,7 @@ class AppActions(QObject):
 
     def _on_fetch(self) -> None:
         network = self._session.network
+
         if network is not None and network.kind is NetworkKind.FETCH:
             self._session.cancel_network()
         elif network is None:
@@ -254,6 +261,7 @@ class AppActions(QObject):
 
     def _on_pull(self) -> None:
         network = self._session.network
+
         if network is not None and network.kind is NetworkKind.PULL:
             self._session.cancel_network()
         elif network is None:
@@ -261,6 +269,7 @@ class AppActions(QObject):
 
     def _on_push(self) -> None:
         network = self._session.network
+
         if network is not None and network.kind is NetworkKind.PUSH:
             self._session.cancel_network()
         elif network is None:
@@ -271,7 +280,9 @@ class AppActions(QObject):
         rows selected once they arrive (spec §4.2)."""
         if not paths:
             return
+
         self._selection.follow(paths, to)
+
         if to is FileSource.INDEX:
             self._session.stage(paths)
         else:
@@ -292,8 +303,10 @@ class AppActions(QObject):
                          OPEN_IN_VSCODE_TEXT, parent)
         why = self._vscode_check(paths) if paths else NO_FILE_TO_OPEN
         action.setEnabled(why is None)
+
         if why is not None:
             action.setToolTip(why)
+
         action.triggered.connect(lambda: self.open_in_vscode_requested.emit(paths, line))
         return action
 
@@ -314,8 +327,10 @@ class AppActions(QObject):
                          GO_TO_DEFINITION_TEXT + "\tF12", parent)  # the panel's QShortcut
         why = self.definition_problem(symbol)
         action.setEnabled(why is None)
+
         if why is not None:
             action.setToolTip(why)
+
         action.triggered.connect(lambda: self.request_definition(symbol, path, line))
         return action
 
@@ -323,12 +338,14 @@ class AppActions(QObject):
         """F12's: ask for ``symbol``'s definition, unless the check says no."""
         if self.definition_problem(symbol) is not None:
             return False
+
         self.definition_requested.emit(symbol, path, line)
         return True
 
     def request_discard_lines(self, diff: FileDiff, lines: Iterable[tuple[int, int]]) -> None:
         """Ask for the chosen lines of ``diff`` to be discarded, once confirmed."""
         chosen = frozenset(lines)
+
         if chosen:
             self.discard_lines_requested.emit(diff, chosen)
 
@@ -369,10 +386,12 @@ class AppActions(QObject):
         self, icon: str, text: str, shortcut: QKeySequence.StandardKey | str | None = None
     ) -> QAction:
         action = QAction(QIcon.fromTheme(icon), text, self)
+
         if isinstance(shortcut, str):
             action.setShortcut(QKeySequence(shortcut))
         elif shortcut is not None:
             action.setShortcuts(shortcut)  # every platform binding, e.g. F5 and the Refresh key
+
         return action
 
     def _update_enabled(self, *_args: object) -> None:
@@ -400,10 +419,12 @@ class AppActions(QObject):
         self.stash_changes.setEnabled(session.repo is not None and bool(session.status))
         history = session.history
         self.amend.setEnabled(session.repo is not None and bool(history))
+
         if self.amend.isChecked() and (not self.amend.isEnabled()
                                        or history[0].sha != self._amend_sha):
             self.amend.setChecked(False)  # another repo, or HEAD moved: calls back here
             return
+
         self.commit.setEnabled((staged or self.amend.isChecked()) and self._commit_ready
                                and session.repo is not None)
 
@@ -411,10 +432,13 @@ class AppActions(QObject):
         """Pull's text and state (spec §8): ↓n when behind; Pulling… while it fetches."""
         session = self._session
         branch = next((b for b in session.branches if b.is_current), None)
+
         if session.repo is None or branch is None or branch.name != session.head:
             branch = None
+
         can_pull = branch is not None and bool(branch.remote) and branch.behind is not None
         self.pull.setEnabled(pulling or (idle and can_pull))
+
         if pulling:
             _set_text(self.pull, PULLING_TEXT)
             self.pull.setToolTip("Pulling… Click to cancel")
@@ -430,10 +454,13 @@ class AppActions(QObject):
         """Push's text and state (spec §8): ↑n when ahead; Pushing… while it runs."""
         session = self._session
         branch = next((b for b in session.branches if b.is_current), None)
+
         if session.repo is None or branch is None or branch.name != session.head:
             branch = None  # detached, or before the first commit
+
         can_push = branch is not None and bool(session.remotes)
         self.push.setEnabled(pushing or (idle and can_push))
+
         if pushing:
             _set_text(self.push, PUSHING_TEXT)
             self.push.setToolTip("Pushing… Click to cancel")

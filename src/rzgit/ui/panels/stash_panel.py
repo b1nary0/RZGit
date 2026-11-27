@@ -59,16 +59,19 @@ def age(date: datetime, now: datetime | None = None) -> str:
     now = now or datetime.now(timezone.utc)
     seconds = max(0, int((now - date).total_seconds()))
     minutes, hours, days = seconds // 60, seconds // 3600, seconds // 86400
+
     if minutes < 1:
         return "now"
     if hours < 1:
         return f"{minutes} min"
     if days < 1:
         return f"{hours} h"
+
     for size, unit in ((365, "year"), (30, "month"), (7, "week"), (1, "day")):
         if days >= size:
             count = days // size
             return f"{count} {unit}" + ("" if count == 1 else "s")
+
     raise AssertionError("unreachable")
 
 
@@ -111,6 +114,7 @@ class StashPanel(Panel):
         self._tree.itemSelectionChanged.connect(self._on_selected)
         # Open in New Window (RZG-84): double-click or Enter, and the right-click menu.
         self._tree.itemDoubleClicked.connect(lambda item, _column: self._open(self.stash_at(item)))
+
         for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             shortcut = QShortcut(QKeySequence(key), self._tree)
             shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
@@ -143,15 +147,19 @@ class StashPanel(Panel):
     def _render(self, _value: object = None) -> None:
         stashes = self.ctx.session.stashes
         groups = self.sort.grouped(stashes)
+
         if groups is None:
             items = [self._item(stash) for stash in self.sort.apply(stashes)]
         else:
             items = []
+
             for group in groups:
                 heading = self._tree.heading(group)
                 heading.addChildren([self._item(stash) for stash in group.items])
                 items.append(heading)
+
         blocked = self._tree.blockSignals(True)
+
         try:
             self._tree.clear()
             self._tree.setRootIsDecorated(groups is not None)
@@ -159,6 +167,7 @@ class StashPanel(Panel):
             self._tree.fold_headings()
         finally:
             self._tree.blockSignals(blocked)
+
         self._follow_selection(self.ctx.selection.commit)
         self._fit_columns()
         self._tree.setVisible(bool(stashes))
@@ -170,22 +179,27 @@ class StashPanel(Panel):
         item.setData(0, _SHA, stash.sha)
         made = stash.date.astimezone().strftime("%Y-%m-%d %H:%M")
         tip = f"{stash.message}\n\n{stash.ref} · {made}"
+
         for column in range(len(COLUMNS)):
             item.setToolTip(column, tip)
+
         for column in _MUTED:
             item.setForeground(column, self._muted)
+
         return item
 
     def apply_theme(self, theme: AppTheme) -> None:
         self._labels.set_theme(theme)
         self._tree.set_theme(theme)
         self._muted = QColor(theme.colors.text_muted)
+
         for item in self._tree.rows():
             for column in _MUTED:
                 item.setForeground(column, self._muted)
 
     def _on_sorted(self) -> None:
         self._render()
+
         if (current := self._tree.currentItem()) is not None and current.isSelected():
             self._tree.scrollToItem(current)
 
@@ -193,6 +207,7 @@ class StashPanel(Panel):
         for item in self._tree.rows():
             if (stash := self.stash_at(item)) is not None:
                 item.setText(_AGE_COLUMN, age(stash.date))
+
         self._labels.fit(_AGE_COLUMN)
 
     def _fit_columns(self) -> None:
@@ -205,12 +220,14 @@ class StashPanel(Panel):
     def stash_at(self, item: QTreeWidgetItem | None) -> Stash | None:
         if item is None:
             return None
+
         sha = item.data(0, _SHA)
         return next((s for s in self.ctx.session.stashes if s.sha == sha), None)
 
     def _on_selected(self) -> None:
         selected = self._tree.selectedItems()
         stash = self.stash_at(selected[0]) if selected else None
+
         if stash is not None:
             self.ctx.selection.commit = stash
         elif isinstance(self.ctx.selection.commit, Stash):  # unselected (Ctrl+click)
@@ -220,10 +237,12 @@ class StashPanel(Panel):
         """Show the selected stash selected; nothing when something else is."""
         sha = commit.sha if isinstance(commit, Stash) else None
         blocked = self._tree.blockSignals(True)
+
         try:
             for item in self._tree.rows():
                 selected = item.data(0, _SHA) == sha
                 item.setSelected(selected)
+
                 if selected:
                     self._tree.setCurrentItem(item)
         finally:
@@ -237,6 +256,7 @@ class StashPanel(Panel):
 
     def _show_menu(self, pos: QPoint) -> None:
         stash = self.stash_at(self._tree.itemAt(pos))
+
         if stash is not None:
             self.menu_for(stash).exec(self._tree.viewport().mapToGlobal(pos))
 

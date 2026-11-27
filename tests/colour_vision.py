@@ -38,8 +38,10 @@ def contrast(a: str, b: str) -> float:
 def simulate(hex_colour: str, vision: str) -> tuple[float, float, float]:
     """The colour as seen with ``vision``, in linear RGB clamped to 0..1."""
     rgb = _linear(hex_colour)
+
     if vision == "normal":
         return rgb
+
     return tuple(min(1.0, max(0.0, sum(m * c for m, c in zip(row, rgb))))
                  for row in CVD_MATRICES[vision])
 
@@ -70,12 +72,14 @@ def delta_e(a: str, b: str, vision: str = "normal") -> float:
     dh = 0.0 if c1 * c2 == 0 else (h2 - h1 + 180) % 360 - 180
     dh_big = 2 * math.sqrt(c1 * c2) * math.sin(math.radians(dh / 2))
     l_mean, c_mean = (l1 + l2) / 2, (c1 + c2) / 2
+
     if c1 * c2 == 0:
         h_mean = h1 + h2
     elif abs(h1 - h2) <= 180:
         h_mean = (h1 + h2) / 2
     else:
         h_mean = (h1 + h2 + 360) / 2 % 360
+
     t = (1 - 0.17 * math.cos(math.radians(h_mean - 30))
          + 0.24 * math.cos(math.radians(2 * h_mean))
          + 0.32 * math.cos(math.radians(3 * h_mean + 6))

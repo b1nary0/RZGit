@@ -56,6 +56,7 @@ class PanelSegmentTests(unittest.TestCase):
         """The height a segment wants at its width (wrapped text depends on it)."""
         if widget.hasHeightForWidth():
             return widget.heightForWidth(widget.width())
+
         return widget.sizeHint().height()
 
     def line(self):
@@ -110,6 +111,7 @@ class PanelSegmentTests(unittest.TestCase):
         custom = PanelSegment(QWidget(), header=button)
         self.assertIsNone(custom.header_label)
         self.assertIs(button.parentWidget(), custom.header)
+
         for segment in (plain, titled, custom):
             shiboken6.delete(segment)
 
@@ -128,6 +130,7 @@ class PanelSegmentTests(unittest.TestCase):
             # The body has no box of its own: the panel's surface shows through.
             self.assertEqual(image.pixelColor(body), image.pixelColor(below), theme.name)
             shiboken6.delete(self.stack)
+
         shiboken6.delete(ThemeManager(self.app, LIGHT_THEME))
 
 

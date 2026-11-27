@@ -40,6 +40,7 @@ def find_vscode(command: str = "",
         argv = shlex.split(command or DEFAULT_COMMAND)
     except ValueError:  # an unbalanced quote
         return None
+
     return argv if argv and which(argv[0]) else None
 
 
@@ -63,21 +64,27 @@ class VSCodeLauncher(QObject):
     def problem(self, paths: tuple[str, ...]) -> str | None:
         """Why ``paths`` can't be opened, or None if one of them can."""
         target = self.target()
+
         if target is None:
             return NO_REPO
         if self.command() is None:
             return NO_COMMAND
+
         return None if target.present(paths) else NOT_PRESENT
 
     def open(self, paths: tuple[str, ...], line: int | None = None) -> None:
         """Open those of ``paths`` that are in the working tree, in one call; with
         ``line`` (the Diff panel's, with its one file), at that line."""
         target, argv = self.target(), self.command()
+
         if target is None or argv is None:
             return
+
         present = target.present(paths)
+
         if not present:
             return
+
         if not self.start_detached(target.argv(argv, present, line), str(target.root)):
             self.warn("Open with VS Code", f"Couldn't start {argv[0]}.",
                       "Check the VS Code command in Settings (Tools).")

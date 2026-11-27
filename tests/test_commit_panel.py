@@ -343,8 +343,10 @@ class CommitPanelTests(unittest.TestCase):
         self.open()
         self.amend_on()
         self.ctx.actions.set_amend_confirmer(lambda last: False)
+
         with mock.patch.object(self.session, "amend") as amend:
             self.action.trigger()
+
         amend.assert_not_called()
         self.assertTrue(self.ctx.actions.amend.isChecked())
 

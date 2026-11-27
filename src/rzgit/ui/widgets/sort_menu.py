@@ -41,31 +41,37 @@ class SortMenu(QMenu):
         self._group = QActionGroup(self)
         self._group.setExclusive(True)
         self._actions: dict[str, QAction] = {}
+
         for option in options.options:
             action = self.addAction(option.label)
             action.setCheckable(True)
             self._group.addAction(action)
             action.triggered.connect(lambda _=False, key=option.key: self.choose(key))
             self._actions[option.key] = action
+
         self.addSeparator()
         self.reversed_action = self.addAction(REVERSED)
         self.reversed_action.setCheckable(True)
         self.reversed_action.triggered.connect(self.set_reversed)
         self.group_menu: QMenu | None = None
         self._group_actions: dict[str | None, QAction] = {}
+
         if options.groups:
             self.group_menu = QMenu(GROUP_BY, self)
             groups = QActionGroup(self.group_menu)
             groups.setExclusive(True)
             choices = [(None, NO_GROUPS)] + [(g.key, g.label) for g in options.groups]
+
             for key, label in choices:
                 action = self.group_menu.addAction(label)
                 action.setCheckable(True)
                 groups.addAction(action)
                 action.triggered.connect(lambda _=False, key=key: self.set_group(key))
                 self._group_actions[key] = action
+
                 if key is None:
                     self.group_menu.addSeparator()
+
         self._show_order()
 
     @property
@@ -75,8 +81,10 @@ class SortMenu(QMenu):
     def set_order(self, order: SortOrder) -> None:
         """Sort by ``order`` (an unknown key: the natural order); saved at once."""
         order = self.options.resolve(order)
+
         if order == self._order:
             return
+
         self._order = order
         default = order == SortOrder(self.options.default.key)
         self._prefs.set_order(self.panel_id, None if default else order)
@@ -129,8 +137,10 @@ class SortMenu(QMenu):
 
     def _on_label_clicked(self, label: str) -> None:
         option = self.options.for_column(label)
+
         if option is None:
             return
+
         if option.key == self._order.key:
             self.set_reversed(not self._order.reversed)
         else:
@@ -139,9 +149,12 @@ class SortMenu(QMenu):
     def _show_order(self) -> None:
         self._actions[self._order.key].setChecked(True)
         self.reversed_action.setChecked(self._order.reversed)
+
         if self._group_actions:
             self._group_actions[self._order.group].setChecked(True)
+
         column = self.options.option(self._order.key).column
         descending = self.options.descending(self._order)
+
         for header in self._headers:
             header.set_sort_indicator(column, descending)

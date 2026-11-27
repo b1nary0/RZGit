@@ -247,6 +247,7 @@ class WorktreeDialogsTests(unittest.TestCase):
 
     def request(self, op, target="", *answers):
         self.answers = list(answers)
+
         with mock.patch.object(self.dialogs, "ask", side_effect=self.fake_ask):
             self.actions.request_worktree(op, target)
 
@@ -256,8 +257,10 @@ class WorktreeDialogsTests(unittest.TestCase):
         command = GitCommand(CommandKind.WORKTREE_ADD, path="/w/app-free", branch="free")
         self.session.add_worktree.return_value = command
         answer = NewWorktree("/w/app-free", "free", None, True)
+
         with mock.patch.object(self.dialogs, "ask_new", return_value=answer) as ask:
             self.actions.request_worktree(WorktreeOp.NEW, "free")
+
         branches, used, main_root, head, start = ask.call_args.args
         self.assertEqual(used, {"main": "app", "own": "app-own", "side": "app-side",
                                 "gone": "app-gone"})
@@ -275,10 +278,12 @@ class WorktreeDialogsTests(unittest.TestCase):
         failing = GitCommand(CommandKind.WORKTREE_ADD)
         quiet = GitCommand(CommandKind.WORKTREE_ADD)
         self.session.add_worktree.side_effect = [failing, quiet]
+
         with mock.patch.object(self.dialogs, "ask_new", side_effect=[
                 NewWorktree("/w/a", "a", "main", True), NewWorktree("/w/b", "b", "main", False)]):
             self.actions.request_worktree(WorktreeOp.NEW)
             self.actions.request_worktree(WorktreeOp.NEW)
+
         self.signals.command_finished.emit(failing, False)
         self.signals.command_finished.emit(quiet, True)
         self.assertEqual(self.opened, [])
@@ -287,6 +292,7 @@ class WorktreeDialogsTests(unittest.TestCase):
     def test_new_cancelled_adds_nothing(self):
         with mock.patch.object(self.dialogs, "ask_new", return_value=None):
             self.actions.request_worktree(WorktreeOp.NEW)
+
         self.session.add_worktree.assert_not_called()
 
     def test_other_commands_refresh_nothing(self):
@@ -330,6 +336,7 @@ class WorktreeDialogsTests(unittest.TestCase):
     def test_remove_refuses_the_main_a_locked_and_this_window_s_worktree(self):
         for worktree in (self.MAIN, self.LOCKED, self.OWN):
             self.request(WorktreeOp.REMOVE, worktree.path, REMOVE, REMOVE_ANYWAY)
+
         self.request(WorktreeOp.REMOVE, "/w/unknown", REMOVE)
         self.assertEqual(self.asked, [])
         self.session.remove_worktree.assert_not_called()
@@ -360,11 +367,14 @@ class WorktreeDialogsTests(unittest.TestCase):
         with mock.patch.object(self.dialogs, "open_url", return_value=True) as open_url, \
                 mock.patch.object(self.dialogs, "warn") as warn:
             self.actions.request_worktree(WorktreeOp.OPEN_FOLDER, "/w/app-side")
+
         self.assertEqual(open_url.call_args.args[0].toLocalFile(), "/w/app-side")
         warn.assert_not_called()
+
         with mock.patch.object(self.dialogs, "open_url", return_value=False), \
                 mock.patch.object(self.dialogs, "warn") as warn:
             self.actions.request_worktree(WorktreeOp.OPEN_FOLDER, "/w/app-side")
+
         warn.assert_called_once()
 
     def test_open_terminal_starts_it_in_the_folder(self):
@@ -372,6 +382,7 @@ class WorktreeDialogsTests(unittest.TestCase):
                 mock.patch.object(self.dialogs, "start_detached", return_value=True) as start, \
                 mock.patch.object(self.dialogs, "warn") as warn:
             self.actions.request_worktree(WorktreeOp.OPEN_TERMINAL, "/w/app-side")
+
         start.assert_called_once_with(["kitty", "-1"], "/w/app-side")
         warn.assert_not_called()
 
@@ -380,12 +391,15 @@ class WorktreeDialogsTests(unittest.TestCase):
                 mock.patch.object(self.dialogs, "start_detached") as start, \
                 mock.patch.object(self.dialogs, "warn") as warn:
             self.actions.request_worktree(WorktreeOp.OPEN_TERMINAL, "/w/app-side")
+
         start.assert_not_called()
         self.assertIn("$TERMINAL", warn.call_args.args[2])
+
         with mock.patch.object(self.dialogs, "terminal", return_value=["konsole"]), \
                 mock.patch.object(self.dialogs, "start_detached", return_value=False), \
                 mock.patch.object(self.dialogs, "warn") as warn:
             self.actions.request_worktree(WorktreeOp.OPEN_TERMINAL, "/w/app-side")
+
         self.assertEqual(warn.call_args.args[1], "Couldn't start konsole in /w/app-side.")
 
     def test_start_detached_really_starts_a_program_in_the_folder(self):
@@ -393,10 +407,13 @@ class WorktreeDialogsTests(unittest.TestCase):
             out = Path(tmp) / "out"  # absolute: never written where the tests run
             self.assertTrue(self.dialogs.start_detached(["sh", "-c", 'pwd > "$0"', str(out)],
                                                         tmp))
+
             for _ in range(200):
                 if out.exists() and out.read_text():
                     break
+
                 time.sleep(0.01)
+
             self.assertEqual(out.read_text().strip(), str(Path(tmp).resolve()))
             self.assertFalse(self.dialogs.start_detached(["/no/such/terminal"], tmp))
 

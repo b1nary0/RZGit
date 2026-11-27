@@ -33,6 +33,7 @@ class SortOptionsTests(unittest.TestCase):
 
     def test_first_rows_stay_at_the_top_in_every_order(self):
         sorts = SortOptions(SORTS.options, first=(lambda w: w == "pear",))
+
         for order in (SortOrder("given"), SortOrder("given", True), SortOrder("name"),
                       SortOrder("name", True), SortOrder("length", True)):
             self.assertEqual(sorts.apply(WORDS, order)[0], "pear", order)
@@ -71,6 +72,7 @@ class SortOptionsTests(unittest.TestCase):
         self.assertEqual(sorts.apply(WORDS, SortOrder("gone")), ["Apple", "apple", "pear", "fig"])
         self.assertEqual(sorts.resolve(SortOrder("given")), SortOrder("given"))
         self.assertEqual(SORTS.default.key, "given")
+
         with self.assertRaises(ValueError):
             SortOptions(SORTS.options, default_key="gone")
 
@@ -81,8 +83,10 @@ class SortOptionsTests(unittest.TestCase):
     def test_the_first_option_must_be_the_natural_order_and_keys_unique(self):
         with self.assertRaises(ValueError):
             SortOptions((SortOption("name", "Name", str.casefold),))
+
         with self.assertRaises(ValueError):
             SortOptions(())
+
         with self.assertRaises(ValueError):
             SortOptions((SortOption("a", "A"), SortOption("a", "B", len)))
 

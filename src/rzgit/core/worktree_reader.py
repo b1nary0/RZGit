@@ -114,12 +114,14 @@ class WorktreeReader(QObject):
     def attach(self) -> None:
         """A panel shows the list: read it, and watch for changes."""
         self._users += 1
+
         if self._users == 1:
             self.refresh()
 
     def detach(self) -> None:
         """A panel that attached is gone. With none left, stop and forget."""
         self._users = max(0, self._users - 1)
+
         if self._users == 0:
             self._forget()
 
@@ -133,6 +135,7 @@ class WorktreeReader(QObject):
         everything: unstaged edits change no git dir (spec §4.4)."""
         if active and self._was_active and not self._active:
             self.refresh()
+
         self._was_active |= active
         self._active = active
 
@@ -150,8 +153,10 @@ class WorktreeReader(QObject):
         had = bool(self._worktrees) or self._error is not None
         self._forget()
         self._set_repo(repo)
+
         if had:
             self.worktrees_changed.emit(())  # the old repository's list is gone
+
         self.refresh()
 
     def _set_repo(self, repo: Repo | None) -> None:
@@ -170,17 +175,21 @@ class WorktreeReader(QObject):
     def _request(self, paths: set[str] | None) -> None:
         if self._users == 0 or self._repo is None:
             return
+
         self._pending = True
+
         if paths is ALL or self._pending_paths is ALL:
             self._pending_paths = ALL
         else:
             self._pending_paths |= paths
+
         if not self._running:
             self._start_next()
 
     def _start_next(self) -> None:
         if not self._pending:
             return
+
         paths, self._pending, self._pending_paths = self._pending_paths, False, set()
         known = frozenset(self._states)
         generation, relay, repo, common = self._generation, self._relay, self._repo, self._common
@@ -197,26 +206,33 @@ class WorktreeReader(QObject):
 
     def _on_done(self, result: tuple[int, str, object]) -> None:
         generation, kind, payload = result
+
         if kind == "done":  # whatever its generation: the worker is free
             self._running = False
             self._start_next()
             return
+
         if generation != self._generation:
             return
+
         if kind == "list":
             self._take_listing(payload)  # type: ignore[arg-type]
         elif kind == "error":
             new = payload != self._error
             self._error = str(payload)
             self._set_worktrees(())
+
             if new:  # not again for each change while it lasts
                 self.error_occurred.emit(self._error)
         elif kind == "state":
             path, state = payload  # type: ignore[misc]
+
             if not any(w.path == path for w in self._worktrees):
                 return
+
             changed = self._states.get(path) != state
             self._states[path] = state  # read, even if it failed (None)
+
             if changed:
                 self.state_changed.emit(path, state)
 
@@ -228,10 +244,13 @@ class WorktreeReader(QObject):
 
     def _set_worktrees(self, worktrees: tuple[Worktree, ...]) -> None:
         listed = {w.path for w in worktrees if not w.missing}
+
         for path in [p for p in self._states if p not in listed]:
             old = self._states.pop(path)
+
             if old is not None and any(w.path == path for w in worktrees):
                 self.state_changed.emit(path, None)  # it went missing
+
         if worktrees != self._worktrees:
             self._worktrees = worktrees
             self.worktrees_changed.emit(worktrees)
@@ -240,8 +259,10 @@ class WorktreeReader(QObject):
 
     def _watch(self, folders: tuple[str, ...]) -> None:
         wanted = set(folders)
+
         for folder in self._inotify.folders - wanted:
             self._inotify.remove(folder)
+
         for folder in wanted:
             self._inotify.add(folder)
 
@@ -249,31 +270,41 @@ class WorktreeReader(QObject):
         """The worktrees whose state ``event`` may change: a set of paths, ALL,
         or an empty set for a change that changes nothing."""
         folder, name = event.folder, event.name
+
         if name.endswith(".lock"):
             return set()
+
         if folder == self._common:
             if name in ("HEAD", "index"):
                 main = next((w.path for w in self._worktrees if w.main), None)
                 return {main} if main is not None else ALL
+
             return ALL if name in ("packed-refs", "worktrees") else set()
+
         if folder == os.path.join(self._common, "worktrees"):
             return ALL
         if folder in self._admin:
             return {self._admin[folder]} if name in _STATE_FILES else set()
+
         return ALL  # a folder under refs/
 
     def _on_events(self, events: tuple[InotifyEvent, ...]) -> None:
         for event in events:
             paths = self.affected(event)
+
             if paths is ALL or self._changed is ALL:
                 self._changed = ALL
             else:
                 self._changed |= paths
+
         if self._changed is not ALL and not self._changed:
             return
+
         now = time.monotonic()
+
         if not self._timer.isActive():
             self._first_change = now
+
         left_ms = self._max_delay_ms - (now - self._first_change) * 1000
         self._timer.start(int(max(0, min(self._delay_ms, left_ms))))
 
@@ -291,28 +322,36 @@ def _run_job(repo: Repo, common: str, paths: set[str] | None, known: frozenset[s
         yield "error", str(exc)
         yield "done", None
         return
+
     yield "list", _Listing(worktrees, _watch_folders(common), _admin_dirs(common))
+
     for worktree in worktrees:
         if worktree.missing:
             continue
         if paths is not ALL and worktree.path not in paths and worktree.path in known:
             continue
+
         try:
             state: WorktreeState | None = worktree_state(worktree.path)
         except GitError:
             state = None  # gone meanwhile: the next listing says so
+
         yield "state", (worktree.path, state)
+
     yield "done", None
 
 
 def _watch_folders(common: str) -> tuple[str, ...]:
     folders = [common]
     admin = os.path.join(common, "worktrees")
+
     if os.path.isdir(admin):
         folders.append(admin)
         folders.extend(e.path for e in os.scandir(admin) if e.is_dir(follow_symlinks=False))
+
     for top, _dirs, _files in os.walk(os.path.join(common, "refs")):
         folders.append(top)
+
     return tuple(folders)
 
 
@@ -321,12 +360,16 @@ def _admin_dirs(common: str) -> dict[str, str]:
     to, from its ``gitdir`` file (``<worktree>/.git``)."""
     found: dict[str, str] = {}
     admin = os.path.join(common, "worktrees")
+
     if not os.path.isdir(admin):
         return found
+
     for entry in os.scandir(admin):
         try:
             gitdir = Path(entry.path, "gitdir").read_text(encoding="utf-8").strip()
         except OSError:
             continue
+
         found[entry.path] = str(canonical_path(Path(gitdir).parent))
+
     return found

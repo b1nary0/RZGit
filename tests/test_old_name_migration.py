@@ -93,6 +93,7 @@ class OldNameMigrationTests(unittest.TestCase):
         with mock.patch.object(old_name_migration.shutil, "copytree", side_effect=half_copy), \
                 self.assertLogs(old_name_migration.log, "WARNING"):
             self.assertEqual(self.migrate(), [self.new_conf])
+
         self.assertEqual(list(self.new_drafts.parent.iterdir()), [])  # no partial copy
         self.assertEqual(self.migrate(), [self.new_drafts])  # tried again next start
 
@@ -108,9 +109,11 @@ class OldNameMigrationTests(unittest.TestCase):
 
     def test_the_app_is_named_rzgit_and_migrates_before_reading_settings(self):
         source = inspect.getsource(app_module.main)
+
         for line in ('setApplicationName("RZGit")', 'setOrganizationName("RZGit")',
                      'setDesktopFileName("rzgit")'):
             self.assertIn(line, source)
+
         self.assertLess(source.index('setOrganizationName("RZGit")'),
                         source.index("migrate_old_name()"))
         self.assertLess(source.index("migrate_old_name()"), source.index("AppSettings()"))

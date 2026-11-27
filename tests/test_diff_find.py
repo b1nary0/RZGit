@@ -76,8 +76,10 @@ class DiffFindTests(unittest.TestCase):
     def find(self, text, **options):
         for name, on in options.items():
             getattr(self.bar, name).setChecked(on)
+
         if self.bar.isHidden():
             self.panel.open_find()
+
         self.bar.field.setText(text)
         self.bar.flush()
 
@@ -88,8 +90,10 @@ class DiffFindTests(unittest.TestCase):
         """The selected text of ``view`` (the unified view), as (row text, selected part)."""
         view = view or self.view()
         span = view.text_range()
+
         if span is None:
             return None
+
         start, end = span
         self.assertEqual(start.row, end.row)
         return view.rows[start.row].text[start.col:end.col]
@@ -105,10 +109,12 @@ class DiffFindTests(unittest.TestCase):
     def test_stepping_wraps_both_ways(self):
         self.find("needle")
         texts = []
+
         for _ in range(4):
             self.panel.find_step(1)
             start, _end = self.view().text_range()
             texts.append((self.view().rows[start.row].text, start.col, self.bar.count.text()))
+
         self.assertEqual(texts, [("needle SEVENTY needle", 0, "2 of 3"),
                                  ("needle SEVENTY needle", 15, "3 of 3"),
                                  ("Needle thirty", 0, "1 of 3"),
@@ -154,12 +160,14 @@ class DiffFindTests(unittest.TestCase):
         left, right = self.panel._left, self.panel._right
         self.find("line 31|thirty", regex=True)
         found = []
+
         for _ in range(4):
             side = left if left.text_range() is not None else right
             other = right if side is left else left
             self.assertIsNone(other.text_range())  # one side at a time
             found.append(("left" if side is left else "right", self.selected(side)))
             self.panel.find_step(1)
+
         self.assertEqual(found, [("right", "thirty"), ("left", "line 31"),
                                  ("right", "line 31"), ("right", "thirty")])
         # On one row, left before right even where the right match starts sooner.
@@ -315,6 +323,7 @@ class DiffFindTests(unittest.TestCase):
     def test_find_stops_at_the_limit(self):
         with mock.patch.object(diff_panel, "MAX_MATCHES", 2):
             self.find("needle")
+
         self.assertEqual(self.bar.count.text(), "1 of 2+")
         self.assertEqual(len(self.panel._matches), 2)
 

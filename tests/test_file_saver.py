@@ -43,12 +43,15 @@ class FileSaverTests(unittest.TestCase):
     def test_a_failed_write_leaves_the_file_as_it_was(self):
         path = self.dir / "keep.txt"
         path.write_text("before")
+
         with mock.patch("rzgit.core.file_saver.os.replace", side_effect=OSError(28, "No space")):
             with self.assertRaises(OSError):
                 self.saver.save(path, "after", kind="patch")
+
         self.assertEqual(path.read_text(), "before")
         self.assertEqual(self.leftovers(self.dir), [])
         self.assertIsNone(self.saver.folder("patch"))  # nothing saved, nothing remembered
+
         with self.assertRaises(OSError):
             self.saver.save(self.dir / "missing" / "x.txt", "x")
 
@@ -87,6 +90,7 @@ class FileSaverTests(unittest.TestCase):
 
     def test_settings_that_arent_a_json_object_are_ignored(self):
         settings = AppSettings(self.dir / "settings.ini")
+
         for raw in ("not json", "[1, 2]", '{"patch": 3, "file": "/tmp"}'):
             settings._settings.setValue("save/folders", raw)
             self.assertEqual(settings.save_folders, {"file": "/tmp"} if raw.startswith("{") else {})

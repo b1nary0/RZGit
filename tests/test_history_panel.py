@@ -79,6 +79,7 @@ class HistoryPanelTests(unittest.TestCase):
         self.assertEqual(self.cell(1, HASH_COLUMN, ROLE.FontRole).family(),
                          LIGHT_THEME.mono_font().family())
         self.assertIsNone(self.cell(1, SUBJECT_COLUMN, ROLE.ForegroundRole))  # normal text
+
         for col in MUTED_COLUMNS:
             self.assertEqual(self.cell(1, col, ROLE.ForegroundRole).name(), LIGHT_THEME.colors.text_muted)
 
@@ -145,6 +146,7 @@ class HistoryPanelTests(unittest.TestCase):
     def test_columns_fit_the_commits_though_uncommitted_changes_came_first(self):
         self.open()  # the row arrives with the repo, before the first page
         header = self.view.horizontalHeader()
+
         for col in MUTED_COLUMNS:
             self.assertGreaterEqual(header.sectionSize(col),
                                     self.view.width_hint(self.model.index(1, col)))
@@ -332,8 +334,10 @@ class HistoryPanelPagingTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.repo = make_repo(Path(self._tmp.name) / "repo")
+
         for n in range(1, 11):
             commit_file(self.repo, "a.txt", str(n), f"c{n}")
+
         page = mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 3)
         page.start()
         self.addCleanup(page.stop)
@@ -373,6 +377,7 @@ class HistoryPanelPagingTests(unittest.TestCase):
     def test_scrolling_stops_at_the_first_commit(self):
         while self.model.rowCount() < 11:
             self.scroll_to_end()
+
         self.assertTrue(self.ctx.session.history_complete)
         bar = self.view.verticalScrollBar()
         bar.setValue(0)
@@ -383,6 +388,7 @@ class HistoryPanelPagingTests(unittest.TestCase):
     def test_a_commit_selected_elsewhere_is_scrolled_to(self):
         while self.model.rowCount() < 11:
             self.scroll_to_end()
+
         self.view.verticalScrollBar().setValue(0)
         self.app.processEvents()
         self.ctx.selection.commit = self.ctx.session.history[-1]  # c1, far below
@@ -431,8 +437,10 @@ class HistoryStripesAndPinnedRowTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.repo = make_repo(Path(self._tmp.name) / "repo")
+
         for i in range(1, 13):
             commit_file(self.repo, "a.txt", str(i), f"c{i}")
+
         (self.repo / "a.txt").write_text("changed")
         self.ctx = make_panel_context()
         self.addCleanup(self.ctx.session.shutdown)
@@ -443,9 +451,11 @@ class HistoryStripesAndPinnedRowTests(unittest.TestCase):
         self.panel.resize(500, 140)  # a few rows: the twelve commits overflow it
         self.panel.show()
         self.ctx.session.open(self.repo)
+
         for _ in range(3):
             wait_idle(self.ctx.session)
             self.app.processEvents()
+
         self.bar = self.view.verticalScrollBar()
         self.colors = self.ctx.theme.current.colors
 
@@ -703,8 +713,10 @@ class HistoryBackToTopTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.repo = make_repo(Path(self._tmp.name) / "repo")
+
         for i in range(1, 31):
             commit_file(self.repo, "a.txt", str(i), f"c{i}")
+
         self.ctx = make_panel_context()
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
@@ -731,6 +743,7 @@ class HistoryBackToTopTests(unittest.TestCase):
     def new_commit(self, n=1):
         for i in range(n):
             commit_file(self.repo, "b.txt", f"{i}-{self.model.rowCount()}", f"new{i}")
+
         self.ctx.session.refresh()
         self.settle()
 
@@ -829,6 +842,7 @@ class HistoryBackToTopTests(unittest.TestCase):
             self.assertTrue(self.button.isVisible())  # fading out
             QTest.qWait(250)
             self.assertFalse(self.button.isVisible())
+
         self.scroll(self.page + 3)  # effects off (offscreen): at once
         self.assertEqual(self.button.opacity, 1.0)
 
@@ -861,6 +875,7 @@ class HistoryRefLabelTests(unittest.TestCase):
             self.ctx.session.open(self.repo)
         else:
             self.ctx.session.refresh()
+
         wait_idle(self.ctx.session)
         self.app.processEvents()
 
@@ -941,11 +956,13 @@ class HistoryRefLabelTests(unittest.TestCase):
     def test_every_label_is_centred_on_its_dot_and_the_lanes_make_room(self):
         refs, graph = self.panel._refs, self.panel._graph
         self.assertGreater(graph.inset, 0)
+
         for row in (1, 2):  # main in lane 0, side in lane 1
             rect, centre = self.node_x(row)
             pills = refs.layout(self.model.ref_labels(row), rect.width(), centre)
             self.assertLessEqual(abs(pills[0].x + pills[0].width / 2 - centre), 1, row)
             self.assertGreaterEqual(pills[0].x, self.theme.metrics.ref_label_gap)  # not cut off
+
         rect = self.view.visualRect(self.model.index(3, GRAPH_COLUMN))
         dot = self.image().pixelColor(int(rect.left() + graph.node_x(0)), rect.center().y())
         self.assertEqual(dot.name(), self.dot_colour(3))  # unlabelled rows move with them
@@ -1029,6 +1046,7 @@ class HistoryGraphFitTests(unittest.TestCase):
             patch = mock.patch("rzgit.core.repo_session.HISTORY_PAGE", page)
             patch.start()
             self.addCleanup(patch.stop)
+
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
         self.view, self.model = self.panel._view, self.panel._model
@@ -1080,6 +1098,7 @@ class HistoryGraphFitTests(unittest.TestCase):
         width, inset = self.width(), self.panel._graph.inset
         bar = self.view.verticalScrollBar()
         self.assertGreater(bar.maximum(), 0)
+
         for value in (bar.maximum(), 0, bar.maximum() // 2):
             bar.setValue(value)
             self.app.processEvents()
@@ -1098,9 +1117,11 @@ class HistoryGraphFitTests(unittest.TestCase):
         self.open_panel(page=2)
         before = self.width()
         self.assertEqual(self.model.row_of(self.root), -1)  # not loaded yet
+
         for _ in range(2):
             self.ctx.session.load_more_history()
             self.settle()
+
         self.assertGreater(self.model.row_of(self.root), 0)
         self.assertGreater(self.width(), before)
         self.assertEqual(self.width(), self.needed())
@@ -1111,9 +1132,11 @@ class HistoryGraphFitTests(unittest.TestCase):
         dragged = self.width()
         self.assertTrue(self.header.is_user_sized(GRAPH_COLUMN))
         self.branch(self.LONG, self.root)
+
         for _ in range(2):
             self.ctx.session.load_more_history()
             self.settle()
+
         self.assertGreater(self.model.row_of(self.root), 0)
         self.assertEqual(self.width(), dragged)
         self.panel.close()
@@ -1153,16 +1176,21 @@ class HistoryGraphFitTests(unittest.TestCase):
     def test_lanes_out_of_view_set_the_width_where_they_reach_further(self):
         repo = make_repo(Path(self._tmp.name) / "wide")
         commit_file(repo, "a.txt", "a", "root")
+
         for n in range(5):  # five side branches, open side by side, merged one by one
             subprocess.run(["git", "switch", "-q", "-c", f"s{n}", "main"], cwd=repo, check=True)
             commit_file(repo, f"s{n}.txt", "s", f"side {n}")
+
         subprocess.run(["git", "switch", "-q", "main"], cwd=repo, check=True)
+
         for n in range(5):
             subprocess.run(["git", "merge", "-q", "--no-ff", "-m", f"merge {n}", f"s{n}"],
                            cwd=repo, check=True, capture_output=True)
             subprocess.run(["git", "branch", "-q", "-D", f"s{n}"], cwd=repo, check=True)
+
         for n in range(8):  # a straight run on top, so the wide rows are out of view
             commit_file(repo, "a.txt", str(n), f"top {n}")
+
         self.repo = repo
         self.open_panel()
         lanes = max(self.model.graph_row(r).width for r in range(1, self.model.rowCount()))

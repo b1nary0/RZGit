@@ -42,8 +42,10 @@ class RepoWatcherTests(unittest.TestCase):
     def make_watcher(self, **kwargs):
         options = {"delay_ms": 30, "max_delay_ms": 300, **kwargs}
         watcher = RepoWatcher(self.session, **options)
+
         if not watcher._inotify.available:
             self.skipTest("inotify unavailable")
+
         return watcher
 
     def open(self, path):
@@ -51,6 +53,7 @@ class RepoWatcherTests(unittest.TestCase):
         self.settle()
         self.rec.clear()
         self.calls = []
+
         if "refresh" not in vars(self.session):
             real = self.session.refresh
 
@@ -58,6 +61,7 @@ class RepoWatcherTests(unittest.TestCase):
                 # Only the watcher's calls: commands call refresh() themselves.
                 if sys._getframe(1).f_code.co_filename == repo_watcher.__file__:
                     self.calls.append(parts)
+
                 real(parts)
 
             self.session.refresh = spy
@@ -66,14 +70,17 @@ class RepoWatcherTests(unittest.TestCase):
         """Wait until the watcher and the session have been idle a while."""
         deadline = time.monotonic() + timeout
         quiet_since = None
+
         while True:
             pump(5)
+
             if self.watcher.busy or self.session.busy:
                 quiet_since = None
             elif quiet_since is None:
                 quiet_since = time.monotonic()
             elif time.monotonic() - quiet_since > SETTLE_MS / 1000:
                 return
+
             if time.monotonic() > deadline:
                 raise AssertionError("watcher still busy")
 
@@ -89,6 +96,7 @@ class RepoWatcherTests(unittest.TestCase):
     def test_a_file_changed_in_place(self):
         with open(self.path / "a.txt", "a") as f:
             f.write("more")
+
         self.settle()
         self.assertEqual(self.calls, [Refresh.STATUS])
         self.assertEqual(self.status_paths(), ["a.txt"])
@@ -112,19 +120,24 @@ class RepoWatcherTests(unittest.TestCase):
     def test_a_burst_is_one_refresh(self):
         for i in range(300):
             (self.path / "src" / f"f{i}.txt").write_text(str(i))
+
         for i in range(20):
             with open(self.path / "a.txt", "a") as f:
                 f.write(str(i))
+
         self.settle()
         self.assertEqual(self.calls, [Refresh.STATUS])
         self.assertEqual(len(self.session.status), 301)
 
     def test_a_long_burst_refreshes_at_most_every_max_delay(self):
         end = time.monotonic() + 0.9
+
         while time.monotonic() < end:
             with open(self.path / "a.txt", "a") as f:
                 f.write("x")
+
             pump(10)
+
         self.settle()
         self.assertIn(len(self.calls), (2, 3, 4))
 
@@ -153,8 +166,10 @@ class RepoWatcherTests(unittest.TestCase):
         (self.path / "tmp").mkdir()
         self.settle()
         self.assertEqual(self.watcher.folder_count, 3)
+
         with open(self.path / ".gitignore", "a") as f:
             f.write("tmp/\n")
+
         self.settle()
         self.assertEqual(self.watcher.folder_count, 2)
 

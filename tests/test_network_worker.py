@@ -27,19 +27,24 @@ NETWORK_SIGNALS = ("network_changed", "network_progress", "network_finished", "e
 def wait_network(session: RepoSession, timeout: float = 10.0) -> None:
     """Process events until no network command runs, then until the session is idle."""
     deadline = time.monotonic() + timeout
+
     while session.network is not None:
         if time.monotonic() > deadline:
             raise AssertionError(f"network command still running after {timeout}s")
+
         QCoreApplication.processEvents()
         QThread.msleep(1)
+
     wait_idle(session)
 
 
 def wait_for(condition, timeout: float = 10.0) -> None:
     deadline = time.monotonic() + timeout
+
     while not condition():
         if time.monotonic() > deadline:
             raise AssertionError("condition not met in time")
+
         QCoreApplication.processEvents()
         QThread.msleep(1)
 
@@ -49,6 +54,7 @@ def gone(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return True
+
     # A zombie still answers until it's reaped; it no longer runs.
     try:
         return Path(f"/proc/{pid}/stat").read_text().split(") ")[1].startswith("Z")
@@ -84,6 +90,7 @@ class OutputTests(unittest.TestCase):
             popen = mock.Mock()
             sent = []
             network_worker._read(popen, sent.append)
+
         self.assertEqual(sent, ["A: 1"])  # the others came within PROGRESS_INTERVAL
 
     def test_a_split_utf8_character_is_kept_whole(self):
@@ -105,6 +112,7 @@ class OutputTests(unittest.TestCase):
                      "ssh_askpass: exec(/usr/libexec/ssh-askpass): No such file or directory"):
             with self.subTest(line=line):
                 self.assertEqual(error_message([line], ""), f"{CREDENTIALS_HINT}\n\n{line}")
+
         self.assertEqual(error_message(["fatal: no such remote"], ""), "fatal: no such remote")
 
 
@@ -113,12 +121,14 @@ class NetworkEnvTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"SSH_ASKPASS": "/usr/bin/ksshaskpass"}):
             os.environ.pop("SSH_ASKPASS_REQUIRE", None)
             env = network_env()
+
         self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
         self.assertEqual(env["SSH_ASKPASS_REQUIRE"], "prefer")
 
     def test_the_users_askpass_choice_is_kept(self):
         with mock.patch.dict(os.environ, {"SSH_ASKPASS": "/x", "SSH_ASKPASS_REQUIRE": "never"}):
             self.assertEqual(network_env()["SSH_ASKPASS_REQUIRE"], "never")
+
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("SSH_ASKPASS", None)
             os.environ.pop("SSH_ASKPASS_REQUIRE", None)
@@ -143,9 +153,11 @@ class FetchTests(unittest.TestCase):
         self.path = self.tmp / "repo"
         self.other = self.tmp / "other"  # another clone, that pushes
         git(self.tmp, "clone", "-q", "origin.git", "other")
+
         for repo in (self.path, self.other):
             git(repo, "config", "user.name", "Test User")
             git(repo, "config", "user.email", "test@example.com")
+
         self.session = RepoSession()
         self.addCleanup(self.session.shutdown)
         self.rec = SignalRecorder(self.session, *NETWORK_SIGNALS)

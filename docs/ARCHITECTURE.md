@@ -3150,7 +3150,9 @@ cheap to fix **later**, without paying for them now:
   `test_git_commands` (commands on temp repos), `test_commit_drafts`, `test_app_windows`
   (several windows on temp repos),
   `test_inotify_watcher` and `test_repo_watcher` (real file changes in temp repos), and
-  `test_architecture` (§2 import rules, unique panel ids).
+  `test_architecture` (§2 import rules, unique panel ids), and `test_blank_lines` (§11's
+  blank-line rule over `src/`, `tests/` and `docs/screenshots/`; the rules are
+  `tests/blank_lines.py`, which has no side effects).
 - Stays on stdlib `unittest`: there are no extra dependencies, and VS Code's test panel is
   already set up for it.
 
@@ -3197,3 +3199,17 @@ on it. The README links to it at the top.
 - No module-level mutable state. Constants and presets are immutable.
 - Private members are `_prefixed`. Modules stay focused; around 300 lines is a cue to split.
 - Every user-visible string lives in the panel or action that shows it (ready for i18n later).
+- **Blank lines around control structures** (RZG-113): a blank line marks where one step of
+  a function ends and the next begins.
+  - An `if`, `for`, `while`, `with`, `try` or `match`, taken as a whole with its `elif`,
+    `else`, `except`, `finally` and `case` parts, has a blank line above it and below it.
+  - The first statement of a block needs no blank line above, and the last needs none below.
+    A docstring is part of the header, so a structure right after one counts as first.
+  - A comment directly above a structure belongs to it: the blank line goes above the
+    comment, and no blank line separates the comment from the structure.
+  - A guard is an `if` with no `else` whose body is a single `return`, `raise`, `continue`
+    or `break`. A run of guards is one group: no blank lines inside it, one above and below.
+  - No blank line goes between a structure's parts (before `elif`, `else`, `except`,
+    `finally` or `case`).
+  - `tests/test_blank_lines.py` checks it. `python -m tests.blank_lines --fix PATH…` adds
+    and removes the blank lines it reports, and refuses any file whose AST would change.

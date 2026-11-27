@@ -30,15 +30,20 @@ class RecentReposMenu(QMenu):
 
     def rebuild(self) -> None:
         self.clear()
+
         for entry in self._entries:
             entry.deleteLater()
+
         self._entries = []
         paths = self._recent.repositories()
+
         if not paths:
             self.addAction("No Recent Repositories").setEnabled(False)
             return
+
         for path, label in zip(paths, entry_labels(paths)):
             self._add_entry(path, label)
+
         self.addSeparator()
         self.addAction("&Clear Recent Repositories", self._recent.clear)
 
@@ -69,4 +74,5 @@ def home_relative(path: Path) -> str:
         rest = path.relative_to(Path.home().resolve())  # paths are canonical
     except ValueError:
         return str(path)
+
     return "~" if rest == Path(".") else f"~/{rest}"

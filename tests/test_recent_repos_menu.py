@@ -40,11 +40,13 @@ class RecentReposMenuTests(unittest.TestCase):
 
     def add(self, *names):
         paths = []
+
         for name in names:
             path = self.tmp / name
             path.mkdir(parents=True, exist_ok=True)
             self.recent.touch(SimpleNamespace(root=path, main_root=path))
             paths.append(path)
+
         self.menu.rebuild()
         return paths
 

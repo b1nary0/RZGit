@@ -108,16 +108,20 @@ class CommitDetailsPanel(Panel):
 
     def _on_commit(self, commit: Commit | None) -> None:
         self.ctx.session.request_commit_details(commit.sha if commit is not None else None)
+
         if commit is not None and self._content is None:
             self._build()
+
         self._render()
         self.set_collapsed(commit is None)
 
     def details(self) -> CommitDetails | None:
         """The selected commit's details, once they've arrived."""
         commit, session = self.ctx.selection.commit, self.ctx.session
+
         if commit is None or session.commit_details_sha != commit.sha:
             return None
+
         return session.commit_details
 
     def _loaded(self, sha: str) -> Commit | None:
@@ -199,12 +203,16 @@ class CommitDetailsPanel(Panel):
         own on the right (wide). The segments are kept; only their stacks are new."""
         if self._stacks and wide == self._wide:
             return
+
         self._wide = wide
         assert self._content is not None
         box = self._content.layout()
+
         for old in self._stacks:
             box.removeWidget(old)
+
         summary, body, details = self.segments
+
         if wide:
             message, side = PanelSegments((summary, body)), PanelSegments((details,))
             side.setFixedWidth(DETAILS_WIDTH)
@@ -214,8 +222,10 @@ class CommitDetailsPanel(Panel):
         else:
             new = (PanelSegments((summary, body, details)),)
             box.addWidget(new[0])
+
         for old in self._stacks:  # emptied: the segments are in the new stacks
             old.deleteLater()
+
         self._stacks = new
 
     def _likely_width(self) -> int:
@@ -223,12 +233,15 @@ class CommitDetailsPanel(Panel):
         the nearest shown container's (the main pane's split) is the better guess, so
         the segments are seldom arranged twice."""
         widget: QWidget | None = self
+
         while widget is not None and not widget.isVisible():
             widget = widget.parentWidget()
+
         return (widget or self).width()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
+
         if self._content is not None:
             self._arrange(event.size().width() > WIDE)
 
@@ -251,25 +264,32 @@ class CommitDetailsPanel(Panel):
         set_role(label, Role.HINT)
         label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         grid.addWidget(label, row, 0)
+
         if isinstance(value, QHBoxLayout):
             grid.addLayout(value, row, 1)
         else:
             grid.addWidget(value, row, 1)
+
         return label
 
     # ---- rendering ----------------------------------------------------------------
 
     def _render(self, *_args: object) -> None:
         commit = self.ctx.selection.commit
+
         if self._content is None:
             return
+
         self._content.setVisible(commit is not None)
         self._placeholder.setVisible(commit is None)
+
         if commit is None:
             return
+
         stash = isinstance(commit, Stash)
         self._parents_name.setText(BASED_ON if stash else PARENTS)
         details = self.details()
+
         if details is None:  # on its way: what History already knows
             self._summary.setText(commit.subject)
             self._body.setText("")
@@ -282,6 +302,7 @@ class CommitDetailsPanel(Panel):
             self._author.setToolTip(full_date(commit.date))
             self._set_row(self._committer_name, self._committer, "")
             return
+
         self._summary.setText(details.summary)
         self._body.setText(reflow(details.body))  # the label wraps it to the panel
         self._body_segment.setVisible(bool(details.body))
@@ -308,13 +329,16 @@ class CommitDetailsPanel(Panel):
         for label in self._parents:
             self._parents_box.removeWidget(label)
             label.deleteLater()
+
         self._parents = []
+
         for i, sha in enumerate(parents):
             label = QLabel()
             label.setFont(self.ctx.theme.current.mono_font())
             label.setProperty("sha", sha)
             label.setToolTip(sha)
             short = escape(sha[:_SHORT])
+
             if self._loaded(sha) is not None:
                 label.setTextFormat(Qt.TextFormat.RichText)
                 label.setText(f'<a href="{escape(sha)}">{short}</a>')
@@ -325,6 +349,7 @@ class CommitDetailsPanel(Panel):
                 label.setTextFormat(Qt.TextFormat.PlainText)
                 label.setText(sha[:_SHORT])
                 label.setTextInteractionFlags(_SELECTABLE)
+
             label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             label.customContextMenuRequested.connect(
                 lambda pos, lbl=label: self._parent_menu(lbl, pos).popup(lbl.mapToGlobal(pos)))
@@ -336,6 +361,7 @@ class CommitDetailsPanel(Panel):
     def select_parent(self, sha: str) -> None:
         """Select the parent ``sha`` in History, if it's loaded there."""
         commit = self._loaded(sha)
+
         if commit is not None:
             self.ctx.selection.commit = commit
 
@@ -352,9 +378,11 @@ class CommitDetailsPanel(Panel):
         copy.setEnabled(label.hasSelectedText())
         details = self.details()
         message = menu.addAction(COPY_MESSAGE)
+
         if details is not None:
             text = details.message
             message.triggered.connect(lambda: QGuiApplication.clipboard().setText(text))
+
         message.setEnabled(details is not None)
         menu.addSeparator()
         select = menu.addAction(SELECT_ALL, lambda: label.setSelection(0, len(label.text())))
@@ -370,12 +398,16 @@ class CommitDetailsPanel(Panel):
     def apply_theme(self, theme: AppTheme) -> None:
         if self._content is None:
             return
+
         bold = self.font()
         bold.setBold(True)
         self._summary.setFont(bold)
+
         for label in (self._summary, self._body):  # lines short enough to read
             label.setMaximumWidth(MESSAGE_CHARS * label.fontMetrics().averageCharWidth())
+
         mono = theme.mono_font()
         self._sha.setFont(mono)
+
         for label in self._parents:
             label.setFont(mono)

@@ -28,9 +28,11 @@ class ManageLayoutsDialogTests(unittest.TestCase):
 
     def test_rename_keeps_the_layout_and_its_place(self):
         self.dialog.list.setCurrentRow(1)
+
         with mock.patch.object(self.dialog, "ask_name", return_value=" Wide ") as ask:
             self.dialog.rename_button.click()
             ask.assert_called_once_with("Wide Diff")
+
         self.assertEqual(self.settings.saved_layouts, [("Review", {"a": 1}), ("Wide", {"b": 2})])
         self.assertEqual(self.dialog.names(), ["Review", "Wide"])
         self.assertEqual(self.dialog.list.currentRow(), 1)
@@ -44,15 +46,19 @@ class ManageLayoutsDialogTests(unittest.TestCase):
             with self.subTest(name), mock.patch.object(self.dialog, "show_problem") as problem:
                 self.assertFalse(self.dialog.rename(0, name))
                 problem.assert_called_once()
+
         self.assertEqual(self.dialog.names(), ["Review", "Wide Diff"])
 
     def test_delete_asks_first(self):
         with mock.patch.object(self.dialog, "confirm_delete", return_value=False) as confirm:
             self.dialog.delete_button.click()
             confirm.assert_called_once_with("Review")
+
         self.assertEqual(len(self.settings.saved_layouts), 2)
+
         with mock.patch.object(self.dialog, "confirm_delete", return_value=True):
             self.dialog.delete_button.click()
+
         self.assertEqual(self.settings.saved_layouts, [("Wide Diff", {"b": 2})])
         self.assertEqual(self.dialog.list.currentRow(), 0)
 

@@ -25,6 +25,8 @@ def icon_file(size: int) -> Path:
 
 def app_icon() -> QIcon:
     icon = QIcon()
+
     for size in ICON_SIZES:
         icon.addFile(str(icon_file(size)), QSize(size, size))
+
     return icon

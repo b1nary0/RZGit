@@ -46,8 +46,10 @@ class ControlsPanel(Panel):
         layout.setContentsMargins(6, 6, 6, 5)
         layout.setSpacing(2)
         actions = self.ctx.actions
+
         for action in (actions.open_repo, actions.refresh, actions.fetch):
             layout.addWidget(_button(action))
+
         layout.addWidget(_CountButton(actions.pull, Role.UPSTREAM_BEHIND))
         layout.addWidget(_CountButton(actions.push, Role.UPSTREAM_AHEAD))
         layout.addStretch(1)
@@ -88,6 +90,7 @@ class ControlsPanel(Panel):
         self._filter = None
         self._branch_actions = []
         branches = session.branches
+
         if len(branches) > FILTER_AT:
             self._filter = QLineEdit(menu)
             self._filter.setPlaceholderText("Filter branches")
@@ -98,6 +101,7 @@ class ControlsPanel(Panel):
             box.setDefaultWidget(self._filter)
             menu.addAction(box)
             QTimer.singleShot(0, self._filter.setFocus)  # once the menu is up
+
         for b in branches:
             action = menu.addAction(_menu_text(b.name))
             action.setCheckable(True)
@@ -106,27 +110,32 @@ class ControlsPanel(Panel):
             action.setData(b.name)
             action.triggered.connect(lambda _=False, name=b.name: self._switch(name))
             self._branch_actions.append(action)
+
         if not branches and session.head:
             # Fresh repo: the branch is in HEAD but has no ref yet.
             fresh = menu.addAction(_menu_text(f"{session.head} (no commits)"))
             fresh.setCheckable(True)
             fresh.setChecked(True)
             fresh.setEnabled(False)
+
         menu.addSeparator()
         new = menu.addAction("New Branch…")
         start = session.head or session.head_sha
         new.setEnabled(start is not None and session.head_sha is not None)
+
         if start is not None:
             new.triggered.connect(
                 lambda _=False: self.ctx.actions.request_branch(BranchOp.NEW, start))
 
     def _apply_filter(self, text: str) -> None:
         needle = text.casefold()
+
         for action in self._branch_actions:
             action.setVisible(needle in action.data().casefold())
 
     def _switch_to_only_match(self) -> None:
         shown = [a for a in self._branch_actions if a.isVisible() and a.isEnabled()]
+
         if len(shown) == 1:
             self._menu.close()
             shown[0].trigger()
@@ -155,8 +164,10 @@ class _CountButton(QToolButton):
     def _show_count(self) -> None:
         count = upstream_count(self.defaultAction())
         shown = not self.count.isHidden()
+
         if count == self.count.text() and shown == bool(count):
             return
+
         self.count.setText(count)
         self.count.setVisible(bool(count))
         self.updateGeometry()
@@ -171,6 +182,7 @@ class _CountButton(QToolButton):
         text = fm.size(Qt.TextFlag.TextShowMnemonic, option.text).width()
         text += 2 * fm.horizontalAdvance(" ")
         style = option.toolButtonStyle
+
         if style == Qt.ToolButtonStyle.ToolButtonIconOnly:
             width = icon
         elif style == Qt.ToolButtonStyle.ToolButtonTextBesideIcon:
@@ -179,6 +191,7 @@ class _CountButton(QToolButton):
             width = max(icon, text)
         else:
             width = text
+
         margin = (super().sizeHint().width() - width) // 2
         return QRect(margin, 0, width, self.height())
 
@@ -187,12 +200,14 @@ class _CountButton(QToolButton):
         rect = self._label_rect(option)
         fm = self.fontMetrics()
         text = fm.size(Qt.TextFlag.TextShowMnemonic, option.text).width()
+
         if option.toolButtonStyle == Qt.ToolButtonStyle.ToolButtonTextBesideIcon:
             end = rect.left() + option.iconSize.width() + 4 + text  # drawn from the left
         elif option.toolButtonStyle == Qt.ToolButtonStyle.ToolButtonIconOnly:
             end = rect.right() + 1
         else:  # centred
             end = rect.left() + (rect.width() + text) // 2
+
         return end + COUNT_GAP
 
     def _option(self) -> QStyleOptionToolButton:
@@ -202,8 +217,10 @@ class _CountButton(QToolButton):
 
     def sizeHint(self) -> QSize:
         hint = super().sizeHint()
+
         if self.count.isHidden():
             return hint
+
         option = self._option()
         right = hint.width() - self._label_rect(option).right() - 1  # the margin, again
         width = self._count_x(option) + self.count.sizeHint().width() + right
@@ -219,6 +236,7 @@ class _CountButton(QToolButton):
     def _place_count(self) -> None:
         if self.count.isHidden():
             return
+
         size = self.count.sizeHint()
         self.count.setGeometry(self._count_x(self._option()), (self.height() - size.height()) // 2,
                                size.width(), size.height())
@@ -227,6 +245,7 @@ class _CountButton(QToolButton):
         if self.count.isHidden():
             super().paintEvent(event)
             return
+
         painter = QStylePainter(self)
         option = self._option()
         label = QStyleOptionToolButton(option)
@@ -256,6 +275,7 @@ class _BranchButton(QToolButton):
         self._hint = super().sizeHint()
         self._chrome = self._hint.width() - self._text_width()
         self.updateGeometry()
+
         if self.isVisible():
             self._fit()
 
@@ -272,6 +292,7 @@ class _BranchButton(QToolButton):
 
     def _fit(self) -> None:
         text = self._elided(min(LABEL_WIDTH, self.width() - self._chrome))
+
         if text != self.text():
             self.setText(text)
 
@@ -291,6 +312,7 @@ def branch_label(has_repo: bool, head: str | None, head_sha: str | None) -> str:
         return head if head_sha is not None else f"{head} (no commits)"
     if head_sha is not None:
         return f"detached at {head_sha[:SHA_LENGTH]}"
+
     return "detached HEAD"  # not loaded yet, or a repo git can't read HEAD of
 
 

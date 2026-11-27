@@ -67,6 +67,7 @@ def _libc():
         libc.inotify_init1  # noqa: B018 (raises AttributeError off Linux)
     except (OSError, AttributeError):
         return None
+
     libc.inotify_init1.argtypes = [ctypes.c_int]
     libc.inotify_add_watch.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
     libc.inotify_rm_watch.argtypes = [ctypes.c_int, ctypes.c_int]
@@ -87,12 +88,16 @@ class InotifyWatcher(QObject):
         self._notifier: QSocketNotifier | None = None
         self.last_error = 0  # errno of the last add() that failed
         self._libc = _libc()
+
         if self._libc is None:
             return
+
         fd = self._libc.inotify_init1(_IN_NONBLOCK | _IN_CLOEXEC)
+
         if fd < 0:
             log.warning("inotify unavailable: %s", os.strerror(ctypes.get_errno()))
             return
+
         self._fd = fd
         self._notifier = QSocketNotifier(fd, QSocketNotifier.Type.Read, self)
         self._notifier.activated.connect(self.read_now)
@@ -109,27 +114,37 @@ class InotifyWatcher(QObject):
         """Watch ``folder``. False if it can't be (gone, or out of watches:
         then ``errno.ENOSPC`` is in ``last_error``)."""
         self.last_error = 0
+
         if not self.available:
             return False
         if folder in self._wds:
             return True
+
         wd = self._libc.inotify_add_watch(self._fd, os.fsencode(folder), _MASK)
+
         if wd < 0:
             self.last_error = ctypes.get_errno()
+
             if self.last_error not in (errno.ENOENT, errno.ENOTDIR):
                 log.warning("can't watch %s: %s", folder, os.strerror(self.last_error))
+
             return False
+
         old = self._folders.get(wd)  # the same folder under another name
+
         if old is not None:
             del self._wds[old]
+
         self._wds[folder] = wd
         self._folders[wd] = folder
         return True
 
     def remove(self, folder: str) -> None:
         wd = self._wds.pop(folder, None)
+
         if wd is None:
             return
+
         del self._folders[wd]
         self._libc.inotify_rm_watch(self._fd, wd)  # fails harmlessly if it's gone
 
@@ -139,9 +154,11 @@ class InotifyWatcher(QObject):
 
     def close(self) -> None:
         self.clear()
+
         if self._notifier is not None:
             self._notifier.setEnabled(False)
             self._notifier = None
+
         if self._fd >= 0:
             os.close(self._fd)
             self._fd = -1
@@ -150,8 +167,10 @@ class InotifyWatcher(QObject):
         """Read the events waiting in the kernel and emit them now."""
         if self._fd < 0:
             return
+
         events: list[InotifyEvent] = []
         overflow = False
+
         while True:
             try:
                 data = os.read(self._fd, 65536)
@@ -160,26 +179,36 @@ class InotifyWatcher(QObject):
             except OSError as exc:
                 log.warning("inotify read failed: %s", exc)
                 break
+
             if not data:
                 break
+
             offset = 0
+
             while offset + _HEADER.size <= len(data):
                 wd, mask, _cookie, size = _HEADER.unpack_from(data, offset)
                 offset += _HEADER.size
                 raw = data[offset:offset + size].split(b"\0", 1)[0]
                 offset += size
+
                 if mask & IN_Q_OVERFLOW:
                     overflow = True
                     continue
+
                 folder = self._folders.get(wd)
+
                 if folder is None:  # removed meanwhile
                     continue
+
                 if mask & IN_IGNORED:  # the folder is gone; the kernel dropped its watch
                     del self._folders[wd]
                     del self._wds[folder]
                     continue
+
                 events.append(InotifyEvent(folder, os.fsdecode(raw), mask))
+
         if events:
             self.events_read.emit(tuple(events))
+
         if overflow:
             self.overflowed.emit()

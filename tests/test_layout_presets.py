@@ -45,7 +45,9 @@ def _column_of(node, panel):
     if isinstance(node, SplitNode):
         if panel in node.children:
             return node
+
         return next((c for c in map(lambda n: _column_of(n, panel), node.children) if c), None)
+
     return None
 
 
@@ -86,6 +88,7 @@ class PresetTests(unittest.TestCase):
         known = [t.panel_id for t in PANEL_TYPES]
         self.assertIs(PRESETS[0].state, DEFAULT_LAYOUT)
         self.assertEqual(len({p.title for p in PRESETS}), len(PRESETS))
+
         for preset in PRESETS:
             with self.subTest(preset.title):
                 self.assertEqual(sorted(preset.state.panel_ids()), sorted(known))
@@ -116,6 +119,7 @@ class PresetTests(unittest.TestCase):
     def test_every_preset_has_controls_alone_and_main_in_the_main_pane(self):
         arrangements = {"Standard": Arrangement.SIDEBAR_LEFT,
                         "Sidebar Tabs": Arrangement.SIDEBAR_LEFT, "Stacked": Arrangement.MAIN_TOP}
+
         for preset in PRESETS:
             with self.subTest(preset.title):
                 self.assertEqual(preset.state.tree(Area.CONTROLS), CONTROLS)
@@ -125,12 +129,15 @@ class PresetTests(unittest.TestCase):
     def test_default_areas(self):
         """The Default area column of spec §5.4."""
         main = {"history", "diff", "commit_details"}
+
         for panel_type in PANEL_TYPES:
             pid = panel_type.panel_id
+
             with self.subTest(pid):
                 expected = (Area.CONTROLS if pid == "controls"
                             else Area.MAIN if pid in main else Area.SIDEBAR)
                 self.assertEqual(default_area(pid), expected)
+
         self.assertIsNone(default_area("gone"))
 
     def test_default_anchor_is_in_the_default_area(self):
@@ -153,9 +160,11 @@ def resized(node):
     if isinstance(node, LayoutState):
         areas = {a: resized(t) for a, t in node.areas.items()}
         return dataclasses.replace(node, areas=areas, sizes=(301, 799))
+
     if isinstance(node, SplitNode):
         sizes = tuple(s + 7 * i for i, s in enumerate(node.sizes)) if node.sizes else None
         return SplitNode(node.orientation, tuple(resized(c) for c in node.children), sizes)
+
     return node
 
 
@@ -230,8 +239,10 @@ class RestoreLayoutTests(unittest.TestCase):
         def splits(node):
             if isinstance(node, SplitNode):
                 yield node
+
                 for child in node.children:
                     yield from splits(child)
+
         for preset in PRESETS:
             with self.subTest(preset.title):
                 self.assertEqual(preset.state.tree(Area.MAIN), MAIN)
@@ -306,6 +317,7 @@ class MigrationTests(unittest.TestCase):
                 mine = resized(OLD_PRESETS[preset.title])
                 restored = restore_layout(saved(mine), preset.title)
                 self.assertEqual(matching_preset(restored), preset.title)
+
                 if preset.title == "Standard":  # changed since (RZG-93): it follows the code
                     self.assertEqual(restored, preset.state)
                 else:
@@ -349,6 +361,7 @@ class BuiltInLayoutTests(unittest.TestCase):
         for preset in PRESETS:
             with self.subTest(preset.title):
                 self.assertEqual(matching_preset(resized(preset.state)), preset.title)
+
         diff_current = SplitNode(V, (TabsNode((HISTORY, DIFF), current=1), DETAILS), MAIN.sizes)
         self.assertEqual(matching_preset(DEFAULT_LAYOUT.with_tree(Area.MAIN, diff_current)),
                          "Standard")

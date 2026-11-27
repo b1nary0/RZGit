@@ -33,8 +33,10 @@ class HistoryFilterTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.repo = make_repo(Path(self._tmp.name) / "repo")
+
         for n in range(1, 7):
             commit_file(self.repo, "a.txt", str(n), f"{'odd' if n % 2 else 'even'} {n}")
+
         self.ctx = make_panel_context()
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
@@ -56,11 +58,14 @@ class HistoryFilterTests(unittest.TestCase):
         """Wait for the search to finish (its count is no longer "Searching…")."""
         deadline = time.monotonic() + timeout
         self.bar.flush()
+
         while self.bar.count.text() == SEARCHING or self.panel._search_id is None:
             if time.monotonic() > deadline:
                 raise AssertionError("still searching")
+
             QCoreApplication.processEvents()
             QThread.msleep(1)
+
         wait_idle(self.ctx.session)
         self.app.processEvents()
 
@@ -224,8 +229,10 @@ class HistoryFilterTests(unittest.TestCase):
 
     def test_paging_and_back_to_top_off(self):
         self.find("odd")
+
         with mock.patch.object(self.ctx.session, "load_more_history") as more:
             self.panel._load_more_near_the_end()
+
         more.assert_not_called()
         self.assertFalse(self.view.back_to_top_wanted())
 
@@ -241,8 +248,10 @@ class HistoryFilterRestoreTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         repo = make_repo(Path(tmp.name) / "repo")
+
         for n in range(1, 11):
             commit_file(repo, "a.txt", str(n), f"c{n}")
+
         page = mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 3)
         page.start()
         self.addCleanup(page.stop)
@@ -264,9 +273,11 @@ class HistoryFilterRestoreTests(unittest.TestCase):
         bar.field.setText(text)
         bar.flush()
         deadline = time.monotonic() + 10
+
         while bar.count.text() == SEARCHING:
             self.assertLess(time.monotonic(), deadline)
             QCoreApplication.processEvents()
+
         self.app.processEvents()
 
     def test_loads_pages_until_the_commit_is_there(self):
@@ -277,9 +288,11 @@ class HistoryFilterRestoreTests(unittest.TestCase):
         panel.find_bar.close_bar()
         self.assertTrue(panel._view.hasFocus())
         self.assertEqual(ctx.selection.commit.subject, "c1")  # not Uncommitted changes meanwhile
+
         for _ in range(10):
             wait_idle(ctx.session)
             self.app.processEvents()
+
         model = panel._model
         self.assertEqual(len(ctx.session.history), 10)
         index = panel._view.currentIndex()
@@ -327,6 +340,7 @@ class HelperTests(unittest.TestCase):
         self.assertFalse(filter_terms(FindQuery("a b", case=True))[0].flags & re.IGNORECASE)
         (regex,) = filter_terms(FindQuery("a b+", regex=True))  # one regex, spaces and all
         self.assertEqual(regex.pattern, "a b+")
+
         with self.assertRaises(ValueError):
             filter_terms(FindQuery("(", regex=True))
 

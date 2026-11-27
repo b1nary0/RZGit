@@ -27,8 +27,10 @@ class SaveDialog:
         (the error is shown)."""
         folder = self.saver.folder(kind) or (Path(start) if start else Path.home())
         path = self.ask_path(parent, title, folder / suggested_name, filters)
+
         if not path:
             return None
+
         try:
             return self.saver.save(path, data, kind=kind, origin=parent)
         except OSError as exc:

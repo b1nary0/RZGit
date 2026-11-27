@@ -29,8 +29,10 @@ def qt_app() -> QApplication:
     from rzgit.core.gc_on_main_thread import GcOnMainThread
 
     app = QApplication.instance()
+
     if app is None:
         app = QApplication([])
+
     GcOnMainThread.install(app)  # as the app does (spec §4.1)
     return app
 
@@ -97,9 +99,11 @@ def wait_idle(session: RepoSession, timeout: float = 10.0) -> None:
     from PySide6.QtCore import QCoreApplication, QThread
 
     deadline = time.monotonic() + timeout
+
     while session.busy:
         if time.monotonic() > deadline:
             raise AssertionError(f"session still busy after {timeout}s")
+
         QCoreApplication.processEvents()
         QThread.msleep(1)
 
@@ -109,6 +113,7 @@ def pump(ms: int) -> None:
     from PySide6.QtCore import QCoreApplication, QThread
 
     deadline = time.monotonic() + ms / 1000
+
     while time.monotonic() < deadline:
         QCoreApplication.processEvents()
         QThread.msleep(1)
@@ -125,6 +130,7 @@ class SignalRecorder:
 
     def __init__(self, obj: QObject, *names: str):
         self.events: list[tuple[str, object]] = []
+
         for name in names:
             getattr(obj, name).connect(
                 lambda *args, name=name: self.events.append(
@@ -181,6 +187,7 @@ def drag_column_edge(header, logical: int, by: int) -> None:
     viewport = header.viewport()
     x = header.sectionViewportPosition(logical) + header.sectionSize(logical) - 1
     left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+
     for kind, at, button, buttons in ((QEvent.Type.MouseButtonPress, x, left, left),
                                       (QEvent.Type.MouseMove, x + by, none, left),
                                       (QEvent.Type.MouseButtonRelease, x + by, left, none)):

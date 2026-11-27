@@ -28,8 +28,10 @@ class VSCodeTarget:
         each worktree's copy opens that worktree); otherwise the worktree's folder."""
         if len(self.workspace_files) == 1:
             workspace = self.root / self.workspace_files[0]
+
             if workspace.is_file():
                 return workspace
+
         return self.root
 
     def present(self, paths: Iterable[str]) -> tuple[str, ...]:
@@ -42,7 +44,9 @@ class VSCodeTarget:
         with ``-``); with ``line`` (and ``col``, RZG-75), the first path opens there
         (``--goto``). With no paths, the target alone: it raises or opens the window."""
         files = [str(self.root / p) for p in paths]
+
         if line is not None and files:
             goto = f"{files[0]}:{line}" + (f":{col}" if col is not None else "")
             return [*command, str(self.target), "--goto", goto, *files[1:]]
+
         return [*command, str(self.target), *files]

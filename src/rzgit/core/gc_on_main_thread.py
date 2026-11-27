@@ -32,6 +32,7 @@ class GcOnMainThread(QObject):
         """The app's one collector, made on its first call (on the main thread)."""
         if QThread.currentThread() is not app.thread():
             raise RuntimeError("GcOnMainThread must be installed on the main thread")
+
         existing = app.findChild(cls)
         return existing if existing is not None else cls(app)
 
@@ -40,7 +41,9 @@ class GcOnMainThread(QObject):
         with it); the generation collected, or None when none is over."""
         counts, thresholds = gc.get_count(), gc.get_threshold()
         over = [g for g in range(3) if counts[g] > thresholds[g]]
+
         if not over:
             return None
+
         gc.collect(over[-1])
         return over[-1]

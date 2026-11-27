@@ -13,6 +13,7 @@ from rzgit.ui.theme.theme_manager import ThemeManager
 def zone_rect(rect: QRect, zone: DropZone) -> QRect:
     """The part of a pane a panel dropped on ``zone`` takes: a half, or all for tabs."""
     x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
+
     match zone:
         case DropZone.LEFT:
             return QRect(x, y, w // 2, h)
@@ -22,6 +23,7 @@ def zone_rect(rect: QRect, zone: DropZone) -> QRect:
             return QRect(x, y, w, h // 2)
         case DropZone.BOTTOM:
             return QRect(x, y + h - h // 2, w, h // 2)
+
     return QRect(rect)
 
 

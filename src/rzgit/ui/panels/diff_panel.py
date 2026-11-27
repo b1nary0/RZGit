@@ -144,6 +144,7 @@ class DiffPanel(Panel):
         self.find_bar.closed.connect(self._on_find_closed)
         layout.addWidget(self.find_bar)
         context = Qt.ShortcutContext.WidgetWithChildrenShortcut
+
         for keys, slot in ((QKeySequence.StandardKey.Find, self.open_find),
                            (QKeySequence("F3"), lambda: self.find_step(1)),
                            (QKeySequence("Shift+F3"), lambda: self.find_step(-1)),
@@ -163,11 +164,14 @@ class DiffPanel(Panel):
         ctx.session.diff_changed.connect(self._on_diff)
         ctx.actions.side_by_side_diff.toggled.connect(lambda _on: self._render())
         ctx.actions.whole_file_diff.toggled.connect(self._on_whole_toggled)
+
         for action in ctx.actions.hunk_headers.values():
             action.toggled.connect(lambda on: on and self._rerender())
+
         ctx.prefs.changed.connect(self._on_pref_changed)
 
         self._file = file = ctx.selection.file
+
         if file is None:
             self._show_message(NOTHING_SELECTED)
         elif self._cached(file):
@@ -199,10 +203,12 @@ class DiffPanel(Panel):
         self._headers.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._headers.setVisible(actions.whole_file_diff.isChecked())
         bar.addWidget(self._headers)
+
         for action in (actions.whole_file_diff, actions.side_by_side_diff):
             toggle = _tool_button()
             toggle.setDefaultAction(action)
             bar.addWidget(toggle)
+
         return bar
 
     def _build_message(self) -> QWidget:
@@ -228,6 +234,7 @@ class DiffPanel(Panel):
     def _unified_view(self) -> DiffView:
         if self._unified is None:
             self._unified = self._add_view(DiffView(Numbers.BOTH))
+
         return self._unified
 
     def _split_views(self) -> tuple[DiffView, DiffView]:
@@ -237,16 +244,20 @@ class DiffPanel(Panel):
             left, right = DiffView(Numbers.OLD), DiffView(Numbers.NEW)
             # The rows line up, so the sides scroll together; the right one's bar serves both.
             left.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
             for side in (left, right):
                 split.addWidget(side)
                 side.apply_theme(self.ctx.theme.current)
                 self._connect(side)
+
             for get in (DiffView.verticalScrollBar, DiffView.horizontalScrollBar):
                 _sync(get(left), get(right))
+
             split.setStretchFactor(0, 1)
             split.setStretchFactor(1, 1)
             self._stack.addWidget(split)
             self._split, self._left, self._right = split, left, right
+
         return self._left, self._right
 
     def _add_view(self, view: DiffView) -> DiffView:
@@ -276,23 +287,29 @@ class DiffPanel(Panel):
         old, self._file = self._file, file
         session = self.ctx.session
         self._place = None
+
         if file is None:
             if not self.find_bar.keep.isChecked():
                 self.find_bar.close_bar()
+
             session.request_diff(None)
             self._loading.stop()
             self._shown = None
             self._path.setText("")
             self._show_message(NOTHING_SELECTED)
             return
+
         self._request(file)
+
         if old is None or old.path != file.path:
             self.request_activation()  # the user picked another file
+
         if file != old and self.find_bar.isVisible():
             if self.find_bar.keep.isChecked():  # the search goes on in the new file
                 self._find_jump = True
             else:  # a search never spills into another file
                 self.find_bar.close_bar()
+
         if self._cached(file):  # already read: an equal result won't be sent again
             self._show(file, session.diff)
         else:
@@ -338,10 +355,13 @@ class DiffPanel(Panel):
 
     def _on_whole_toggled(self, on: bool) -> None:
         self._headers.setVisible(on)
+
         if self._file is None:
             return
+
         self._keep_place()
         self._request(self._file)
+
         if self._cached(self._file):
             self._show(self._file, self.ctx.session.diff)
         else:
@@ -358,11 +378,14 @@ class DiffPanel(Panel):
         self._loading.stop()
         keep_scroll = file == self._shown
         whole = self.ctx.session.diff_whole
+
         if (file, diff, whole) != (self._shown, self._diff, self._whole):
             self._folded.clear()  # a new diff: its stretches are new
             self._fold_new = True
+
         self._shown, self._diff, self._whole = file, diff, whole
         self._path.setText(_describe(file, diff))
+
         if diff is None:
             self._show_message(UNREADABLE)
         elif diff.binary:
@@ -375,8 +398,10 @@ class DiffPanel(Panel):
         else:
             self._render(keep_scroll)
             place, self._place = self._place, None
+
             if place is not None:
                 views = self._shown_views()
+
                 if len(views) == len(place):
                     for view, at in zip(views, place):
                         view.go_to(at, by_hunk=self._by_hunk)
@@ -384,8 +409,10 @@ class DiffPanel(Panel):
     def _shown_views(self) -> list[DiffView]:
         """The view or views on screen now (side by side, left then right)."""
         current = self._stack.currentWidget()
+
         if current is self._split and self._left is not None and self._right is not None:
             return [self._left, self._right]
+
         return [current] if isinstance(current, DiffView) else []
 
     def _rerender(self) -> None:
@@ -393,6 +420,7 @@ class DiffPanel(Panel):
         views = self._shown_views()
         place = [view.place() for view in views]
         self._render(keep_scroll=True)
+
         if self._shown_views() == views:
             for view, at in zip(views, place):
                 view.go_to(at, show_selection=False)
@@ -400,8 +428,10 @@ class DiffPanel(Panel):
     def _render(self, keep_scroll: bool = False) -> None:
         """Show ``_diff``'s rows in the chosen view (a new view starts at the top)."""
         diff = self._diff
+
         if diff is None or not diff.hunks or self._shown != self._file:  # another is on its way
             return
+
         verb, why = self._patching()
         link = f"{verb} Hunk" if verb and not why else ""
         side_by_side = self.ctx.actions.side_by_side_diff.isChecked()
@@ -410,28 +440,35 @@ class DiffPanel(Panel):
         self._hint.setVisible(bool(added))
         headers = self.ctx.actions.hunk_headers_mode()
         sides: tuple[tuple[DiffRow, ...], ...]
+
         if side_by_side and not added:
             sides = whole_split_rows(diff, headers) if self._whole else split_rows(diff)
         else:
             sides = (whole_rows(diff, headers) if self._whole else unified_rows(diff),)
+
         prefs = self.ctx.prefs
         self._stretches = (stretches(sides[0], prefs.value(FOLD_MIN), prefs.value(FOLD_KEPT))
                            if self._whole else [])
+
         if self._fold_new:
             self._fold_new = False
             on = prefs.value(FOLD_ON_OPEN)
             self._folded = {s.key for s in self._stretches} if on else set()
+
         folded = [fold(rows, self._stretches, self._folded) for rows in sides]
         marks = folded[0][1]
+
         if len(folded) == 2:
             (left_rows, _), (right_rows, _) = folded
             left_partners, right_partners = split_partners(left_rows, right_rows)
             left, right = self._split_views()
+
             for view, rows, partners in ((left, left_rows, left_partners),
                                          (right, right_rows, right_partners)):
                 view.set_line_buttons(verb if link else "")
                 view.set_rows(rows, keep_scroll, partners=partners, fold_marks=marks)
                 view.set_hunk_link(link, why or "")
+
             self._stack.setCurrentWidget(self._split)
         else:
             view = self._unified_view()
@@ -440,6 +477,7 @@ class DiffPanel(Panel):
             view.set_rows(rows, keep_scroll, partners=unified_partners(rows), fold_marks=marks)
             view.set_hunk_link(link, why or "")
             self._stack.setCurrentWidget(view)
+
         jump, self._find_jump = self._find_jump, False
         self._search(jump=jump)
 
@@ -463,22 +501,28 @@ class DiffPanel(Panel):
         """("Stage" or "Unstage", or None for a commit's diff), and why the
         shown diff's hunks and lines can't be, or None if they can."""
         file, diff = self._shown, self._diff
+
         if file is None or diff is None or file.source is FileSource.COMMIT:
             return None, None
+
         verb = "Stage" if file.source is FileSource.WORKTREE else "Unstage"
         return verb, can_patch(diff)
 
     def _can_discard(self) -> bool:
         """Lines of the shown diff can be discarded: a tracked file's unstaged diff."""
         file = self._shown
+
         if file is None or file.source is not FileSource.WORKTREE:
             return False
+
         return not any(f.path == file.path and f.is_untracked for f in self.ctx.session.status)
 
     def _apply(self, lines: frozenset[Line]) -> None:
         diff, file = self._diff, self._shown
+
         if diff is None or file is None or not lines:
             return
+
         if file.source is FileSource.WORKTREE:
             self.ctx.session.stage_lines(diff, lines)
         else:
@@ -500,30 +544,40 @@ class DiffPanel(Panel):
         diff = self._diff
         hunk_set: frozenset[Line] = frozenset()
         chosen: frozenset[Line] = frozenset()
+
         if diff is not None:
             row = view.row_at(pos)
             hunk = row.hunk if row is not None else None
             hunk_set = hunk_lines(diff, hunk) if hunk is not None else frozenset()
             chosen = view.selected_lines()
+
             if not chosen and row is not None and row.line is not None and row.hunk is not None:
                 if diff.hunks[row.hunk].lines[row.line].kind is not LineKind.CONTEXT:
                     chosen = frozenset({(row.hunk, row.line)})
+
         if verb is not None and diff is not None:
             entries = [(f"{verb} Hunk", hunk_set, self._apply),
                        (f"{verb} Selected Lines", chosen, self._apply)]
+
             if self._can_discard():
                 entries += [("Discard Hunk…", hunk_set, self._discard),
                             ("Discard Selected Lines…", chosen, self._discard)]
+
             for text, lines, run in entries:
                 action = menu.addAction(text)
                 action.setEnabled(bool(lines) and why is None)
+
                 if why:
                     action.setToolTip(why)
+
                 action.triggered.connect(lambda _=False, run=run, lines=lines: run(lines))
+
             if why:
                 note = menu.addAction(why)
                 note.setEnabled(False)
+
             menu.addSeparator()
+
         if self._whole:
             fold_all = menu.addAction("Fold All Unchanged")
             fold_all.setEnabled(any(s.key not in self._folded for s in self._stretches))
@@ -532,25 +586,33 @@ class DiffPanel(Panel):
             unfold_all.setEnabled(bool(self._folded))
             unfold_all.triggered.connect(self.unfold_all)
             menu.addSeparator()
+
         copy = menu.addAction("Copy")
         copy.setEnabled(bool(view.selection) or view.text_range() is not None)
         copy.triggered.connect(view.copy)
+
         if diff is not None:  # Copy and Save as Patch (RZG-76, spec §5.4)
             reason = can_patch(diff)
             scopes = (("Hunk", hunk_set), ("Selected Lines", chosen), ("File", all_lines(diff)))
+
             for title, run, suffix, keys in (("Copy as Patch", self.copy_patch, "", True),
                                              ("Save as Patch", self.save_patch, "…", False)):
                 submenu = menu.addMenu(title)
                 submenu.menuAction().setEnabled(reason is None)
+
                 if reason:
                     submenu.menuAction().setToolTip(reason)
+
                 for name, lines in scopes:
                     text = name + suffix
+
                     if keys and name == "Selected Lines":
                         text += f"\t{COPY_PATCH_KEYS}"  # shown, not bound: the panel's shortcut is
+
                     action = submenu.addAction(text)
                     action.setEnabled(bool(lines) and reason is None)
                     action.triggered.connect(lambda _=False, run=run, lines=lines: run(lines))
+
         if self._shown is not None:  # RZG-96: the working-tree file, at the line under the pointer
             menu.addSeparator()
             line = new_line_at(view.rows, view.cursorForPosition(pos).blockNumber())
@@ -558,13 +620,16 @@ class DiffPanel(Panel):
             symbol, line = symbol_line_at(view.rows, view.text_pos_at(pos))  # RZG-75
             menu.addAction(self.ctx.actions.go_to_definition(
                 symbol, self._shown.path, line, menu))
+
         return menu
 
     def _patch(self, lines: frozenset[Line]) -> str | None:
         """The patch of ``lines`` of the shown diff (``copy_patch``), or None."""
         diff = self._diff
+
         if diff is None or not lines or can_patch(diff) is not None:
             return None
+
         return copy_patch(diff, lines)
 
     def copy_patch(self, lines: frozenset[Line]) -> None:
@@ -576,6 +641,7 @@ class DiffPanel(Panel):
         """Ask where to save the patch of ``lines`` of the shown diff, and save it (§8.3)."""
         if (patch := self._patch(lines)) is None or self._diff is None:
             return
+
         repo = self.ctx.session.repo
         self.ctx.saver.ask_and_save(
             self, patch, kind="patch", title="Save Patch",
@@ -587,8 +653,10 @@ class DiffPanel(Panel):
         """Ctrl+Shift+C: copy the focused view's selected lines as a patch."""
         views = self._shown_views()
         view = next((v for v in views if v.hasFocus()), None)
+
         if view is None:
             view = next((v for v in views if v.selected_lines()), None)
+
         if view is not None:
             self.copy_patch(view.selected_lines())
 
@@ -596,8 +664,10 @@ class DiffPanel(Panel):
         """F12 (RZG-75): the symbol at the text cursor of the focused view (the
         right one when none is), in VS Code; False if there's none."""
         views = self._shown_views()
+
         if self._shown is None or not views:
             return False
+
         view = next((v for v in views if v.hasFocus()), views[-1])
         symbol, line = symbol_line_at(view.rows, view.text_cursor())
         return self.ctx.actions.request_definition(symbol, self._shown.path, line)
@@ -619,35 +689,46 @@ class DiffPanel(Panel):
         within one row and isn't the current match, and search."""
         was_open = self.find_bar.isVisible()
         text = None
+
         for view in self._shown_views():
             span = view.text_range()
+
             if span is not None and span[0].row == span[1].row:
                 if self._place_of_selection(view) is None:
                     text = view.rows[span[0].row].text[span[0].col:span[1].col]
+
                 break
+
         changed = text is not None and text != self.find_bar.field.text()
         self.find_bar.open(text)
+
         if changed or not was_open:
             self._search(jump=True)
 
     def find_step(self, delta: int) -> None:
         """F3 (``delta`` 1) or Shift+F3 (-1): the next or previous match, wrapping."""
         bar = self.find_bar
+
         if not bar.isVisible():
             if not bar.field.text():
                 self.open_find()
                 return
+
             bar.show()
             self._search()
+
         if bar.flush():  # the waiting search went to the first match itself
             return
         if not self._matches:
             return
+
         current = self._selected_match()
+
         if current is None:
             index = self._from_anchor(forward=delta > 0)
         else:
             index = (current + delta) % len(self._matches)
+
         self._go(index)
 
     def _search(self, jump: bool = False) -> None:
@@ -657,11 +738,13 @@ class DiffPanel(Panel):
         self._invalid = False
         query = self.find_bar.query()
         pattern = None
+
         if views:
             try:
                 pattern = query.pattern()
             except ValueError:
                 self._invalid = True
+
         matches = [(side, m) for side, view in enumerate(views)
                    for m in find_matches(view.rows, pattern, query.joinable, MAX_MATCHES + 1)]
         matches.sort(key=lambda sm: (*sm[1].order[:2], sm[0], sm[1].start))
@@ -670,13 +753,18 @@ class DiffPanel(Panel):
         self._matches = matches
         self._match_index = {(side, m.row, m.start, m.end): i
                              for i, (side, m) in enumerate(matches) if m.hidden is None}
+
         for side, view in enumerate(views):
             spans: dict[int, list[tuple[int, int]]] = {}
+
             for s, m in matches:
                 if s == side and m.hidden is None:
                     spans.setdefault(m.row, []).append((m.start, m.end))
+
             view.set_find_spans({row: tuple(found) for row, found in spans.items()})
+
         self._current = self._selected_match()
+
         if jump and matches:
             self._go(self._from_anchor(forward=True))
         else:
@@ -688,19 +776,25 @@ class DiffPanel(Panel):
         stretch first if it's in a fold row."""
         side, match = self._matches[index]
         views = self._shown_views()
+
         if match.hidden is not None:
             key = views[side].rows[match.row].fold
             match = FindMatch(match.row + match.hidden, match.start, match.end)
+
             if key is not None:
                 self._folded.discard(key)
+
             self._rerender()  # searches again
             views = self._shown_views()
             index = self._match_index.get((side, match.row, match.start, match.end), -1)
+
             if index < 0:
                 return
+
         for n, view in enumerate(views):
             if n != side:
                 view.clear_text_selection()
+
         views[side].select_text(TextPos(match.row, match.start), TextPos(match.row, match.end))
         self._current = index
         self._update_count()
@@ -717,16 +811,20 @@ class DiffPanel(Panel):
         at = span[0] if span is not None else view.text_cursor()
         anchor = (at.row, -1, side, at.col)
         keys = [(*m.order[:2], s, m.start) for s, m in self._matches]
+
         if forward:
             return next((i for i, k in enumerate(keys) if k >= anchor), 0)
+
         return next((i for i in range(len(keys) - 1, -1, -1) if keys[i] < anchor),
                     len(keys) - 1)
 
     def _place_of_selection(self, view: DiffView) -> int | None:
         views = self._shown_views()
         span = view.text_range()
+
         if span is None or view not in views or span[0].row != span[1].row:
             return None
+
         start, end = span
         return self._match_index.get((views.index(view), start.row, start.col, end.col))
 
@@ -734,8 +832,10 @@ class DiffPanel(Panel):
         """The match that is a shown view's text selection, if one is."""
         for view in self._shown_views():
             index = self._place_of_selection(view)
+
             if index is not None:
                 return index
+
         return None
 
     def _sync_current(self) -> None:
@@ -749,13 +849,17 @@ class DiffPanel(Panel):
         side, match = (self._matches[self._current] if self._current is not None
                        else (None, None))
         views = self._shown_views()
+
         for view in (self._unified, self._left, self._right):
             current = None
+
             if view is None:
                 continue
+
             if match is not None and view in views and views.index(view) == side:
                 current = (match.row, *word_around(view.rows[match.row].text,
                                                    match.start, match.end))
+
             view.set_find_current(current)
 
     def _update_count(self) -> None:
@@ -764,11 +868,14 @@ class DiffPanel(Panel):
     def _on_find_closed(self) -> None:
         self._find_jump = False
         self._search()  # the bar is hidden: no matches
+
         for view in (self._unified, self._left, self._right):
             if view is not None:
                 view.set_find_spans({})
                 view.set_find_current(None)
+
         views = self._shown_views()
+
         if views:
             side = next((n for n, v in enumerate(views) if v.text_range() is not None), 0)
             views[side].setFocus(Qt.FocusReason.OtherFocusReason)
@@ -776,8 +883,10 @@ class DiffPanel(Panel):
 
 def _describe(file: FileSelection, diff: FileDiff | None) -> str:
     path = file.path
+
     if diff is not None and diff.old_path and diff.old_path != path:
         path = f"{diff.old_path} → {path}"
+
     source = _SOURCES.get(file.source) or (file.commit or "")[:8]
     return f"{path}  ·  {source}"
 

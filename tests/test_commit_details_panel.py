@@ -118,6 +118,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
         with mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 2):
             self.session.open(self.repo)  # one page: third and second
             wait_idle(self.session)
+
         self.assertEqual(len(self.session.history), 2)
         self.choose(self.session.history[1])
         [parent] = self.panel._parents
@@ -168,8 +169,10 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.panel.resize(260, 320)
         self.panel.show()
         self.choose(self.session.history[0])
+
         for _ in range(4):
             QCoreApplication.processEvents()
+
         [stack] = self.panel._stacks  # narrow: one stack
         _top, body, details = stack.segments
         self.assertGreater(body.scroll_area.verticalScrollBar().maximum(), 0)
@@ -232,6 +235,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
     def show_at(self, width, height=320):
         self.panel.resize(width, height)
         self.panel.show()
+
         for _ in range(3):
             QCoreApplication.processEvents()
 
@@ -278,13 +282,16 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.panel.resize(400, 300)  # a hidden panel's stale width: narrow
         self.panel.hide()
         holder.show()
+
         with mock.patch.object(commit_details_panel, "PanelSegments",
                                wraps=commit_details_panel.PanelSegments) as made:
             self.choose(self.second)
             self.panel.setGeometry(holder.rect())
             self.panel.show()
+
             for _ in range(3):
                 QCoreApplication.processEvents()
+
         self.assertEqual(made.call_count, 2)  # the message and Details: wide at once
         self.assertTrue(self.panel.wide)
 
@@ -302,6 +309,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.choose(self.session.history[0])
         self.show_at(2400)
         p = self.panel
+
         for label in (p._summary, p._body):
             with self.subTest(label.text()[:7]):
                 cap = commit_details_panel.MESSAGE_CHARS * label.fontMetrics().averageCharWidth()
@@ -309,6 +317,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
                 self.assertLess(cap, p._stacks[0].width() - 100)  # space is left over
                 self.assertLessEqual(label.x(), 8)  # on the left, after its margin
                 self.assertGreater(label.height(), 2 * label.fontMetrics().lineSpacing())
+
         self.show_at(500)  # narrower than the cap: the label takes the width
         self.assertLess(p._body.width(), 500)
 

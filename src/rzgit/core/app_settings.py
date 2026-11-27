@@ -63,13 +63,16 @@ class AppSettings:
         """The saved layout as ``layout_model.to_dict`` wrote it; ``None`` if
         there is none or it isn't valid JSON (logged)."""
         raw = self._settings.value(_LAYOUT, "", str)
+
         if not raw:
             return None
+
         try:
             data = json.loads(raw)
         except ValueError as exc:
             log.warning("Saved layout isn't valid JSON (%s); ignoring it", exc)
             return None
+
         return data if isinstance(data, dict) else None
 
     @layout.setter
@@ -179,13 +182,16 @@ class AppSettings:
         (spec §5.4, §6.3), which moves them once and then calls
         ``drop_old_commit_drafts``."""
         raw = self._settings.value(_COMMIT_DRAFTS, "", str)
+
         try:
             data = json.loads(raw) if raw else {}
         except ValueError as exc:
             log.warning("Saved commit drafts aren't valid JSON (%s); ignoring them", exc)
             return {}
+
         if not isinstance(data, dict):
             return {}
+
         return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
 
     def drop_old_commit_drafts(self) -> None:
@@ -196,22 +202,28 @@ class AppSettings:
         """The user's named layouts, in the order saved, as ``(name, layout dict)``
         (spec §6.3). Entries that aren't a name and an object are dropped (logged)."""
         raw = self._settings.value(_SAVED_LAYOUTS, "", str)
+
         try:
             data = json.loads(raw) if raw else []
         except ValueError as exc:
             log.warning("Saved layouts aren't valid JSON (%s); ignoring them", exc)
             return []
+
         if not isinstance(data, list):
             log.warning("Saved layouts aren't a list; ignoring them")
             return []
+
         result = []
+
         for entry in data:
             name = entry.get("name") if isinstance(entry, dict) else None
             layout = entry.get("layout") if isinstance(entry, dict) else None
+
             if isinstance(name, str) and name and isinstance(layout, dict):
                 result.append((name, layout))
             else:
                 log.warning("Dropping a malformed saved layout: %.80r", entry)
+
         return result
 
     @saved_layouts.setter
@@ -224,11 +236,13 @@ class AppSettings:
         """Each panel's column choices by panel id, as ``ColumnPrefs`` wrote them
         ({} if none, or not a JSON object; spec §6.3). ``ColumnPrefs`` checks the entries."""
         raw = self._settings.value(_COLUMN_PREFS, "", str)
+
         try:
             data = json.loads(raw) if raw else {}
         except ValueError as exc:
             log.warning("Saved column choices aren't valid JSON (%s); ignoring them", exc)
             return {}
+
         return data if isinstance(data, dict) else {}
 
     @column_prefs.setter
@@ -240,11 +254,13 @@ class AppSettings:
         """Each panel's sort order by panel id, as ``SortPrefs`` wrote it ({} if
         none, or not a JSON object; spec §6.3). ``SortPrefs`` checks the entries."""
         raw = self._settings.value(_SORT_PREFS, "", str)
+
         try:
             data = json.loads(raw) if raw else {}
         except ValueError as exc:
             log.warning("Saved sort orders aren't valid JSON (%s); ignoring them", exc)
             return {}
+
         return data if isinstance(data, dict) else {}
 
     @sort_prefs.setter
@@ -256,11 +272,13 @@ class AppSettings:
         """The recently opened worktrees, newest first, as ``RecentRepos`` wrote them
         ([] if none, or not a JSON list; spec §6.3). ``RecentRepos`` checks the entries."""
         raw = self._settings.value(_RECENT_REPOS, "", str)
+
         try:
             data = json.loads(raw) if raw else []
         except ValueError as exc:
             log.warning("Saved recent repositories aren't valid JSON (%s); ignoring them", exc)
             return []
+
         return data if isinstance(data, list) else []
 
     @recent_repos.setter
@@ -272,13 +290,16 @@ class AppSettings:
         """The last folder of each kind of save, as ``FileSaver`` wrote them ({} if none,
         or not a JSON object of strings; spec §8.3)."""
         raw = self._settings.value(_SAVE_FOLDERS, "", str)
+
         try:
             data = json.loads(raw) if raw else {}
         except ValueError as exc:
             log.warning("Saved folders aren't valid JSON (%s); ignoring them", exc)
             return {}
+
         if not isinstance(data, dict):
             return {}
+
         return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
 
     @save_folders.setter

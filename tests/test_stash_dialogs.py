@@ -64,6 +64,7 @@ class StashDialogsTests(unittest.TestCase):
     def answer_later(self, act):
         def run():
             box = QApplication.activeModalWidget()
+
             try:
                 act(box)
             finally:

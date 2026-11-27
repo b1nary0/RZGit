@@ -36,13 +36,16 @@ class BranchesPanelTests(unittest.TestCase):
     def tree(self):
         """[(heading, [its rows])], or a row's text when it is at the top."""
         result = []
+
         for i in range(self.list.topLevelItemCount()):
             top = self.list.topLevelItem(i)
+
             if top.childCount():
                 result.append((top.text(0), [top.child(j).text(0)
                                              for j in range(top.childCount())]))
             else:
                 result.append(top.text(0))
+
         return result
 
     def test_empty_state(self):
@@ -168,8 +171,10 @@ class BranchesPanelTests(unittest.TestCase):
         heading = self.list.topLevelItem(2)  # Other, after main and feature/
         self.assertFalse(heading.flags() & Qt.ItemFlag.ItemIsSelectable)
         rect = self.list.visualItemRect(heading)
+
         with mock.patch.object(self.panel, "menu_for") as menu_for:
             self.panel._show_menu(rect.center())
+
         menu_for.assert_not_called()
         seen = self.requests()
         self.list.itemDoubleClicked.emit(heading, 0)
@@ -213,11 +218,13 @@ class BranchesPanelTests(unittest.TestCase):
         git(self.repo, "switch", "-q", "feature/x")
         self.ctx.session.refresh()
         wait_idle(self.ctx.session)
+
         for case in self.every_order():
             self.assertEqual(self.list.topLevelItem(0).text(0), "feature/x", case)
             self.assertTrue(self.list.topLevelItem(0).font(0).bold(), case)
             self.assertEqual(self.texts().count("feature/x"), 1, case)
             self.assertEqual(sorted(self.texts()), ["aa/x", "feature/x", "main", "zed"], case)
+
         self.panel.sort.set_group("prefix")
         self.panel.sort.choose("name")
         self.assertEqual(self.tree(), ["feature/x", ("aa/ (1)", ["aa/x"]),
@@ -231,8 +238,10 @@ class BranchesPanelTests(unittest.TestCase):
         self.panel.sort.choose("last_commit")
         self.assertEqual(self.list.currentItem().text(0), "main")  # kept through a re-sort
         rect = self.list.visualItemRect(self.list.topLevelItem(0))
+
         with mock.patch.object(self.panel, "menu_for") as menu_for:
             self.panel._show_menu(rect.center())
+
         menu_for.assert_called_once_with("main")
         seen = self.requests()
         self.list.itemDoubleClicked.emit(self.list.topLevelItem(0), 0)
@@ -244,17 +253,21 @@ class BranchesPanelTests(unittest.TestCase):
         self.ctx.session.refresh()
         wait_idle(self.ctx.session)
         sha = git(self.repo, "rev-parse", "HEAD").strip()
+
         for case in self.every_order():
             first = self.list.topLevelItem(0)
             self.assertEqual(first.text(0), f"HEAD (detached at {sha[:8]})", case)
             self.assertTrue(first.font(0).bold(), case)
             self.assertEqual(sorted(self.texts()[1:]), ["feature/x", "main", "zed"], case)
             self.assertFalse(any(item.font(0).bold() for item in self.list.rows()[1:]), case)
+
         # No menu, and a double-click does nothing.
         self.panel.sort.set_group(None)
         rect = self.list.visualItemRect(self.list.topLevelItem(0))
+
         with mock.patch.object(self.panel, "menu_for") as menu_for:
             self.panel._show_menu(rect.center())
+
         menu_for.assert_not_called()
         seen = self.requests()
         self.list.itemDoubleClicked.emit(self.list.topLevelItem(0), 0)
@@ -284,8 +297,10 @@ class BranchesPanelTests(unittest.TestCase):
 
     def open_with_branches(self, *names):
         commit_file(self.repo, "a.txt", "1", "first")
+
         for name in names:
             git(self.repo, "branch", name)
+
         self.ctx.session.open(self.repo)
         wait_idle(self.ctx.session)
 
@@ -295,6 +310,7 @@ class BranchesPanelTests(unittest.TestCase):
     def entries(self, menu):
         """[(text, enabled)], a submenu as (title, [its entries])."""
         result = []
+
         for action in menu.actions():
             if action.isSeparator():
                 result.append("---")
@@ -302,6 +318,7 @@ class BranchesPanelTests(unittest.TestCase):
                 result.append((action.text(), self.entries(action.menu())))
             else:
                 result.append((action.text(), action.isEnabled()))
+
         return result
 
     def requests(self):
@@ -361,8 +378,10 @@ class BranchesPanelTests(unittest.TestCase):
         worktree_seen = []
         self.ctx.actions.worktree_requested.connect(
             lambda op, target: worktree_seen.append((op, target)))
+
         for action in [*actions[:5], *submenu.actions()]:
             action.trigger()
+
         self.assertEqual(seen, [(op, "feature") for op in (
             BranchOp.SWITCH, BranchOp.NEW, BranchOp.RENAME, BranchOp.DELETE,
             BranchOp.MERGE, BranchOp.REBASE)])
@@ -391,8 +410,10 @@ class BranchesPanelTests(unittest.TestCase):
 
     def test_right_click_on_empty_space_shows_no_menu(self):
         self.open_with_branches("feature")
+
         with mock.patch.object(self.panel, "menu_for") as menu_for:
             self.panel._show_menu(self.list.viewport().rect().bottomLeft())
+
         menu_for.assert_not_called()
 
 

@@ -51,8 +51,10 @@ class SortPrefsTests(unittest.TestCase):
     def test_malformed_entries_are_dropped(self):
         self.settings.sort_prefs = {"stash": {"by": "age", "reversed": "yes"}, "files": [1],
                                     "branches": {"by": ""}, "worktrees": {"by": "name"}}
+
         with self.assertLogs("rzgit.core.sort_prefs", "WARNING") as logs:
             prefs = SortPrefs(self.settings)
+
         self.assertEqual(len(logs.records), 3)
         self.assertIsNone(prefs.order("stash"))
         self.assertIsNone(prefs.order("files"))
@@ -75,8 +77,10 @@ class SortPrefsTests(unittest.TestCase):
         self.settings.sort_prefs = {"stash": {"by": "age", "group": 3},
                                     "files": {"by": "name", "group": ""},
                                     "branches": {"by": "name", "group": None}}
+
         with self.assertLogs("rzgit.core.sort_prefs", "WARNING") as logs:
             prefs = SortPrefs(self.settings)
+
         self.assertEqual(len(logs.records), 2)
         self.assertIsNone(prefs.order("stash"))
         self.assertIsNone(prefs.order("files"))

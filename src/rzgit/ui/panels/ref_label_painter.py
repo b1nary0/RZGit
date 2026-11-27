@@ -42,6 +42,7 @@ class RefLabelPainter:
         self._bold.setBold(True)
         self._widths: dict[tuple[str, bool], int] = {}  # a text's width, per font
         self.set_theme(theme)
+
         if font is not None:
             self.set_font(font)
 
@@ -55,10 +56,12 @@ class RefLabelPainter:
         # Made once per theme: rows are painted often.
         self._lane_pens = [QPen(QColor(lane), 1) for lane in g.lanes]
         tints = []
+
         for lane in g.lanes:
             tint = QColor(lane)
             tint.setAlpha(g.label_fill_alpha)
             tints.append(QBrush(tint))
+
         self._lane_tints = tints
         self._tag = (QBrush(QColor(g.tag_fill)), QPen(QColor(g.tag_border), 1))
         stash_pen = QPen(QColor(g.stash_border), 1)
@@ -71,6 +74,7 @@ class RefLabelPainter:
         """The list's font; the current branch is drawn in its bold."""
         if font == self._font:
             return
+
         self._font = QFont(font)
         self._bold = QFont(font)
         self._bold.setBold(True)
@@ -81,9 +85,11 @@ class RefLabelPainter:
     def _text_width(self, text: str, bold: bool) -> int:
         key = (text, bold)
         width = self._widths.get(key)
+
         if width is None:
             width = QFontMetrics(self._bold if bold else self._font).horizontalAdvance(text)
             self._widths[key] = width
+
         return width
 
     def pill_width(self, label: RefLabel) -> int:
@@ -109,6 +115,7 @@ class RefLabelPainter:
         cell's left edge, at least ``left_reach``), and its ``+N`` whole (0 for none)."""
         if not labels:
             return 0
+
         width, _hidden, after = self._first(labels)
         return max(self._gap, int(centre - width / 2)) + width + after + self._gap
 
@@ -117,23 +124,30 @@ class RefLabelPainter:
         on ``centre``, then ``+N``; both kept ``ref_label_gap`` inside the cell."""
         if not labels:
             return []
+
         w, hidden, after = self._first(labels)
         end = width - self._gap  # the last pill's right edge, at most
         x = max(self._gap, int(centre - w / 2))
+
         if x + w + after > end:  # a narrowed cell: move left, then shorten
             x = max(self._gap, end - w - after)
             w = max(min(w, end - x - after), 2 * self._pad)
+
         pills = [self._pill(x, w, labels[0])]
+
         if hidden:
             pills.append(Pill(x + w + self._gap, self._more_width(hidden), f"+{hidden}", None))
+
         return pills
 
     def _pill(self, x: int, width: int, label: RefLabel) -> Pill:
         font = self._bold if label.current else self._font
         room = width - 2 * self._pad
         text = label.text
+
         if self._text_width(text, label.current) > room:
             text = QFontMetrics(font).elidedText(text, Qt.TextElideMode.ElideMiddle, room)
+
         return Pill(x, width, text, label, label.current)
 
     # ---- painting ----------------------------------------------------------
@@ -145,6 +159,7 @@ class RefLabelPainter:
         ``striped``: the row has the stripe, so the pills are filled with it."""
         if not labels:
             return
+
         metrics = QFontMetrics(self._font)
         height = min(rect.height() - 2, metrics.height() + 2)
         top = rect.top() + (rect.height() - height) // 2
@@ -153,6 +168,7 @@ class RefLabelPainter:
         painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         row_bg = self._row_bg[1 if striped else 0]
+
         for pill in self.layout(labels, rect.width(), centre):
             brush, pen, colour = self._style(pill.label, lane)
             box = QRectF(rect.left() + pill.x + 0.5, top + 0.5, pill.width - 1, height - 1)
@@ -167,6 +183,7 @@ class RefLabelPainter:
             text_box = QRect(rect.left() + pill.x + self._pad, top,
                              pill.width - 2 * self._pad, height)
             painter.drawText(text_box, Qt.AlignmentFlag.AlignCenter, pill.text)
+
         painter.restore()
 
     def _style(self, label: RefLabel | None, lane: int) -> tuple[QBrush | None, QPen, QColor]:
@@ -179,4 +196,5 @@ class RefLabelPainter:
             return *self._stash, self._text
         if label.kind is RefKind.REMOTE:
             return None, self._lane_pens[lane], self._text
+
         return self._lane_tints[lane], self._lane_pens[lane], self._text

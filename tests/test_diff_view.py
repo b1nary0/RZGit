@@ -51,14 +51,18 @@ class DiffViewMarkTests(unittest.TestCase):
         colours = {MARKS[RowKind.ADDED]: QColor(theme.status.added),
                    MARKS[RowKind.REMOVED]: QColor(theme.status.deleted)}
         found = []
+
         for _n, row, top, height in view.visible_rows(view.viewport().rect()):
             seen = ""
+
             for mark, colour in colours.items():
                 if any(near(gutter.pixelColor(x, y), colour)
                        for x in range(left, left + width)
                        for y in range(int(top), int(top + height))):
                     seen += mark
+
             found.append(seen)
+
         return found
 
     def test_added_and_removed_rows_are_marked(self):
@@ -130,6 +134,7 @@ class DiffViewLinkTests(unittest.TestCase):
         QApplication.processEvents()
         image = self.view.viewport().grab().toImage()
         accent = QColor(LIGHT_THEME.colors.accent)
+
         for index, (row, top, height) in enumerate(self.rows()):
             rect = self.view._link_rect(top, height)
             painted = any(near(image.pixelColor(x, y), accent, 30)
@@ -193,6 +198,7 @@ class DiffViewWordTests(unittest.TestCase):
         for m, _row, top, height in view.visible_rows(view.viewport().rect()):
             if m == n:
                 return top, height
+
         raise AssertionError(n)
 
     def test_the_rects_cover_the_changed_word_only(self):
@@ -218,6 +224,7 @@ class DiffViewWordTests(unittest.TestCase):
         for theme in (LIGHT_THEME, DARK_THEME):
             view = self.make_view(theme=theme)
             image = view.viewport().grab().toImage()
+
             for n, token in ((1, theme.colors.diff_removed_word),
                              (3, theme.colors.diff_added_word)):
                 top, height = self.row_geometry(view, n)

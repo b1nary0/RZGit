@@ -34,14 +34,18 @@ class ColumnPrefs:
         self._settings = settings
         self._hidden: dict[str, set[str]] = {}
         self._widths: dict[str, dict[str, int]] = {}
+
         for panel_id, entry in (settings.column_prefs if settings is not None else {}).items():
             hidden = entry.get(_HIDDEN, []) if isinstance(entry, dict) else None
             widths = entry.get(_WIDTHS, {}) if isinstance(entry, dict) else None
+
             if not (_valid_hidden(hidden) and _valid_widths(widths)):
                 log.warning("Dropping malformed column choices for %r: %.80r", panel_id, entry)
                 continue
+
             if hidden or _HIDDEN in entry:  # [] after showing columns hidden at first
                 self._hidden[panel_id] = set(hidden)
+
             if widths:
                 self._widths[panel_id] = dict(widths)
 
@@ -58,16 +62,20 @@ class ColumnPrefs:
         """Hide or show ``column`` (its label) in ``panel_id``; saved at once.
         With columns hidden at first, the choice is kept even when it hides none."""
         columns = set(self.hidden(panel_id, default))
+
         if (column in columns) == hidden:
             return
+
         if hidden:
             columns.add(column)
         else:
             columns.discard(column)
+
         if columns or default:
             self._hidden[panel_id] = columns
         else:
             self._hidden.pop(panel_id, None)
+
         self._save()
 
     # ---- widths (RZG-40) --------------------------------------------------------
@@ -79,16 +87,20 @@ class ColumnPrefs:
     def set_width(self, panel_id: str, column: str, width: int | None) -> None:
         """Keep the user's ``width`` for ``column``; None forgets it. Saved at once."""
         widths = self._widths.get(panel_id, {})
+
         if widths.get(column) == width:
             return
+
         if width is None:
             del widths[column]
         else:
             widths[column] = width
+
         if widths:
             self._widths[panel_id] = widths
         else:
             self._widths.pop(panel_id, None)
+
         self._save()
 
     def reset_widths(self, panel_id: str) -> None:
@@ -104,8 +116,11 @@ class ColumnPrefs:
 
     def _as_dict(self) -> dict[str, dict[str, Any]]:
         result: dict[str, dict[str, Any]] = {}
+
         for panel_id, columns in self._hidden.items():
             result.setdefault(panel_id, {})[_HIDDEN] = sorted(columns)
+
         for panel_id, widths in self._widths.items():
             result.setdefault(panel_id, {})[_WIDTHS] = dict(sorted(widths.items()))
+
         return dict(sorted(result.items()))

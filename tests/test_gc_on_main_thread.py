@@ -54,9 +54,11 @@ class GcOnMainThreadTests(unittest.TestCase):
         collector = GcOnMainThread.install(self.app)
         gc.collect()
         gc.set_threshold(1, 1, 1_000_000)
+
         for _ in range(3):  # each young collection counts one towards the next generation
             _cycle()
             gc.collect(0)
+
         _cycle()
         self.assertEqual(collector.check(), 1)
         self.assertEqual(gc.get_count()[1], 0)
@@ -80,9 +82,11 @@ class GcOnMainThreadTests(unittest.TestCase):
         worker.join()
         self.assertEqual(threads, [])  # nothing collected on the worker
         deadline = time.monotonic() + 5
+
         while any(r() is not None for r in refs) and time.monotonic() < deadline:
             self.app.processEvents()
             time.sleep(0.005)
+
         self.assertTrue(all(r() is None for r in refs))
         self.assertEqual(set(threads), {threading.main_thread().name})
 

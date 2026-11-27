@@ -44,17 +44,21 @@ class VSCodeExtensionInstaller(QObject):
         """Start installing; False if it can't start (and a box said why)."""
         if self.running:
             return False
+
         if self._command is None:
             self.warn(NO_COMMAND, "")
             return False
+
         self._tmp = tempfile.TemporaryDirectory(prefix="rzgit-vsix-")
         vsix = Path(self._tmp.name) / "rzgit-vscode.vsix"
+
         try:
             build_vsix(self._folder, vsix)
         except (OSError, ValueError, KeyError) as error:
             self._done()
             self.warn("Couldn't pack the extension.", str(error))
             return False
+
         process = self._process = QProcess(self)
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         process.finished.connect(lambda code, status: self._on_finished(
@@ -71,18 +75,22 @@ class VSCodeExtensionInstaller(QObject):
     def _on_finished(self, ok: bool) -> None:
         if self._process is None:
             return
+
         output = bytes(self._process.readAll().data()).decode("utf-8", "replace").strip()
         self._process.deleteLater()
         self._done()
+
         if ok:
             self.inform(INSTALLED, RELOAD)
         else:
             self.warn("Couldn't install the RZGit extension in VS Code.",
                       output or "Check the VS Code command in Settings (Tools).")
+
         self.finished.emit(ok)
 
     def _done(self) -> None:
         self._process = None
+
         if self._tmp is not None:
             self._tmp.cleanup()
             self._tmp = None
@@ -102,6 +110,7 @@ class VSCodeExtensionInstaller(QObject):
 def _install_from_settings(window: SettingsWindow) -> None:
     if any(i.running for i in window.findChildren(VSCodeExtensionInstaller)):
         return  # one at a time
+
     command = find_vscode(str(window.prefs.value(VSCODE_COMMAND)))
     VSCodeExtensionInstaller(window, command).install()  # the window keeps it
 

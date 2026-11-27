@@ -48,8 +48,10 @@ class LineSelection(QObject):
 
     def selectable(self, n: int) -> bool:
         rows = self._view.rows
+
         if not 0 <= n < len(rows):
             return False
+
         row = rows[n]
         return row.kind in _CHANGED and row.hunk is not None and row.line is not None
 
@@ -79,6 +81,7 @@ class LineSelection(QObject):
             self.set_rows(self._range(self._anchor, row))
         else:
             self._anchor = row
+
             if not ctrl:
                 self.set_rows((row,))
             elif self.selectable(row):
@@ -95,6 +98,7 @@ class LineSelection(QObject):
 
     def set_rows(self, rows: Iterable[int]) -> None:
         new = frozenset(r for r in rows if self.selectable(r))
+
         if new != self._rows:
             self._rows = new
             self.changed.emit()
@@ -118,14 +122,17 @@ class LineSelection(QObject):
         """The pointer, still pressed, is at height ``y``; past an edge, scroll."""
         if y is None or self._drag_y is None:
             return
+
         self._drag_y = y
         view = self._view
+
         if y < 0 or y >= view.viewport().height():
             bar = view.verticalScrollBar()
             bar.setValue(bar.value() + (-1 if y < 0 else 1))
             self._autoscroll.start()
         else:
             self._autoscroll.stop()
+
         self.drag(view.cursorForPosition(QPoint(0, y)).blockNumber())  # the nearest row
 
     def release(self) -> None:
@@ -139,14 +146,18 @@ class LineSelection(QObject):
         """A 1 px line around each run of selected lines of one kind, across the viewport."""
         rows, selected = self._view.rows, self._rows
         right = self._view.viewport().width() - 1
+
         for n, row, top, height in self._view.visible_rows(rect):
             if n not in selected:
                 continue
+
             painter.setPen(colors[row.kind])
             y0, y1 = int(top), int(top + height) - 1
             painter.drawLine(0, y0, 0, y1)
             painter.drawLine(right, y0, right, y1)
+
             if n - 1 not in selected or rows[n - 1].kind is not row.kind:
                 painter.drawLine(0, y0, right, y0)
+
             if n + 1 not in selected or rows[n + 1].kind is not row.kind:
                 painter.drawLine(0, y1, right, y1)

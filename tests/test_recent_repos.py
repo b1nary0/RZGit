@@ -42,8 +42,10 @@ class RecentReposTests(unittest.TestCase):
 
     def test_newest_first_and_touching_moves_to_the_top(self):
         a, b, c = self.tmp / "a", self.tmp / "b", self.tmp / "c"
+
         for path in (a, b, c):
             self.recent.touch(repo(path))
+
         self.assertEqual(self.recent.repositories(), (c, b, a))
         self.recent.touch(repo(a))
         self.assertEqual(self.recent.repositories(), (a, c, b))
@@ -65,8 +67,10 @@ class RecentReposTests(unittest.TestCase):
     def test_at_most_ten_repositories_with_their_worktrees(self):
         paths = [self.tmp / f"r{i}" for i in range(12)]
         self.recent.touch(repo(self.tmp / "r0-wt", paths[0]))
+
         for path in paths:
             self.recent.touch(repo(path))
+
         self.assertEqual(self.recent.repositories(), tuple(reversed(paths))[:10])
         self.assertEqual(RecentRepos.LIMIT, 10)
         # The oldest repositories are dropped, with their worktrees.
@@ -116,8 +120,10 @@ class RecentReposTests(unittest.TestCase):
         settings = AppSettings(self.path)
         settings.recent_repos = [good, {"root": "x"}, "nope",
                                  {"root": "/b", "main": "/b", "opened": True}, good]
+
         with self.assertLogs("rzgit.core.recent_repos", "WARNING") as logs:
             recent = RecentRepos(settings)
+
         self.assertEqual(len(logs.records), 3)
         self.assertEqual(recent.repositories(), (self.tmp / "a",))
         self.assertEqual(recent.last_opened(self.tmp / "a"), 5.0)

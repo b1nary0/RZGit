@@ -74,10 +74,12 @@ class Panel(QWidget):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+
         if "__init__" in cls.__dict__:
             raise TypeError(
                 f"{cls.__name__} overrides Panel.__init__; build widgets in _setup()"
             )
+
         for name in ("panel_id", "title"):
             if not isinstance(getattr(cls, name, None), str):
                 raise TypeError(f"{cls.__name__} must set the class attribute {name!r}")
@@ -110,6 +112,7 @@ class Panel(QWidget):
         """Change the header text, e.g. "Modified files (19)". Emits on change."""
         if text == self._header:
             return
+
         self._header = text
         self.header_changed.emit(text)
 
@@ -131,6 +134,7 @@ class Panel(QWidget):
         (True), or to take it back. The panel stays in the layout (§5.1)."""
         if collapsed == self._collapsed:
             return
+
         self._collapsed = collapsed
         self.collapsed_changed.emit(collapsed)
 
@@ -145,7 +149,9 @@ class Panel(QWidget):
     def set_header_actions(self, actions: Iterable[QAction]) -> None:
         """Replace the header menu's actions. Emits on change."""
         actions = tuple(actions)
+
         if actions == self._header_actions:
             return
+
         self._header_actions = actions
         self.header_actions_changed.emit()

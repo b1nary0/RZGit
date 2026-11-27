@@ -37,8 +37,10 @@ class OutlinePathTests(unittest.TestCase):
 
     def test_one_shape_covering_both(self):
         self.assertEqual(len(self.path.toSubpathPolygons()), 1)
+
         for x, y in ((50, 25), (100, 70), (80, 45), (135, 95), (3, 3)):  # in either, or both
             self.assertTrue(self.path.contains(QPointF(x, y)), (x, y))
+
         self.assertFalse(self.path.contains(QPointF(30, 80)))  # below the panel, left of the menu
         self.assertEqual(self.path.boundingRect().toRect(), QRect(0, 0, 140, 100))
 

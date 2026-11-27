@@ -200,6 +200,7 @@ class AppTheme:
         c = self.colors
         p = QPalette()
         role = QPalette.ColorRole
+
         for r, value in (
             (role.Window, c.toolbar_bg),
             (role.WindowText, c.text),
@@ -216,12 +217,15 @@ class AppTheme:
             (role.Link, c.accent),
         ):
             p.setColor(r, QColor(value))
+
         for r in (role.Text, role.WindowText, role.ButtonText):
             p.setColor(QPalette.ColorGroup.Disabled, r, QColor(c.text_muted))
+
         if self.dark:
             # Qt's defaults for the bevel roles are a light theme's: Fusion would
             # draw light frames and arrows. Shade them from the button colour.
             button = QColor(c.button_bg)
+
             for r, value in (
                 (role.Light, button.lighter(150)),
                 (role.Midlight, button.lighter(125)),
@@ -230,6 +234,7 @@ class AppTheme:
                 (role.Shadow, QColor(c.sidebar_bg).darker(200)),
             ):
                 p.setColor(r, value)
+
         return p
 
     def mono_font(self) -> QFont:
@@ -472,4 +477,5 @@ def colour_blind_theme(base: AppTheme) -> AppTheme:
     for plain, variant in ((LIGHT_THEME, LIGHT_CB_THEME), (DARK_THEME, DARK_CB_THEME)):
         if base == plain:
             return variant
+
     return base

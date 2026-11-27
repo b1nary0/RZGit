@@ -61,19 +61,25 @@ def _copy_once(old: Path, new: Path) -> bool:
     place, so ``new`` is whole or missing. A failed copy is logged."""
     if not old.exists() or new.exists() or new.is_symlink():
         return False
+
     try:
         new.parent.mkdir(parents=True, exist_ok=True)
+
         with tempfile.TemporaryDirectory(dir=new.parent, prefix=".old-name-") as scratch:
             copy = Path(scratch) / new.name
+
             if old.is_dir():
                 shutil.copytree(old, copy, symlinks=True)
             else:
                 shutil.copy2(old, copy)
+
             if new.exists() or new.is_symlink():
                 return False  # another process copied it meanwhile
+
             copy.rename(new)
     except OSError as exc:
         log.warning("Can't copy %s to %s (%s); the app starts without it", old, new, exc)
         return False
+
     log.info("Copied %s to %s (the app's old name)", old, new)
     return True

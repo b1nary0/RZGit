@@ -86,8 +86,10 @@ class CommitDraftsTests(unittest.TestCase):
         settings = AppSettings(self.path)
         settings._settings.setValue("commit/drafts", json.dumps({"/repos/one": "Keep me"}))
         self.folder.write_text("a file, not a folder")
+
         with self.assertLogs("rzgit.core.commit_drafts", "WARNING"):
             CommitDrafts(self.folder, legacy=settings)
+
         self.assertEqual(settings.old_commit_drafts, {"/repos/one": "Keep me"})
 
     def test_every_path_to_a_repository_finds_its_draft(self):
@@ -111,8 +113,10 @@ class CommitDraftsTests(unittest.TestCase):
     def test_an_unchanged_draft_isnt_written_again(self):
         drafts = CommitDrafts(self.folder)
         drafts.set("/repos/one", "Fix")
+
         with mock.patch.object(CommitDrafts, "_replace") as replace:
             drafts.set("/repos/one", "Fix")
+
         replace.assert_not_called()
 
     def test_drafts_survive_a_restart(self):
@@ -123,16 +127,20 @@ class CommitDraftsTests(unittest.TestCase):
         drafts = CommitDrafts(self.folder)
         drafts.set("/repos/one", "Fix")
         (file,) = self.files()
+
         for content in ("{not json", "[1]", json.dumps({"root": "/repos/other", "text": "x"}),
                         json.dumps({"root": "/repos/one", "text": 3})):
             file.write_text(content)
+
             with self.assertLogs("rzgit.core.commit_drafts", "WARNING"):
                 self.assertEqual(drafts.get("/repos/one"), "")
+
         drafts.set("/repos/one", "Fixed")  # replaces it
         self.assertEqual(drafts.get("/repos/one"), "Fixed")
 
     def test_a_failed_write_is_logged_not_raised(self):
         self.folder.write_text("a file, not a folder")
+
         with self.assertLogs("rzgit.core.commit_drafts", "WARNING"):
             CommitDrafts(self.folder).set("/repos/one", "Fix")
 

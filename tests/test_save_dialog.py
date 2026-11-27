@@ -67,8 +67,10 @@ class SaveDialogTests(unittest.TestCase):
 
     def test_a_failed_write_is_shown_and_gives_none(self):
         self.answer = self.dir / "missing" / "out.patch"
+
         with mock.patch("rzgit.ui.save_dialog.QMessageBox.warning") as warning:
             self.assertIsNone(self.save())
+
         parent, title, text = warning.call_args.args
         self.assertIs(parent, self.parent)
         self.assertEqual(title, "Couldn't save")

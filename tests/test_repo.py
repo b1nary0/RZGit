@@ -129,6 +129,7 @@ class RepoTests(unittest.TestCase):
     def test_log_pages_and_head_sha(self):
         for n in range(1, 6):
             commit_file(self.path, "a.txt", str(n), f"c{n}")
+
         repo = Repo(self.path)
         self.assertEqual([c.subject for c in repo.log(2)], ["c5", "c4"])
         self.assertEqual([c.subject for c in repo.log(2, skip=2)], ["c3", "c2"])
@@ -164,12 +165,14 @@ class RepoTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1", "first")
         repo = Repo(self.path)
         shutil.rmtree(self.path)
+
         # Every call fails with GitError, never an OSError and never a
         # silent "detached"/"no commits" answer.
         for call in (repo.current_branch, repo.has_commits, repo.head_sha,
                      repo.branches, repo.log, repo.status, repo.commit_count):
             with self.subTest(call.__name__), self.assertRaises(GitError) as ctx:
                 call()
+
             self.assertIsNone(ctx.exception.returncode)
 
     def test_status(self):
@@ -200,6 +203,7 @@ class RepoDiffTests(unittest.TestCase):
 
     def write(self, name, data):
         target = self.path / name
+
         if isinstance(data, bytes):
             target.write_bytes(data)
         else:
@@ -287,6 +291,7 @@ class RepoDiffTests(unittest.TestCase):
         second = self.repo.diff("a.txt", DiffSource.COMMIT, commit="HEAD")
         self.assertEqual([l.text for l in second.hunks[0].lines if l.kind is LineKind.REMOVED],
                          ["three"])
+
         with self.assertRaises(ValueError):
             self.repo.diff("a.txt", DiffSource.COMMIT)
 
@@ -420,13 +425,16 @@ class RepoCommandTests(unittest.TestCase):
 
     def test_paths_mean_themselves(self):
         commit_file(self.path, "base.txt", "1", "first")
+
         for name in (":x", "*.c", "b.c"):
             (self.path / name).write_text(name)
+
         self.repo.stage([":x", "*.c"])
         self.assertEqual(self.status(), {":x": "A ", "*.c": "A ", "b.c": "??"})
 
     def test_failure_raises(self):
         commit_file(self.path, "a.txt", "1", "first")
+
         with self.assertRaises(GitError):
             self.repo.stage(["no-such-file"])
 
@@ -485,6 +493,7 @@ class RepoCommitDetailsTests(unittest.TestCase):
 
     def test_an_unknown_commit_raises(self):
         commit_file(self.path, "a.txt", "1", "one")
+
         with self.assertRaises(GitError):
             self.repo.commit_details("0" * 40)
 
@@ -574,21 +583,26 @@ class RepoCommitTests(unittest.TestCase):
         add_hook(self.path, "pre-commit", "echo 'lint failed: a.txt'\nexit 1\n")
         (self.path / "a.txt").write_text("2")
         self.repo.stage(["a.txt"])
+
         with self.assertRaisesRegex(GitError, "lint failed: a.txt"):
             self.repo.commit("Change")
+
         self.assertEqual(self.repo.commit_count(), 1)
 
     def test_hooks_see_the_message(self):
         add_hook(self.path, "commit-msg", "grep -q JIRA- \"$1\" || { echo 'no ticket' >&2; exit 1; }\n")
         (self.path / "a.txt").write_text("a")
         self.repo.stage(["a.txt"])
+
         with self.assertRaisesRegex(GitError, "no ticket"):
             self.repo.commit("No ticket here")
+
         self.repo.commit("JIRA-1 With a ticket")
         self.assertEqual(self.message(), "JIRA-1 With a ticket\n\n")
 
     def test_nothing_staged_is_an_error(self):
         commit_file(self.path, "a.txt", "1", "first")
+
         with self.assertRaises(GitError):
             self.repo.commit("Nothing")
 
@@ -596,9 +610,11 @@ class RepoCommitTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1", "first")
         (self.path / "a.txt").write_text("2")
         self.repo.stage(["a.txt"])
+
         # No message: git would open an editor. It fails at once instead.
         with self.assertRaises(GitError):
             self.repo.git("commit")
+
         add_hook(self.path, "pre-commit", "read answer\n[ -z \"$answer\" ] || exit 1\n")
         self.repo.commit("Hook read nothing")  # stdin is closed, not the test's terminal
 
@@ -635,17 +651,22 @@ class WorktreeCommandTests(unittest.TestCase):
     def test_add_refuses_a_branch_checked_out_elsewhere_and_a_folder_in_use(self):
         with self.assertRaises(GitError):
             self.repo.worktree_add(self.tmp / "again", "main")
+
         (self.tmp / "full").mkdir()
         (self.tmp / "full" / "x").write_text("x")
+
         with self.assertRaises(GitError):
             self.repo.worktree_add(self.tmp / "full", "side")
+
         self.assertEqual(set(self.listed()), {str(self.main)})
 
     def test_remove_refuses_changes_unless_forced_and_keeps_the_branch(self):
         self.repo.worktree_add(self.tmp / "side", "side")
         (self.tmp / "side" / "new.txt").write_text("n")
+
         with self.assertRaises(GitError):
             self.repo.worktree_remove(self.tmp / "side")
+
         self.assertTrue((self.tmp / "side" / "new.txt").exists())
         self.repo.worktree_remove(self.tmp / "side", force=True)
         self.assertFalse((self.tmp / "side").exists())
@@ -655,8 +676,10 @@ class WorktreeCommandTests(unittest.TestCase):
     def test_remove_refuses_a_locked_worktree_even_forced(self):
         self.repo.worktree_add(self.tmp / "side", "side")
         git(self.main, "worktree", "lock", str(self.tmp / "side"))
+
         with self.assertRaises(GitError):
             self.repo.worktree_remove(self.tmp / "side", force=True)
+
         self.assertTrue((self.tmp / "side").is_dir())
 
     def test_remove_a_missing_worktree_drops_its_record(self):
@@ -716,9 +739,11 @@ class RepoWatchListingTests(unittest.TestCase):
     def test_workspace_files_are_the_tracked_ones_in_any_folder(self):
         """RZG-96: a pattern, not a literal path; untracked ones don't count."""
         self.assertEqual(self.repo.workspace_files(), [])
+
         for name in ("a b.code-workspace", "src/a/deep.code-workspace", "untracked.code-workspace",
                      "src/a/not.code-workspace.bak"):
             (self.path / name).write_text("{}")
+
         git(self.path, "add", "a b.code-workspace", "src/a/deep.code-workspace",
             "src/a/not.code-workspace.bak")
         self.assertEqual(self.repo.workspace_files(),
@@ -839,8 +864,10 @@ class RepoBranchTests(unittest.TestCase):
 
     def test_an_unmerged_branch_is_deleted_only_by_force(self):
         self.diverge()
+
         with self.assertRaises(GitError):
             self.repo.delete_branch("side")
+
         self.assertIn("side", self.names())
         self.repo.delete_branch("side", force=True)
         self.assertNotIn("side", self.names())
@@ -863,8 +890,10 @@ class RepoBranchTests(unittest.TestCase):
     def test_a_conflicting_merge_is_aborted(self):
         self.diverge()
         head = self.repo.head_sha()
+
         with self.assertRaises(GitError) as caught:
             self.repo.merge("side")
+
         self.assertIn("CONFLICT", str(caught.exception))
         self.assertIn("aborted", str(caught.exception))
         self.assertEqual(self.repo.head_sha(), head)
@@ -874,8 +903,10 @@ class RepoBranchTests(unittest.TestCase):
     def test_a_merge_refused_before_it_starts_needs_no_abort(self):
         self.diverge()
         (self.path / "a.txt").write_text("dirty\n")
+
         with self.assertRaises(GitError) as caught:
             self.repo.merge("side")
+
         self.assertNotIn("aborted", str(caught.exception))
         self.assertEqual((self.path / "a.txt").read_text(), "dirty\n")
 
@@ -891,8 +922,10 @@ class RepoBranchTests(unittest.TestCase):
     def test_a_conflicting_rebase_is_aborted(self):
         self.diverge()
         head = self.repo.head_sha()
+
         with self.assertRaises(GitError) as caught:
             self.repo.rebase("side")
+
         self.assertIn("aborted", str(caught.exception))
         self.assertNotIn("hint:", str(caught.exception))  # "resolve them" no longer applies
         self.assertEqual(self.repo.head_sha(), head)

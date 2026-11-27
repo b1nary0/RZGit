@@ -87,8 +87,10 @@ class ColumnHeader(QHeaderView):
 
     def label(self, logical: int) -> str:
         model = self.model()
+
         if model is None:
             return ""
+
         value = model.headerData(logical, Qt.Orientation.Horizontal,
                                  Qt.ItemDataRole.DisplayRole)
         return "" if value is None else str(value)
@@ -126,6 +128,7 @@ class ColumnHeader(QHeaderView):
     def set_sort_indicator(self, label: str | None, descending: bool = False) -> None:
         """Show the arrow on ``label``'s column (None: on none): down for descending."""
         indicator = (label, descending) if label is not None else None
+
         if indicator != self._indicator:
             self._indicator = indicator
             self.viewport().update()
@@ -150,6 +153,7 @@ class ColumnHeader(QHeaderView):
         middle = rect.top() + (rect.height() - 1) / 2
         top, bottom = middle - height / 2, middle + height / 2
         path = QPainterPath()
+
         if descending:  # pointing down
             path.moveTo(QPointF(left, top))
             path.lineTo(QPointF(left + width, top))
@@ -158,6 +162,7 @@ class ColumnHeader(QHeaderView):
             path.moveTo(QPointF(left, bottom))
             path.lineTo(QPointF(left + width, bottom))
             path.lineTo(QPointF(left + width / 2, top))
+
         path.closeSubpath()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.fillPath(path, painter.pen().color())
@@ -195,14 +200,18 @@ class ColumnHeader(QHeaderView):
         (their wanted widths are kept for when there is room again)."""
         if self.count() <= self.main_column:
             return
+
         minimum = self.minimumSectionSize()
         others = {c: max(minimum, self._wanted(c)) for c in self._shown() if c != self.main_column}
         room = self.width() - minimum
         total = sum(others.values())
+
         if total > room > 0:
             others = {c: max(minimum, w * room // total) for c, w in others.items()}
+
         for logical, width in others.items():
             self.resizeSection(logical, width)
+
         self.resizeSection(self.main_column, max(minimum, self.width() - sum(others.values())))
 
     def _set_user_width(self, logical: int, width: int) -> None:
@@ -216,19 +225,25 @@ class ColumnHeader(QHeaderView):
         (``left``, or the one after the main column); its other neighbour gives
         or takes the difference, so no other separator moves."""
         right = self._right_of(left)
+
         if right < 0:
             return
+
         target, other = (left, right) if left != self.main_column else (right, left)
+
         if target not in self._fitted:
             self.fit(target)
+
         fitted = self._fitted[target]
         minimum = self.minimumSectionSize()
         change = min(fitted - self.sectionSize(target), self.sectionSize(other) - minimum)
         self._user.pop(target, None)
         self._prefs.set_width(self.panel_id, self.label(target), None)
+
         if other != self.main_column:
             self._set_user_width(other, self.sectionSize(other) - change)
             self._prefs.set_width(self.panel_id, self.label(other), self._user[other])
+
         self.fill()
 
     def reset_widths(self) -> None:
@@ -240,25 +255,32 @@ class ColumnHeader(QHeaderView):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         x = int(event.position().x())
         left = self.handle_at(x) if event.button() == Qt.MouseButton.LeftButton else -1
+
         if left >= 0:  # a separator: start dragging it
             right = self._right_of(left)
             self._pair = (left, right, self.sectionSize(left), self.sectionSize(right), x)
             event.accept()
             return
+
         if event.button() == Qt.MouseButton.LeftButton:
             logical = self.logicalIndexAt(x)
             self._pressed = logical if self.is_sortable(logical) else -1
+
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         x = int(event.position().x())
+
         if self._pair is None:
             super().mouseMoveEvent(event)
+
             if self.handle_at(x) >= 0:
                 self.setCursor(Qt.CursorShape.SplitHCursor)
             else:
                 self.unsetCursor()
+
             return
+
         left, right, left_width, right_width, start = self._pair
         minimum = self.minimumSectionSize()
         delta = min(max(x - start, minimum - left_width), right_width - minimum)
@@ -271,23 +293,30 @@ class ColumnHeader(QHeaderView):
         if self._pair is None:
             pressed, self._pressed = self._pressed, -1
             super().mouseReleaseEvent(event)
+
             if (event.button() == Qt.MouseButton.LeftButton and pressed >= 0
                     and self.logicalIndexAt(int(event.position().x())) == pressed):
                 self.sort_clicked.emit(self.label(pressed))
+
             return
+
         left, right = self._pair[:2]
         self._pair = None
+
         for logical in (left, right):
             if logical in self._user:
                 self._prefs.set_width(self.panel_id, self.label(logical), self._user[logical])
+
         event.accept()
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         """On a separator: fit its column (``fit_column``)."""
         left = self.handle_at(int(event.position().x()))
+
         if left < 0:
             super().mouseDoubleClickEvent(event)
             return
+
         self.fit_column(left)
         event.accept()
 
@@ -295,10 +324,13 @@ class ColumnHeader(QHeaderView):
         """The column whose separator (right edge) is at ``x``, within the grip
         margin, or -1. The last column's right edge is pinned: not a separator."""
         margin = self.style().pixelMetric(QStyle.PixelMetric.PM_HeaderGripMargin, None, self)
+
         for logical in self._shown()[:-1]:
             edge = self.sectionViewportPosition(logical) + self.sectionSize(logical)
+
             if abs(x - edge) <= margin:
                 return logical
+
         return -1
 
     def _right_of(self, logical: int) -> int:
@@ -319,6 +351,7 @@ class ColumnHeader(QHeaderView):
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
+
         if event.type() == QEvent.Type.FontChange:
             self._update_minimum()
 
@@ -335,15 +368,18 @@ class ColumnHeader(QHeaderView):
                          self.shown_label(logical))
         painter.setClipping(False)
         label = self.label(logical)
+
         if self._indicator is not None and self._indicator[0] == label and self.is_sortable(logical):
             painter.save()
             painter.setClipRect(rect)
             self._paint_arrow(painter, rect, self._indicator[1])
             painter.restore()
+
         if self.visualIndex(logical) < self._last_visual():
             inset = round(rect.height() * SEPARATOR_INSET)
             painter.setPen(QColor(c.column_header_separator))
             painter.drawLine(rect.right(), rect.top() + inset, rect.right(), rect.bottom() - inset)
+
         painter.setPen(QColor(c.column_header_border))
         painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
         painter.restore()
@@ -352,8 +388,10 @@ class ColumnHeader(QHeaderView):
         super().paintEvent(event)  # the sections, then the style's empty area: painted over
         end = self.length() - self.offset()
         viewport = self.viewport().rect()
+
         if end > viewport.right():
             return
+
         c = self._theme.colors
         painter = QPainter(self.viewport())
         empty = QRect(max(end, 0), 0, viewport.width() - max(end, 0), viewport.height())
@@ -366,19 +404,23 @@ class ColumnHeader(QHeaderView):
         for visual in range(self.count() - 1, -1, -1):
             if not self.isSectionHidden(self.logicalIndex(visual)):
                 return visual
+
         return -1
 
     # ---- pointer -----------------------------------------------------------
 
     def viewportEvent(self, event: QEvent) -> bool:
         kind = event.type()
+
         if kind == QEvent.Type.ToolTip:
             self._show_tooltip(event)  # type: ignore[arg-type]
             return True
+
         if kind in (QEvent.Type.MouseMove, QEvent.Type.HoverMove, QEvent.Type.HoverEnter):
             self._set_hover(self.logicalIndexAt(int(event.position().x())))  # type: ignore[attr-defined]
         elif kind in (QEvent.Type.Leave, QEvent.Type.HoverLeave):
             self._set_hover(-1)
+
         return super().viewportEvent(event)
 
     def _set_hover(self, logical: int) -> None:
@@ -389,6 +431,7 @@ class ColumnHeader(QHeaderView):
     def _show_tooltip(self, event: QHelpEvent) -> None:
         """The whole label, when the column shows it shortened."""
         logical = self.logicalIndexAt(event.pos().x())
+
         if logical >= 0 and self.shown_label(logical) != self.label(logical):
             QToolTip.showText(event.globalPos(), self.label(logical), self)
         else:
@@ -398,9 +441,11 @@ class ColumnHeader(QHeaderView):
 
     def setModel(self, model: QAbstractItemModel | None) -> None:
         super().setModel(model)
+
         if model is not None:  # labels set after the model: apply the choices again
             # A bound method, not a lambda: disconnected when the header is destroyed.
             model.headerDataChanged.connect(self._on_labels_changed)
+
         self.apply_prefs()
 
     def _on_labels_changed(self, *_args: object) -> None:
@@ -412,11 +457,14 @@ class ColumnHeader(QHeaderView):
         hidden = self._prefs.hidden(self.panel_id, self._hidden_by_default)
         widths = self._prefs.widths(self.panel_id)
         self._user.clear()
+
         for logical in range(self.count()):
             label = self.label(logical)
             self.setSectionHidden(logical, logical != self.main_column and label in hidden)
+
             if label in widths:
                 self._set_user_width(logical, widths[label])
+
         self._update_minimum()
         self.fill()
 
@@ -424,16 +472,19 @@ class ColumnHeader(QHeaderView):
         """A checkable entry per column (unchecking one hides it), then Reset
         Column Widths. Choices are saved."""
         menu = QMenu(self)
+
         for logical in range(self.count()):
             label = self.label(logical)
             action = menu.addAction(label)
             action.setCheckable(True)
             action.setChecked(not self.isSectionHidden(logical))
+
             if logical == self.main_column:
                 action.setEnabled(False)
             else:
                 action.toggled.connect(
                     lambda on, column=label: self.set_column_shown(column, on))
+
         menu.addSeparator()
         menu.addAction(RESET_WIDTHS, self.reset_widths)
         return menu

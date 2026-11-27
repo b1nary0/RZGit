@@ -26,14 +26,17 @@ class SortPrefs:
         """``settings``: where the orders are saved; None keeps them in memory (tests)."""
         self._settings = settings
         self._orders: dict[str, SortOrder] = {}
+
         for panel_id, entry in (settings.sort_prefs if settings is not None else {}).items():
             by = entry.get(_BY) if isinstance(entry, dict) else None
             reversed_ = entry.get(_REVERSED, False) if isinstance(entry, dict) else None
             group = entry.get(_GROUP) if isinstance(entry, dict) else None
+
             if not (isinstance(by, str) and by and isinstance(reversed_, bool)
                     and (group is None or (isinstance(group, str) and group))):
                 log.warning("Dropping a malformed sort order for %r: %.80r", panel_id, entry)
                 continue
+
             self._orders[panel_id] = SortOrder(by, reversed_, group)
 
     def order(self, panel_id: str) -> SortOrder | None:
@@ -44,10 +47,12 @@ class SortPrefs:
         """Keep ``order`` for ``panel_id`` (None: its default order). Saved at once."""
         if self._orders.get(panel_id) == order:
             return
+
         if order is None:
             del self._orders[panel_id]
         else:
             self._orders[panel_id] = order
+
         if self._settings is not None:
             self._settings.sort_prefs = self._as_dict()
 

@@ -45,26 +45,32 @@ def load_diff(repo: Repo, request: DiffRequest, status: tuple[FileStatus, ...],
     entry = next((f for f in changes if f.path == file.path), None)
     old_path = None
     commit = file.commit
+
     match file.source:
         case FileSource.WORKTREE:
             untracked = entry is not None and entry.is_untracked
             source = DiffSource.UNTRACKED if untracked else DiffSource.WORKTREE
         case FileSource.INDEX:
             source = DiffSource.INDEX
+
             if entry is not None and entry.index in "RC":
                 old_path = entry.orig_path
         case FileSource.COMMIT:
             source = DiffSource.COMMIT
+
             if entry is not None and entry.index in "RC":
                 old_path = entry.orig_path
             elif entry is not None and entry.is_untracked:
                 commit = f"{file.commit}^3"  # a stash's untracked part (spec §4.1)
         case _:
             raise ValueError(f"not a file source: {file.source!r}")
+
     limit = {} if request.full else {"max_bytes": DIFF_MAX_BYTES,
                                        "max_lines": request.max_lines or DIFF_MAX_LINES}
+
     if not request.whole and request.context == GIT_CONTEXT:
         return repo.diff(file.path, source, commit=commit, old_path=old_path, **limit)
+
     context = WHOLE_CONTEXT if request.whole else request.context
     diff = repo.diff(file.path, source, commit=commit, old_path=old_path,
                      context=context, **limit)
@@ -77,8 +83,10 @@ def split_hunks(diff: FileDiff) -> FileDiff:
     with its own header, and hold the changes git's hunks at 3 lines of context
     hold. A diff with git's usual context comes back as it is."""
     hunks = tuple(piece for hunk in diff.hunks for piece in _split(hunk))
+
     if len(hunks) == len(diff.hunks):
         return diff
+
     return replace(diff, hunks=hunks)
 
 
@@ -87,10 +95,13 @@ def _split(hunk: Hunk) -> list[Hunk]:
     changed = [i for i, line in enumerate(lines) if line.kind is not LineKind.CONTEXT]
     # Between changes a and b: the first half of the run (the larger) stays with a.
     cuts = [a + 1 + (b - a) // 2 for a, b in zip(changed, changed[1:]) if b - a - 1 > SPLIT_RUN]
+
     if not cuts:
         return [hunk]
+
     pieces: list[Hunk] = []
     old_no, new_no = hunk.old_start, hunk.new_start  # the next line's numbers on each side
+
     for start, end in zip([0, *cuts], [*cuts, len(lines)]):
         part = lines[start:end]
         old_count = sum(line.kind is not LineKind.ADDED for line in part)
@@ -99,4 +110,5 @@ def _split(hunk: Hunk) -> list[Hunk]:
         header = f"@@ -{old_no},{old_count} +{new_no},{new_count} @@"
         pieces.append(Hunk(header, old_no, new_no, part))
         old_no, new_no = old_no + old_count, new_no + new_count
+
     return pieces

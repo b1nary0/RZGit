@@ -46,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Open a repo from the command line (its errors shown), else the last one used.
     args = [a for a in argv[1:] if not a.startswith("-")]
+
     if args:
         window.session.open(args[0])
     else:

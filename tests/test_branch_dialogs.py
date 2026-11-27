@@ -40,6 +40,7 @@ class BranchDialogsTests(unittest.TestCase):
 
     def request(self, op, name, *answers):
         self.answers = list(answers)
+
         with mock.patch.object(self.dialogs, "ask", side_effect=self.fake_ask):
             self.actions.request_branch(op, name)
 
@@ -76,20 +77,26 @@ class BranchDialogsTests(unittest.TestCase):
     def test_new_branch(self):
         with mock.patch.object(self.dialogs, "ask_name", return_value=("topic", True)) as ask:
             self.actions.request_branch(BranchOp.NEW, "done")
+
         self.assertEqual(ask.call_args.kwargs, {"check": "Switch to it"})
         self.assertEqual(ask.call_args.args[1], "New branch from done:")
         self.session.create_branch.assert_called_once_with("topic", "done", switch=True)
+
         with mock.patch.object(self.dialogs, "ask_name", return_value=None):
             self.actions.request_branch(BranchOp.NEW, "done")
+
         self.session.create_branch.assert_called_once()
 
     def test_rename(self):
         with mock.patch.object(self.dialogs, "ask_name", return_value=("main", False)) as ask:
             self.actions.request_branch(BranchOp.RENAME, "main")
+
         self.assertEqual(ask.call_args.args[2], "main")  # filled with the old name
         self.session.rename_branch.assert_not_called()  # unchanged
+
         with mock.patch.object(self.dialogs, "ask_name", return_value=("trunk", False)):
             self.actions.request_branch(BranchOp.RENAME, "main")
+
         self.session.rename_branch.assert_called_once_with("main", "trunk")
 
     def test_deleting_a_merged_branch_asks_once(self):
@@ -121,6 +128,7 @@ class BranchDialogsTests(unittest.TestCase):
         self.assertEqual(rebase[1], "Rebase main onto wip?")
         self.assertIn("rewrites the commits of main", rebase[2])
         self.assertEqual(rebase[4:], (None, True))  # Cancel is the default
+
         for box in (merge, rebase):
             self.assertIn("aborted and nothing changes", box[2])
 
@@ -134,6 +142,7 @@ class BranchDialogsTests(unittest.TestCase):
     def answer_later(self, act):
         def run():
             box = QApplication.activeModalWidget()
+
             try:
                 act(box)
             finally:

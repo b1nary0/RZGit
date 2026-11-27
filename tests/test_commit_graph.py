@@ -10,9 +10,11 @@ DATE = datetime(2026, 1, 1, tzinfo=timezone.utc)
 def commits(spec: str) -> list[Commit]:
     """``"c:b a b:a a:"``: each commit, newest first, with its parents after the colon."""
     out = []
+
     for item in spec.split():
         sha, _, parents = item.partition(":")
         out.append(Commit(sha, "A", DATE, sha, parents=tuple(p for p in parents.split(",") if p)))
+
     return out
 
 
@@ -114,12 +116,14 @@ class CommitGraphTests(unittest.TestCase):
         self.assertEqual(graph.rows_built, 0)
         graph.row(1)
         self.assertEqual(graph.rows_built, 2)
+
         with self.assertRaises(IndexError):
             graph.row(4)
 
     def test_a_page_carries_on_where_the_last_ended(self):
         spec = commits("m:b,x b:c x:c c:d,y d:e y:e e:")
         whole = rows(CommitGraph(spec))
+
         for cut in range(1, len(spec)):
             paged = CommitGraph(spec[:cut])
             first = rows(paged)  # the first page, drawn

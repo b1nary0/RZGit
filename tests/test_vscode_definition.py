@@ -26,11 +26,14 @@ from tests.support import commit_file, make_repo, pump, qt_app, wait_idle
 def wait_for(condition, ms: int) -> bool:
     """Process events until ``condition()`` holds; False if it didn't in ``ms``."""
     deadline = time.monotonic() + ms / 1000
+
     while not condition():
         if time.monotonic() > deadline:
             return False
+
         QCoreApplication.processEvents()
         QThread.msleep(1)
+
     return True
 
 SOURCE = "import os\n\n\ndef helper():\n    return 1\n\n\nvalue = helper()\n"
@@ -64,11 +67,14 @@ class FakeExtension:
 
         def read():
             data = bytes(conn.readAll().data())
+
             if data:
                 self.requests.append(json.loads(data))
+
                 if self.reply:
                     conn.write(self.reply)
                     conn.flush()
+
                 conn.disconnectFromServer()
         conn.readyRead.connect(read)
 
@@ -105,6 +111,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.definition.ask_install = lambda: self.asked.append(True) or False
         self.replies = []
         self.definition.finished.connect(self.replies.append)
+
         for name, value in (("CONNECT_MS", 1500), ("RETRY_MS", 50), ("REPLY_MS", 1500)):
             patch = mock.patch.object(vscode_definition, name, value)
             patch.start()
@@ -210,8 +217,10 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.open_repo()
         self.installed = False
         self.definition.ask_install = lambda: True
+
         with mock.patch.object(VSCodeExtensionInstaller, "install") as install:
             self.actions.request_definition("helper", "a.py", 8)
+
         install.assert_called_once()
         self.definition._installer.finished.emit(True)
         self.installed = None  # not asked again: installed
@@ -228,13 +237,17 @@ class VSCodeDefinitionTests(unittest.TestCase):
         script.write_text(FAKE_CODE)
         self.prefs.set(VSCODE_COMMAND, f"{sys.executable} {script}")
         definition = VSCodeDefinition(self.window, self.launcher, self.actions, self.env)
+
         for listed, expected in (("ms-python.python\nRZGit.rzgit-vscode", True),
                                  ("ms-python.python", False)):
             answers = []
+
             with mock.patch.dict("os.environ", {"FAKE_EXTENSIONS": listed}):
                 definition.list_extensions(answers.append)
                 self.assertTrue(wait_for(lambda: bool(answers), 10_000))
+
             self.assertEqual(answers, [expected])
+
         self.prefs.set(VSCODE_COMMAND, "/no/such/code")
         answers = []
         definition.list_extensions(answers.append)
@@ -271,12 +284,14 @@ class VSCodeExtensionInstallerTests(unittest.TestCase):
 
     def run_install(self, exit_code):
         installer, results = self.installer([sys.executable, str(self.script)])
+
         with mock.patch.dict("os.environ", {"FAKE_LOG": str(self.log),
                                             "FAKE_EXIT": str(exit_code)}):
             self.assertTrue(installer.install())
             self.assertTrue(installer.running)
             self.assertFalse(installer.install())  # one at a time
             self.assertTrue(wait_for(lambda: bool(results), 10_000))
+
         self.assertFalse(installer.running)
         return results
 
@@ -303,8 +318,10 @@ class VSCodeExtensionInstallerTests(unittest.TestCase):
         self.addCleanup(window.deleteLater)
         button = window.page_buttons["Tools: VS Code extension"]
         self.assertEqual(button.text(), "Install…")
+
         with mock.patch.object(VSCodeExtensionInstaller, "install") as install:
             button.click()
+
         install.assert_called_once()
         self.assertEqual(len(window.findChildren(VSCodeExtensionInstaller)), 1)
 

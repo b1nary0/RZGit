@@ -35,6 +35,7 @@ class FilesPanelTests(unittest.TestCase):
         self.ctx = make_panel_context()
         self.session = self.ctx.session
         self.unstaged, self.staged = FilesPanel(self.ctx), StagedPanel(self.ctx)
+
         for panel in (self.unstaged, self.staged):
             self.addCleanup(panel.deleteLater)
 
@@ -67,22 +68,27 @@ class FilesPanelTests(unittest.TestCase):
 
     def all_items(self, source):
         found, it = [], QTreeWidgetItemIterator(self.tree(source))
+
         while (item := it.value()) is not None:
             found.append(item)
             it += 1
+
         return found
 
     def item(self, path, source):
         for item in self.all_items(source):
             data = item.data(0, Qt.ItemDataRole.UserRole)
+
             if data and data[0] == FileSelection(path, source):
                 return item
+
         self.fail(f"no row {path!r} in {source}")
 
     def folder(self, path, source):
         for item in self.all_items(source):
             if item.data(0, Qt.ItemDataRole.UserRole + 1) == path:
                 return item
+
         self.fail(f"no folder {path!r} in {source}")
 
     def nested(self, source, parent=None):
@@ -106,6 +112,7 @@ class FilesPanelTests(unittest.TestCase):
         tree.selectionModel().setCurrentIndex(
             tree.indexFromItem(self.item(paths[0], source)),
             QItemSelectionModel.SelectionFlag.ClearAndSelect)
+
         for path in paths[1:]:
             tree.selectionModel().select(tree.indexFromItem(self.item(path, source)),
                                          QItemSelectionModel.SelectionFlag.Select)
@@ -191,8 +198,10 @@ class FilesPanelTests(unittest.TestCase):
         window = QWidget()
         self.addCleanup(window.deleteLater)
         box = QVBoxLayout(window)
+
         for panel in (self.unstaged, self.staged):
             box.addWidget(panel)
+
         window.show()
         self.addCleanup(window.hide)
         (self.repo / "a.txt").write_text("2")
@@ -226,6 +235,7 @@ class FilesPanelTests(unittest.TestCase):
         (self.repo / "c.txt").write_text("new")
         self.open()
         tree, flags = self.tree(W), QItemSelectionModel.SelectionFlag
+
         for path in ("a.txt", "b.txt", "c.txt"):
             with self.subTest(path=path):
                 # A mouse press's order: current first, still unselected, then the selection.
@@ -302,6 +312,7 @@ class FilesPanelTests(unittest.TestCase):
     def test_several_rows_stage_together_and_stay_selected(self):
         for name in ("x.txt", "y.txt"):
             (self.repo / name).write_text(name)
+
         self.open()
         self.select(W, "x.txt", "y.txt")
         self.ctx.actions.stage.trigger()
@@ -313,8 +324,10 @@ class FilesPanelTests(unittest.TestCase):
         (self.repo / "a.txt").write_text("changed")
         self.open()
         self.select(W, "a.txt")
+
         with mock.patch.object(self.session, "stage") as stage:
             self.unstaged._list._move(self.tree(W).selectedItems())
+
         stage.assert_called_once_with(("a.txt",))
 
     def test_each_context_menu_shows_its_panel_s_actions(self):
@@ -322,6 +335,7 @@ class FilesPanelTests(unittest.TestCase):
         (self.repo / "a.txt").write_text("2")
         git(self.repo, "add", "a.txt")
         self.open()
+
         for panel, want in ((self.unstaged, [actions.stage, actions.discard, actions.stage_all]),
                             (self.staged, [actions.unstage, actions.unstage_all])):
             with self.subTest(panel.title):
@@ -338,6 +352,7 @@ class FilesPanelTests(unittest.TestCase):
         for path in ("src/app/ui/panel.py", "src/app/ui/theme.py", "src/app/core.py", "docs/a.md"):
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text(path)
+
         (self.repo / "a.txt").write_text("changed")
 
     def test_files_sit_under_their_folders_by_name(self):
@@ -482,15 +497,19 @@ class FilesPanelTests(unittest.TestCase):
     def test_double_click_on_a_folder_does_not_stage(self):
         self.make_nested_changes()
         self.open()
+
         with mock.patch.object(self.session, "stage") as stage:
             self.tree(W).itemDoubleClicked.emit(self.folder("docs", W), 0)
+
         stage.assert_not_called()
 
     def test_enter_on_a_folder_moves_its_files(self):
         self.make_nested_changes()
         self.open()
+
         with mock.patch.object(self.session, "stage") as stage:
             self.unstaged._list._move([self.folder("docs", W)])
+
         stage.assert_called_once_with(("docs/a.md",))
 
 
@@ -555,8 +574,10 @@ class FilesPanelTests(unittest.TestCase):
         self.assertIsNone(self.staged._list)
         self.assertEqual(self.staged.header_actions, tuple(self.staged.sort.header_actions()))
         self.staged.sort.set_reversed(True)
+
         for name in ("a.txt", "old.txt"):
             (self.repo / name).write_text("changed")
+
         git(self.repo, "add", "a.txt", "old.txt")
         self.open()
         self.assertEqual(self.nested(I), ["old.txt", "a.txt"])
@@ -570,10 +591,13 @@ class FilesPanelTests(unittest.TestCase):
 
     def heading(self, name, source=W):
         tree = self.tree(source)
+
         for i in range(tree.topLevelItemCount()):
             item = tree.topLevelItem(i)
+
             if item.text(0).startswith(f"{name} ("):
                 return item
+
         self.fail(f"no heading {name!r} in {source}")
 
     def flat(self):
@@ -663,9 +687,11 @@ class FilesPanelTests(unittest.TestCase):
         self.make_sortable_changes()
         self.open()
         self.unstaged.sort.set_group("status")
+
         with mock.patch.object(self.session, "stage") as stage:
             self.tree(W).itemDoubleClicked.emit(self.heading("Modified"), 0)
             self.unstaged._list._move([self.heading("Deleted")])  # Enter: its files
+
         stage.assert_called_once_with(("old.txt",))
 
     def test_the_selection_stays_through_grouping(self):
@@ -693,6 +719,7 @@ class FilesPanelTests(unittest.TestCase):
         self.make_sortable_changes()
         self.open()
         self.unstaged.sort.set_group("status")
+
         for theme in (DARK_THEME, LIGHT_THEME):
             self.ctx.theme.set_theme(theme)
             heading = self.heading("Modified")

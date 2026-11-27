@@ -140,8 +140,10 @@ class ColumnHeaderTests(unittest.TestCase):
 
     def test_separators_are_inset_and_none_after_the_last_column(self):
         c = LIGHT_THEME.colors
+
         for column in range(3):
             self.header.resizeSection(column, 100)
+
         self.assertEqual(self.pixel(99, 1), c.column_header_bg)  # inset: not at the top
         self.assertEqual(self.pixel(199, self.header.height() // 2), c.column_header_separator)
         self.assertEqual(self.pixel(299, self.header.height() // 2), c.column_header_bg)
@@ -202,8 +204,10 @@ class ColumnHeaderTests(unittest.TestCase):
 
     def test_hiding_the_last_column_moves_the_end_of_the_separators(self):
         c = LIGHT_THEME.colors
+
         for column in range(3):
             self.header.resizeSection(column, 100)
+
         self.header.set_column_shown("Status", False)
         self.assertEqual(self.pixel(199, self.header.height() // 2), c.column_header_bg)
 
@@ -243,8 +247,10 @@ class ColumnWidthTests(unittest.TestCase):
         view.resize(400, 200)
         view.show()
         QTest.qWaitForWindowExposed(view)
+
         for column in (1, 2):
             header.fit(column)
+
         return view, header
 
     def edge(self, logical: int) -> int:

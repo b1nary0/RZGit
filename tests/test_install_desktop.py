@@ -49,6 +49,7 @@ class InstallDesktopTests(unittest.TestCase):
         self.assertIn(f'Exec="{self.exec_path}" %f\n', text)
         self.assertIn("Icon=rzgit\n", text)
         self.assertNotIn("@EXEC@", text)
+
         for size in ICON_SIZES:
             self.assertEqual(self.icon(size).read_bytes(), icon_file(size).read_bytes(), size)
 
@@ -86,8 +87,10 @@ class InstallDesktopTests(unittest.TestCase):
         keep = apps / "other.desktop"
         old_icon.parent.mkdir(parents=True)
         apps.mkdir()
+
         for path in (old_entry, old_icon, keep):
             path.write_text("old")
+
         (apps / ".rzgitclient-installed").write_text(f"{old_entry}\n{old_icon}\n{keep}\n")
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -117,6 +120,7 @@ class InstallDesktopTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("desktop-file-validate"), "desktop-file-validate not installed")
     def test_entries_validate(self):
         self.run_script()
+
         for path in (TEMPLATE, self.entry):
             result = subprocess.run(["desktop-file-validate", str(path)], capture_output=True,
                                     text=True)

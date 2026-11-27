@@ -66,6 +66,7 @@ def declare_page_button(button: PageButton) -> PageButton:
     module that runs it is imported (like ``declare``)."""
     if any(b.page == button.page and b.label == button.label for b in _BUTTONS):
         raise ValueError(f"page button declared twice: {button.page}: {button.label}")
+
     _BUTTONS.append(button)
     return button
 
@@ -114,8 +115,10 @@ class SettingsWindow(QWidget):
         self._prefs, self._theme = prefs, theme
         self._settings = {s.key: s for s in (declared() if settings is None else settings)}
         self.editors: dict[str, QWidget] = {}  # by setting key
+
         if buttons is None:
             buttons = declared_page_buttons() if settings is None else ()
+
         self._buttons = tuple(buttons)
         self.page_buttons: dict[str, QPushButton] = {}  # by "page: label"
         self.theme_mode_box: QComboBox | None = None
@@ -125,9 +128,11 @@ class SettingsWindow(QWidget):
         self.page_list.setSizeAdjustPolicy(QListWidget.SizeAdjustPolicy.AdjustToContents)
         self._stack = QStackedWidget()
         self._pages: dict[str, list[Setting]] = self._by_page()
+
         for page, page_settings in self._pages.items():
             self.page_list.addItem(page)
             self._stack.addWidget(self._build_page(page, page_settings))
+
         self.page_list.currentRowChanged.connect(self._stack.setCurrentIndex)
         self.page_list.setCurrentRow(0)
         self.page_list.setMaximumWidth(self.page_list.sizeHintForColumn(0) + 32)
@@ -150,6 +155,7 @@ class SettingsWindow(QWidget):
         self.resize(640, 400)
 
         prefs.changed.connect(self._on_pref_changed)
+
         if theme is not None:
             theme.theme_changed.connect(self._on_theme_changed)
 
@@ -172,12 +178,16 @@ class SettingsWindow(QWidget):
 
     def _by_page(self) -> dict[str, list[Setting]]:
         pages: dict[str, list[Setting]] = {}
+
         if self._theme is not None:
             pages[APPEARANCE] = []
+
         for setting in self._settings.values():
             pages.setdefault(setting.page, []).append(setting)
+
         for button in self._buttons:
             pages.setdefault(button.page, [])
+
         order = [p for p in PAGES if p in pages] + [p for p in pages if p not in PAGES]
         return {page: pages[page] for page in order}
 
@@ -186,17 +196,21 @@ class SettingsWindow(QWidget):
         form = QFormLayout()
         form.setContentsMargins(0, 0, 0, 0)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+
         if page == APPEARANCE and self._theme is not None:
             self._add_theme_rows(form)
+
         for setting in settings:
             editor = self._editor(setting)
             self.editors[setting.key] = editor
             editor.setToolTip(setting.help)
+
             if isinstance(editor, QCheckBox):
                 form.addRow(editor)
             else:
                 form.addRow(setting.label + ":", editor)
                 form.labelForField(editor).setToolTip(setting.help)
+
         for button in self._buttons:
             if button.page == page:
                 push = QPushButton(button.text)
@@ -205,6 +219,7 @@ class SettingsWindow(QWidget):
                 self.page_buttons[f"{page}: {button.label}"] = push
                 form.addRow(button.label + ":", push)
                 form.labelForField(push).setToolTip(button.help)
+
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(form)
@@ -215,8 +230,10 @@ class SettingsWindow(QWidget):
         theme = self._theme
         assert theme is not None
         self.theme_mode_box = box = QComboBox()
+
         for mode, label in THEME_MODES:
             box.addItem(label, mode.value)
+
         box.activated.connect(lambda _i: theme.set_mode(ThemeMode(box.currentData())))
         form.addRow("Theme:", box)
         self.colour_blind_box = check = QCheckBox("Colour-blind friendly colours")
@@ -230,6 +247,7 @@ class SettingsWindow(QWidget):
         prefs = self._prefs
         set_value = lambda value, s=setting: prefs.set(s, value)  # noqa: E731
         editor: QWidget
+
         if setting.kind is bool:
             editor = QCheckBox(setting.label)
             editor.toggled.connect(set_value)
@@ -237,23 +255,31 @@ class SettingsWindow(QWidget):
             editor = QComboBox()
             items = ([(f, f) for f in monospaced_families()] if setting.editor == "font"
                      else [(label, value) for value, label in setting.choices])
+
             for label, value in items:
                 editor.addItem(label, value)
+
             editor.currentIndexChanged.connect(
                 lambda _i, box=editor: set_value(box.currentData()))
         elif setting.kind in (int, float):
             editor = QSpinBox() if setting.kind is int else _SizeBox()
+
             if isinstance(editor, QDoubleSpinBox):
                 editor.setDecimals(1)
+
             limit = _INT_LIMIT
             low = setting.minimum if setting.minimum is not None else -limit
+
             if setting.editor == "font_size":
                 low = max(low, FONT_SIZE_MIN)
+
             editor.setRange(low, setting.maximum if setting.maximum is not None else limit)
+
             if setting.step is not None:
                 editor.setSingleStep(setting.step)
             else:  # 20,000 goes up by 1,000
                 editor.setStepType(QSpinBox.StepType.AdaptiveDecimalStepType)
+
             editor.setGroupSeparatorShown(True)
             editor.setKeyboardTracking(False)  # typed: on Enter or leaving it; arrows: at once
             editor.valueChanged.connect(set_value)
@@ -262,6 +288,7 @@ class SettingsWindow(QWidget):
             editor.setPlaceholderText(setting.special)
             editor.setMinimumWidth(240)
             editor.textEdited.connect(set_value)
+
         self._show_value(setting, editor)
         return editor
 
@@ -269,51 +296,66 @@ class SettingsWindow(QWidget):
         """The value the editor shows: the setting's, or for a font setting at its
         default, the font or size the theme has."""
         value = self._prefs.value(setting)
+
         if setting.editor == "font" and not value:
             font = self._theme.current.mono_font() if self._theme is not None else QFont()
+
             if self._theme is None:
                 font.setStyleHint(QFont.StyleHint.Monospace)
                 font.setFamily("monospace")
+
             return QFontInfo(font).family()  # what "monospace" is on this desktop
+
         if setting.editor == "font_size" and not value:
             if self._theme is not None:
                 return self._theme.current.fonts.point_size(FontKind.MONO)
+
             return QFont().pointSizeF()
+
         return value
 
     def _show_value(self, setting: Setting, editor: QWidget) -> None:
         value = self._shown(setting)
         blocker = QSignalBlocker(editor)
+
         if isinstance(editor, QCheckBox):
             editor.setChecked(bool(value))
         elif isinstance(editor, QComboBox):
             index = editor.findData(value)
+
             if index < 0:  # a font that isn't installed (or isn't fixed-pitch) now
                 editor.addItem(str(value), value)
                 index = editor.count() - 1
+
             editor.setCurrentIndex(index)
         elif isinstance(editor, (QSpinBox, QDoubleSpinBox)):
             editor.setValue(value)
         elif isinstance(editor, QLineEdit) and editor.text() != value:
             editor.setText(str(value))
+
         blocker.unblock()
 
     def _on_pref_changed(self, key: str, _value: object) -> None:
         setting, editor = self._settings.get(key), self.editors.get(key)
+
         if setting is not None and editor is not None:
             self._show_value(setting, editor)
 
     def _show_theme(self) -> None:
         theme = self._theme
+
         if theme is None or self.theme_mode_box is None or self.colour_blind_box is None:
             return
+
         with QSignalBlocker(self.theme_mode_box):
             self.theme_mode_box.setCurrentIndex(self.theme_mode_box.findData(theme.mode.value))
+
         with QSignalBlocker(self.colour_blind_box):
             self.colour_blind_box.setChecked(theme.colour_blind)
 
     def _on_theme_changed(self, _theme: object) -> None:
         self._show_theme()
+
         for setting in self._settings.values():  # a font at its default is the theme's
             if setting.editor in ("font", "font_size") and setting.key in self.editors:
                 self._show_value(setting, self.editors[setting.key])
@@ -329,10 +371,13 @@ class SettingsWindow(QWidget):
         user chooses."""
         page = self.current_page
         choice = self.ask_restore(page)
+
         if choice is None:
             return
+
         pages = self.page_names if choice is Restore.ALL else [page]
         self._prefs.reset(s for p in pages for s in self._pages[p])
+
         if APPEARANCE in pages and self._theme is not None:
             self._theme.set_mode(ThemeMode.SYSTEM)
             self._theme.set_colour_blind(False)
@@ -349,6 +394,8 @@ class SettingsWindow(QWidget):
         box.setDefaultButton(cancel)
         box.exec()
         clicked = box.clickedButton()
+
         if clicked is everything:
             return Restore.ALL
+
         return Restore.PAGE if clicked is this_page else None

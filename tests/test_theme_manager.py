@@ -61,11 +61,13 @@ class ThemeModeTests(unittest.TestCase):
         self.hints = self.app.styleHints()
         # The offscreen platform ignores the scheme it's told: record the calls.
         self.schemes = []
+
         for name, record in (("setColorScheme", self.schemes.append),
                              ("unsetColorScheme", lambda: self.schemes.append(None))):
             patcher = mock.patch.object(self.hints, name, side_effect=record)
             patcher.start()
             self.addCleanup(patcher.stop)
+
         self.manager = ThemeManager(self.app, LIGHT_THEME)
         self.emitted = []
         self.manager.theme_changed.connect(self.emitted.append)
@@ -146,10 +148,12 @@ class ThemeModeTests(unittest.TestCase):
 
     def test_the_dark_palette_has_dark_bevels(self):
         palette = DARK_THEME.palette()
+
         for role in (QPalette.ColorRole.Window, QPalette.ColorRole.Base,
                      QPalette.ColorRole.Button, QPalette.ColorRole.Light,
                      QPalette.ColorRole.Mid, QPalette.ColorRole.Dark):
             self.assertLess(palette.color(role).lightness(), 110, role)
+
         self.assertGreater(palette.color(QPalette.ColorRole.Text).lightness(), 200)
 
 
@@ -220,14 +224,17 @@ class ThemeFontTests(unittest.TestCase):
         for widgets in self.widgets.values():
             for w in widgets:
                 shiboken6.delete(w)
+
         self.widgets = self.make_widgets()
 
     def restore(self):
         for widgets in getattr(self, "widgets", {}).values():
             for w in widgets:
                 shiboken6.delete(w)
+
         if hasattr(self, "manager"):
             shiboken6.delete(self.manager)  # the app has one; an old one would answer too
+
         shiboken6.delete(ThemeManager(self.app, LIGHT_THEME))
         QCoreApplication.processEvents()
 
@@ -235,6 +242,7 @@ class ThemeFontTests(unittest.TestCase):
         """As a desktop does: its own size for some widget types."""
         font = QFont(self.app.font())
         font.setPointSizeF(self.DESKTOP)
+
         for name in ("QAbstractItemView", "QMenuBar", "QStatusBar", "QLabel", "QPushButton",
                      "QHeaderView", "QTabBar", "QTipLabel"):
             self.app.setFont(font, name)
@@ -248,6 +256,7 @@ class ThemeFontTests(unittest.TestCase):
         self.assertTrue(self.manager.fonts_match())
         self.assertEqual(self.app.font().pointSizeF(), sizes[FontKind.UI])
         self.assertEqual(self.app.font("QTipLabel").pointSizeF(), sizes[FontKind.TOOLTIP])
+
         for kind, widgets in self.widgets.items():
             for w in widgets:
                 self.assertEqual(w.font().pointSizeF(), sizes[kind], (kind, type(w).__name__))
@@ -290,6 +299,7 @@ class ThemeFontTests(unittest.TestCase):
 
         with mock.patch.object(self.app, "setStyleSheet", side_effect=refill):
             self.manager.set_mode(ThemeMode.DARK)
+
         self.assertTrue(self.manager.fonts_match())  # at once, not only after a check
         self.fresh_widgets()
         self.assert_sizes(DARK_THEME)

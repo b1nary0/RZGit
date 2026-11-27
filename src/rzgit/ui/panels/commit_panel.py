@@ -126,10 +126,12 @@ class CommitPanel(Panel):
 
         for field in (summary, self._description):
             field.installEventFilter(self)
+
         summary.returnPressed.connect(self._description.setFocus)
         summary.textChanged.connect(self._on_text)
         self._description.textChanged.connect(self._on_text)
         self._button.clicked.connect(self.ctx.actions.commit.trigger)
+
         if self._amending():
             self._fill(self._amend_message or "")
         else:
@@ -141,8 +143,10 @@ class CommitPanel(Panel):
         repo = self.ctx.session.repo
         self._pending = None  # a commit for the old repo reports nothing
         self._root = str(repo.root) if repo is not None else None
+
         if self._summary is not None:
             self._load_draft()
+
         self._on_status()
 
     def _on_status(self, *_args: object) -> None:
@@ -160,27 +164,34 @@ class CommitPanel(Panel):
         assert self._summary is not None
         summary, description = split_message(message)
         self._loading = True
+
         try:
             for field in (self._summary, self._description):
                 field.setEnabled(self._root is not None)
+
             self._summary.setText(summary)
             self._description.setPlainText(description)
         finally:
             self._loading = False
+
         self._on_text()
 
     def _message(self) -> str:
         """The message: from the fields, or the draft while there are none."""
         if self._summary is None:
             return self._draft()
+
         return join_message(self._summary.text(), self._description.toPlainText())
 
     def _on_text(self) -> None:
         if self._loading:
             return
+
         message = self._message()
+
         if self._root is not None and not self._amending():  # the draft waits meanwhile
             self.ctx.drafts.set(self._root, message)
+
         subject = len(split_message(message)[0])
         self._count.setText(f"{subject}/{SUBJECT_GUIDE}" if subject else "")
         set_role(self._count, Role.HINT_WARNING if subject > SUBJECT_WARNING else Role.HINT)
@@ -195,7 +206,9 @@ class CommitPanel(Panel):
     def _update_button(self) -> None:
         if self._summary is None:
             return
+
         staged = sum(f.is_staged for f in self.ctx.session.status)
+
         if self._pending is not None:
             text = AMENDING if self._pending.kind is CommandKind.AMEND else COMMITTING
         elif self._amending():
@@ -213,6 +226,7 @@ class CommitPanel(Panel):
             text = TYPE_MESSAGE
         else:
             text = f"Commit {staged} File{'s' if staged != 1 else ''}"
+
         self._button.setText(text)
         self._button.setEnabled(self.ctx.actions.commit.isEnabled())
 
@@ -223,12 +237,15 @@ class CommitPanel(Panel):
         # Amending keeps it too: the message alone can be changed (spec §5.4).
         collapsed = ((not self._focused and not staged and not self._amending())
                      or self.ctx.selection.commit is not None)
+
         if not collapsed and self._summary is None:
             self._build()
+
         self.set_collapsed(collapsed)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         kind = event.type()
+
         if kind in (QEvent.Type.FocusIn, QEvent.Type.FocusOut) and watched in (
                 self._summary, self._description):
             if kind == QEvent.Type.FocusIn:
@@ -238,6 +255,7 @@ class CommitPanel(Panel):
                 self._focused.discard(id(watched))
                 # Later: moving to the other field brings its FocusIn first.
                 QTimer.singleShot(0, self, self._update_collapsed)
+
         return super().eventFilter(watched, event)
 
     # ---- amending (spec §5.4) ---------------------------------------------
@@ -249,55 +267,72 @@ class CommitPanel(Panel):
         session = self.ctx.session
         self._amend_message = None
         self._amend_sha = None
+
         if checked and session.history:
             self._amend_sha = session.history[0].sha
             last = session.last_commit
+
             if last is not None and last.sha == self._amend_sha:
                 self._amend_message = last.message
+
             session.refresh(Refresh.LAST_COMMIT)  # again: whether it's pushed may have changed
+
         self._update_collapsed()  # builds the fields, the first time
+
         if self._summary is not None:
             if self._amending():
                 self._fill(self._amend_message or "")
                 self._summary.setFocus()
             else:
                 self._load_draft()
+
         self._update_ready()
 
     def _on_last_commit(self, last: LastCommit | None) -> None:
         if (not self._amending() or last is None or last.sha != self._amend_sha
                 or self._amend_message is not None):
             return
+
         self._amend_message = last.message
+
         if self._summary is not None:
             self._fill(last.message)
+
         self._update_ready()
 
     # ---- committing ------------------------------------------------------
 
     def _commit(self) -> None:
         message = self._message()
+
         if not split_message(message)[0].strip() or self._pending is not None:
             return
+
         if self._amending():
             last = self.ctx.session.last_commit
+
             if (self._amend_message is None or last is None or last.sha != self._amend_sha
                     or not self.ctx.actions.confirm_amend(last)):
                 return
+
             self._pending = self.ctx.session.amend(message)
         else:
             self._pending = self.ctx.session.commit(message)
+
         self._pending_text = message
         self._update_ready()
 
     def _on_finished(self, command: GitCommand, ok: bool) -> None:
         if command is not self._pending:
             return
+
         self._pending = None
+
         # Kept on failure (the error is shown), and if the user went on typing. An
         # amend that worked has turned Amend off already, and the draft is back.
         if (ok and command.kind is CommandKind.COMMIT and self._summary is not None
                 and self._message() == self._pending_text):
             self._summary.clear()
             self._description.clear()
+
         self._update_ready()

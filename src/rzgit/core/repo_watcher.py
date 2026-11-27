@@ -96,6 +96,7 @@ class RepoWatcher(QObject):
         self._flush_waiting = False  # the timer fired while a task ran
         session.repo_changed.connect(self._on_repo_changed)
         session.command_finished.connect(self._on_command_finished)
+
         if session.repo is not None:
             self._on_repo_changed(session.repo)
 
@@ -120,6 +121,7 @@ class RepoWatcher(QObject):
         refreshes everything, catching whatever the watcher missed."""
         if active and self._was_active and not self._active:
             self._session.refresh(Refresh.ALL)
+
         self._was_active |= active
         self._active = active
         self._update_poll()
@@ -147,8 +149,10 @@ class RepoWatcher(QObject):
         self._flush_waiting = False
         self._timer.stop()
         self._set_polling(False)
+
         if repo is None or not self._inotify.available:
             return
+
         self._root = str(repo.root)
         max_folders = self._max_folders
         self._start_task(lambda: _build(repo, max_folders), self._apply_watch_set)
@@ -156,18 +160,25 @@ class RepoWatcher(QObject):
     def _apply_watch_set(self, ws: _WatchSet) -> None:
         self._git_dir, self._common_dir = ws.git_dir, ws.common_dir
         self._refs = os.path.join(ws.common_dir, "refs")
+
         for folder in self._git_folders - set(ws.git_folders):
             self._inotify.remove(folder)
+
         self._git_folders = {f for f in ws.git_folders if self._inotify.add(f)}
         self._known = set(ws.known)
         wanted = set(ws.worktree or ())
+
         for rel in self._worktree - wanted:
             self._inotify.remove(self._abs(rel))
+
         self._worktree &= wanted
+
         if ws.worktree is None:
             self._over_cap()
             return
+
         self._set_polling(False)
+
         for rel in sorted(wanted - self._worktree):
             if not self._watch(rel):
                 return
@@ -177,11 +188,13 @@ class RepoWatcher(QObject):
         if self._polling or len(self._worktree) >= self._max_folders:
             self._over_cap()
             return False
+
         if self._inotify.add(self._abs(rel)):
             self._worktree.add(rel)
         elif self._inotify.last_error == errno.ENOSPC:  # out of inotify watches
             self._over_cap()
             return False
+
         return True
 
     def _unwatch_tree(self, rel: str) -> None:
@@ -192,6 +205,7 @@ class RepoWatcher(QObject):
     def _over_cap(self) -> None:
         for rel in self._worktree:
             self._inotify.remove(self._abs(rel))
+
         self._worktree.clear()
         self._set_polling(True)
 
@@ -214,6 +228,7 @@ class RepoWatcher(QObject):
             return ""
         if folder.startswith(self._root + "/"):
             return folder[len(self._root) + 1:]
+
         return None
 
     # ---- events ----------------------------------------------------------------
@@ -231,24 +246,30 @@ class RepoWatcher(QObject):
     def _on_events(self, events: tuple[InotifyEvent, ...]) -> None:
         if self._repo is None:
             return
+
         in_flight = self._session.commands_in_flight
         own_paths = {p for c in in_flight if c.kind in _WRITES_WORKTREE for p in c.paths}
         changed = False
+
         for event in events:
             if not event.name:
                 continue  # the folder itself: its parent reports it
+
             if event.folder in self._git_folders:
                 changed |= self._on_git_event(event, bool(in_flight))
             else:
                 changed |= self._on_worktree_event(event, own_paths)
+
         if changed:
             self._schedule()
 
     def _on_git_event(self, event: InotifyEvent, own: bool) -> bool:
         name, folder = event.name, event.folder
+
         if folder == self._refs or folder.startswith(self._refs + "/"):
             if event.is_dir and event.appeared:
                 self._watch_refs(os.path.join(folder, name))
+
             parts = REF_PARTS
         elif name == "index":
             parts = Refresh.STATUS
@@ -258,8 +279,10 @@ class RepoWatcher(QObject):
             parts = Refresh.BRANCHES | Refresh.REMOTES
         else:
             return False  # locks, logs, FETCH_HEAD, objects/…
+
         if name.endswith(".lock") or own:
             return False
+
         self._parts |= parts
         return True
 
@@ -270,39 +293,53 @@ class RepoWatcher(QObject):
 
     def _on_worktree_event(self, event: InotifyEvent, own_paths: set[str]) -> bool:
         base = self._rel(event.folder)
+
         if base is None:
             return False
+
         name = event.name
+
         if base == "" and name == ".git":
             return False
+
         rel = f"{base}/{name}" if base else name
+
         if rel in own_paths:
             return False
+
         if event.is_dir:
             if event.vanished:
                 if rel not in self._worktree and rel not in self._known:
                     return False  # it was ignored
+
                 self._unwatch_tree(rel)
                 self._parts |= Refresh.STATUS
                 return True
+
             if event.appeared:
                 self._new_folders.add(rel)
                 return True
+
             return False
+
         if name == ".gitignore":
             self._rebuild = True
+
         if rel in self._known:
             self._parts |= Refresh.STATUS
         else:
             self._unknown.add(rel)
+
         return True
 
     # ---- sending one refresh per burst ------------------------------------------
 
     def _schedule(self) -> None:
         now = time.monotonic()
+
         if not self._timer.isActive():
             self._first_change = now
+
         left = self._max_delay_ms - (now - self._first_change) * 1000
         self._timer.start(int(max(0, min(self._delay_ms, left))))
 
@@ -310,14 +347,18 @@ class RepoWatcher(QObject):
         if self._tasks:
             self._flush_waiting = True  # sent when the task is done
             return
+
         parts, self._parts = self._parts, Refresh(0)
         unknown, self._unknown = tuple(sorted(self._unknown)), set()
         new, self._new_folders = tuple(sorted(self._new_folders)), set()
         rebuild, self._rebuild = self._rebuild, False
+
         if not (unknown or new or rebuild):
             if parts:
                 self._session.refresh(parts)
+
             return
+
         repo, max_folders = self._repo, self._max_folders
         self._start_task(lambda: _check(repo, unknown, new, rebuild, max_folders),
                          lambda result: self._apply_check(result, parts))
@@ -329,9 +370,12 @@ class RepoWatcher(QObject):
             for rel in result.folders:
                 if not self._watch(rel):
                     break
+
         self._known |= result.kept | set(result.folders)
+
         if result.kept or result.folders or result.watch_set is not None:
             parts |= Refresh.STATUS
+
         if parts:
             self._session.refresh(parts)
 
@@ -346,6 +390,7 @@ class RepoWatcher(QObject):
                 result, error = work(), None
             except (GitError, OSError) as exc:
                 result, error = None, exc
+
             relay.done.emit((generation, done, result, error))
 
         self._pool.start(run)
@@ -353,12 +398,14 @@ class RepoWatcher(QObject):
     def _on_task_done(self, payload: tuple) -> None:
         generation, done, result, error = payload
         self._tasks -= 1
+
         if generation == self._generation:
             if error is not None:
                 log.warning("repo watcher: %s", error)
                 self._session.refresh(Refresh.ALL)  # it can't tell what changed
             else:
                 done(result)
+
         if self._flush_waiting and not self._tasks:
             self._flush_waiting = False
             self._flush()
@@ -373,11 +420,14 @@ def _build(repo: Repo, max_folders: int) -> _WatchSet:
     git_folders += [folder for folder, _dirs, _files in os.walk(common_dir / "refs")]
     files = repo.listed_files()
     folders = {""}
+
     for path in [*files, *(f + "/x" for f in repo.untracked_folders())]:
         folder = path.rpartition("/")[0]
+
         while folder and folder not in folders:
             folders.add(folder)
             folder = folder.rpartition("/")[0]
+
     worktree = tuple(sorted(folders)) if len(folders) <= max_folders else None
     return _WatchSet(str(git_dir), str(common_dir), tuple(dict.fromkeys(git_folders)),
                      worktree, frozenset(files) | frozenset(folders))
@@ -387,18 +437,23 @@ def _check(repo: Repo | None, unknown: tuple[str, ...], new: tuple[str, ...],
            rebuild: bool, max_folders: int) -> _CheckResult:
     if repo is None:
         return _CheckResult(frozenset(), (), None)
+
     ignored = repo.ignored(sorted({*unknown, *new}))
     kept = frozenset(p for p in unknown if p not in ignored)
     # Walk the new folders a level at a time, leaving out ignored ones.
     folders: list[str] = []
     level = [p for p in new if p not in ignored and (repo.root / p).is_dir()]
+
     while level and len(folders) <= max_folders:
         folders += level
         children = []
+
         for folder in level:
             children += _subfolders(repo.root, folder)
+
         skip = repo.ignored(children)
         level = [c for c in children if c not in skip]
+
     watch_set = _build(repo, max_folders) if rebuild else None
     return _CheckResult(kept, tuple(folders), watch_set)
 

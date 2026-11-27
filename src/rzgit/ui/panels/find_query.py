@@ -36,9 +36,12 @@ class FindQuery:
         ``ValueError`` for a regex that doesn't compile."""
         if not self.text:
             return None
+
         body = self.text if self.regex else re.escape(self.text)
+
         if self.word:
             body = rf"(?<!\w)(?:{body})(?!\w)"
+
         try:
             return re.compile(body, 0 if self.case else re.IGNORECASE)
         except re.error as e:
@@ -69,23 +72,31 @@ def find_matches(rows: Sequence[DiffRow], pattern: re.Pattern[str] | None,
     the rows are searched as one text, which is faster for a long diff."""
     if pattern is None:
         return []
+
     lines = [(n, None, row.text) for n, row in enumerate(rows) if row.kind in _SEARCHED]
+
     if any(row.kind is RowKind.FOLD for row in rows):
         lines += [(n, i, line.text) for n, row in enumerate(rows) if row.kind is RowKind.FOLD
                   for i, line in enumerate(row.hidden) if line.kind in _SEARCHED]
         lines.sort(key=lambda line: (line[0], -1 if line[1] is None else line[1]))
+
     if not joinable:
         return list(islice((FindMatch(n, s, e, i) for n, i, text in lines
                             for s, e in _spans(pattern, text)), limit))
+
     starts, at = [], 0
+
     for _n, _i, text in lines:
         starts.append(at)
         at += len(text) + 1
+
     found = []
+
     for s, e in islice(_spans(pattern, "\n".join(text for _n, _i, text in lines)), limit):
         k = bisect_right(starts, s) - 1
         n, i, _text = lines[k]
         found.append(FindMatch(n, s - starts[k], e - starts[k], i))
+
     return found
 
 
@@ -94,8 +105,10 @@ def word_around(text: str, start: int, end: int) -> tuple[int, int]:
     of: an edge between two word characters moves out to the end of their run."""
     while 0 < start < len(text) and _is_word(text[start - 1]) and _is_word(text[start]):
         start -= 1
+
     while 0 < end < len(text) and _is_word(text[end - 1]) and _is_word(text[end]):
         end += 1
+
     return start, end
 
 

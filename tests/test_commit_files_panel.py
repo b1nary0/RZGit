@@ -95,9 +95,11 @@ class CommitFilesPanelTests(unittest.TestCase):
     def test_no_staging_from_a_commit(self):
         self.choose(self.third)
         tree = self.panel._list._tree
+
         with mock.patch.object(self.ctx.actions, "move") as move:
             tree.itemDoubleClicked.emit(tree.topLevelItem(0), 0)
             move.assert_not_called()
+
         menu = self.panel._list._menu()  # only Open with VS Code (RZG-96)
         self.addCleanup(menu.deleteLater)
         self.assertEqual([a.text() for a in menu.actions() if a.isVisible() and

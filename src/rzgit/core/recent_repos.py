@@ -64,6 +64,7 @@ class RecentRepos(QObject):
         """Take a repository, with its worktrees, off the list."""
         main = canonical_path(main_root)
         kept = [e for e in self._entries if e.main != main]
+
         if len(kept) != len(self._entries):
             self._entries = kept
             self._commit()
@@ -78,22 +79,27 @@ class RecentRepos(QObject):
     def _commit(self) -> None:
         mains = set(self.repositories())
         self._entries = [e for e in self._entries if e.main in mains]
+
         if self._settings is not None:
             self._settings.recent_repos = [
                 {"root": str(e.root), "main": str(e.main), "opened": e.opened}
                 for e in self._entries]
+
         self.changed.emit()
 
     def _load(self) -> list[_Entry]:
         entries: list[_Entry] = []
         seen: set[Path] = set()
+
         for raw in self._settings.recent_repos:
             entry = _parse(raw)
+
             if entry is None:
                 log.warning("Dropping a malformed recent repository: %.80r", raw)
             elif entry.root not in seen:
                 seen.add(entry.root)
                 entries.append(entry)
+
         mains = set(tuple(dict.fromkeys(e.main for e in entries))[:self.LIMIT])
         return [e for e in entries if e.main in mains]
 
@@ -101,8 +107,11 @@ class RecentRepos(QObject):
 def _parse(raw: Any) -> _Entry | None:
     if not isinstance(raw, dict):
         return None
+
     root, main, opened = raw.get("root"), raw.get("main"), raw.get("opened")
+
     if not (isinstance(root, str) and root and isinstance(main, str) and main
             and isinstance(opened, (int, float)) and not isinstance(opened, bool)):
         return None
+
     return _Entry(Path(root), Path(main), float(opened))

@@ -42,6 +42,7 @@ class CommitDrafts:
         they are moved into ``folder`` once."""
         self._folder = Path(folder) if folder is not None else None
         self._memory: dict[str, str] = {}
+
         if legacy is not None and (saved := legacy.old_commit_drafts):
             self._move_old(saved, legacy)
         elif legacy is not None:
@@ -52,8 +53,10 @@ class CommitDrafts:
         written unless its repository already has a draft (the file is newer). The
         settings keep them until every one is written."""
         drafts = {key: text for key, text in saved.items() if self._key(key) == key}
+
         for key, text in saved.items():
             drafts.setdefault(self._key(key), text)
+
         try:
             for key, text in drafts.items():
                 if not self.get(key):
@@ -62,6 +65,7 @@ class CommitDrafts:
             log.warning("Can't move the saved commit drafts to %s (%s); they stay in "
                         "the settings", self._folder, exc)
             return
+
         legacy.drop_old_commit_drafts()
 
     @staticmethod
@@ -76,9 +80,12 @@ class CommitDrafts:
     def get(self, root: str | Path) -> str:
         """The draft for the repository at ``root`` ("" if none)."""
         key = self._key(root)
+
         if self._folder is None:
             return self._memory.get(key, "")
+
         path = self._file(key)
+
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -86,17 +93,21 @@ class CommitDrafts:
         except (OSError, ValueError) as exc:
             log.warning("Can't read the commit draft %s (%s); ignoring it", path, exc)
             return ""
+
         if (not isinstance(data, dict) or data.get("root") != key
                 or not isinstance(data.get("text"), str)):
             log.warning("The commit draft %s isn't for %s; ignoring it", path, key)
             return ""
+
         return data["text"]
 
     def set(self, root: str | Path, text: str) -> None:
         """Keep ``text`` as the draft for ``root``; a blank text removes it."""
         key = self._key(root)
+
         if text.strip() and self.get(key) == text:
             return
+
         try:
             self._write(key, text)
         except OSError as exc:
@@ -109,11 +120,15 @@ class CommitDrafts:
                 self._memory[key] = text
             else:
                 self._memory.pop(key, None)
+
             return
+
         path = self._file(key)
+
         if not text.strip():
             path.unlink(missing_ok=True)
             return
+
         self._folder.mkdir(parents=True, exist_ok=True)
         self._replace(path, json.dumps({"root": key, "text": text}))
 
@@ -121,9 +136,11 @@ class CommitDrafts:
     def _replace(path: Path, content: str) -> None:
         """Write ``path`` whole or not at all: a reader never sees half a file."""
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".draft-", suffix=".tmp")
+
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(content)
+
             os.replace(tmp, path)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)

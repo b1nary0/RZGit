@@ -30,10 +30,12 @@ class GraphPainterTests(unittest.TestCase):
         image.fill(QColor(0, 0, 0, 0))
         painter = QPainter(image)
         rect = QRect(0, 0, image.width(), HEIGHT)
+
         if row is not None:
             self.graph.paint(painter, rect, row, joined_above=joined_above)
         else:
             self.graph.paint_uncommitted(painter, rect, uncommitted_head)
+
         painter.end()
         return image
 

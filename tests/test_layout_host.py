@@ -47,6 +47,7 @@ def apply_to(host, layout, hidden=None):
     with the empty Sidebar at its narrowest."""
     if not isinstance(layout, LayoutState):
         layout = LayoutState({Area.MAIN: layout}, sizes=(0, 1000), hidden=hidden or {})
+
     host.apply(layout)
 
 
@@ -357,6 +358,7 @@ class LayoutHostTests(unittest.TestCase):
         self.settle()
         read = main_tree(self.host)
         self.assertEqual(read.children, before.children)
+
         for got, want in zip(read.sizes, before.sizes):
             self.assertAlmostEqual(got, want, delta=1)
 
@@ -631,6 +633,7 @@ class DragDropTests(unittest.TestCase):
         def run(_action):
             during()
             return result
+
         with mock.patch.object(QDrag, "exec", side_effect=run):
             self.host.drag_panel(panel_id)
 
@@ -686,6 +689,7 @@ class DragDropTests(unittest.TestCase):
         self.drag("history", during)
         self.assertEqual(main_tree(self.host), before)
         self.assertIsNone(self.host.drop_target("controls", self.at("files", 0.5, 0.9)))
+
         with mock.patch.object(self.host, "drag_panel") as drag:
             header = self.pane("controls").header
             self.press_and_move(header, QPoint(5, 5))
@@ -778,9 +782,11 @@ class DragDropTests(unittest.TestCase):
             header = self.pane("files").header
             self.press_and_move(header, header.rect().center())
             drag.assert_called_once_with("files")
+
         apply_to(self.host, SplitNode(H, (TABS, PanelNode("branches"))))
         self.app.processEvents()
         tab_bar = self.pane("history").tabBar()
+
         with mock.patch.object(self.host, "drag_panel") as drag:
             self.press_and_move(tab_bar, tab_bar.tabRect(0).center(), QPoint(0, 80))
             drag.assert_called_once_with("history")
@@ -837,8 +843,10 @@ class TabOrderTests(unittest.TestCase):
         """Press on tab ``index`` and move along the bar to ``to_x``, in steps."""
         start = self.bar.tabRect(index).center()
         self.mouse(QEvent.Type.MouseButtonPress, start)
+
         for x in range(start.x(), to_x, 4):
             self.mouse(QEvent.Type.MouseMove, QPoint(x, start.y()))
+
         return QPoint(to_x, start.y())
 
     def menu_action(self, panel_id, text):
@@ -850,6 +858,7 @@ class TabOrderTests(unittest.TestCase):
         with mock.patch.object(self.host, "drag_panel") as drag:
             end = self.drag_along(0, self.bar.tabRect(1).right() + 4)
             self.mouse(QEvent.Type.MouseButtonRelease, end, Qt.MouseButton.NoButton)
+
         drag.assert_not_called()
         self.assertEqual(self.order(), (["files", "history", "branches"], "history"))
         self.changed.assert_called()
@@ -860,6 +869,7 @@ class TabOrderTests(unittest.TestCase):
 
     def test_leaving_the_bar_puts_the_tab_back_and_starts_the_panel_drag(self):
         seen = []
+
         with mock.patch.object(self.host, "drag_panel",
                                side_effect=lambda pid: seen.append((pid, self.order()))) as drag:
             end = self.drag_along(0, self.bar.tabRect(1).right() + 4)
@@ -867,6 +877,7 @@ class TabOrderTests(unittest.TestCase):
             self.mouse(QEvent.Type.MouseMove, end + QPoint(0, 4))  # still near the bar
             drag.assert_not_called()
             self.mouse(QEvent.Type.MouseMove, end + QPoint(0, 120))
+
         self.assertEqual(seen, [("history", (["history", "files", "branches"], "history"))])
         # Qt's own move ended: further moves don't move the tab.
         self.mouse(QEvent.Type.MouseMove, QPoint(self.bar.tabRect(2).center()))

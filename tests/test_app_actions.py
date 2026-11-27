@@ -59,10 +59,12 @@ class AppActionsTests(unittest.TestCase):
         self.assertTrue(fetch.isEnabled())
         self.assertEqual((fetch.text(), fetch.toolTip()), ("&Fetch", "Fetch every remote"))
         command = NetworkCommand(NetworkKind.FETCH)
+
         with mock.patch.object(self.session, "fetch") as start, \
                 mock.patch.object(self.session, "cancel_network") as cancel:
             fetch.trigger()
             start.assert_called_once_with()
+
             with mock.patch.object(type(self.session), "network", command):
                 self.session.network_changed.emit(command)
                 self.assertEqual((fetch.text(), fetch.toolTip()),
@@ -71,7 +73,9 @@ class AppActionsTests(unittest.TestCase):
                 fetch.trigger()
                 cancel.assert_called_once_with()
                 start.assert_called_once_with()  # not again
+
             self.session.network_changed.emit(None)
+
         self.assertEqual(fetch.text(), "&Fetch")
 
     def test_theme_modes_are_one_of_three(self):
@@ -133,8 +137,10 @@ class AppActionsTests(unittest.TestCase):
     def test_refresh_refreshes_everything(self):
         self.session.open(self.repo)
         wait_idle(self.session)
+
         with mock.patch.object(self.session, "refresh") as refresh:
             self.actions.refresh.trigger()
+
         refresh.assert_called_once_with()
 
     def test_open_and_quit_are_always_enabled(self):
@@ -153,6 +159,7 @@ class AppActionsTests(unittest.TestCase):
             self.actions.refresh: QKeySequence.StandardKey.Refresh,
             self.actions.quit: QKeySequence.StandardKey.Quit,
         }
+
         for action, key in expected.items():
             with self.subTest(action.text()):
                 self.assertEqual(action.shortcuts(), QKeySequence.keyBindings(key))
@@ -175,22 +182,27 @@ class AppActionsTests(unittest.TestCase):
 
     def test_stage_and_unstage_act_on_the_selected_rows_of_their_kind(self):
         self.selection.files = (FileSelection("a", W), FileSelection("b", I), FileSelection("c", W))
+
         with mock.patch.object(self.session, "stage") as stage, \
                 mock.patch.object(self.session, "unstage") as unstage:
             self.actions.stage.trigger()
             self.actions.unstage.trigger()
+
         stage.assert_called_once_with(("a", "c"))
         unstage.assert_called_once_with(("b",))
 
     def test_discard_is_left_to_the_window(self):
         self.selection.files = (FileSelection("a", W),)
+
         with mock.patch.object(self.session, "discard") as discard:
             self.actions.discard.trigger()
+
         discard.assert_not_called()
 
     def test_staging_shortcuts(self):
         keys = {"stage": "Ctrl+S", "unstage": "Ctrl+U", "discard": "Ctrl+Backspace",
                 "stage_all": "Ctrl+Shift+S", "unstage_all": "Ctrl+Shift+U"}
+
         for name, key in keys.items():
             with self.subTest(name):
                 self.assertEqual(getattr(self.actions, name).shortcut(), QKeySequence(key))

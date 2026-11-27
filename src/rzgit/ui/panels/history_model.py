@@ -55,6 +55,7 @@ def format_date(date: datetime, date_format: str) -> str:
         when = QDateTime(QDate(date.year, date.month, date.day),
                          QTime(date.hour, date.minute, date.second))
         return QLocale().toString(when, QLocale.FormatType.ShortFormat)
+
     return date.strftime(_STRFTIME.get(date_format, _STRFTIME[ISO]))
 _STYLE_ROLES = [Qt.ItemDataRole.ForegroundRole, Qt.ItemDataRole.FontRole,
                 Qt.ItemDataRole.BackgroundRole]
@@ -105,9 +106,11 @@ class HistoryModel(QAbstractTableModel):
         such row (``None``, no repo). While filtered it's kept for later."""
         if count == self._uncommitted:
             return
+
         if self._filter is not None:
             self._uncommitted = count
             return
+
         if (count is None) != (self._uncommitted is None):
             if count is None:
                 self.beginRemoveRows(QModelIndex(), 0, 0)
@@ -117,7 +120,9 @@ class HistoryModel(QAbstractTableModel):
                 self.beginInsertRows(QModelIndex(), 0, 0)
                 self._uncommitted = count
                 self.endInsertRows()
+
             return
+
         self._uncommitted = count
         self.dataChanged.emit(self.index(0, 0), self.index(0, 0), [Qt.ItemDataRole.DisplayRole])
 
@@ -129,13 +134,16 @@ class HistoryModel(QAbstractTableModel):
         """
         old, n = self._history, len(self._history)
         appended = len(commits) >= n and all(a is b for a, b in zip(old, commits))
+
         if self._filter is not None:  # kept for later: the rows are the filter's
             if appended:
                 self._graph.extend(commits[n:])
             else:
                 self._graph = CommitGraph(commits, self._lane_colors)
+
             self._history = commits
             return appended
+
         if appended:
             if len(commits) > n:
                 first = n + self._offset
@@ -143,7 +151,9 @@ class HistoryModel(QAbstractTableModel):
                 self._commits = self._history = commits
                 self._graph.extend(commits[n:])  # the lanes carry on
                 self.endInsertRows()
+
             return True
+
         self.beginResetModel()
         self._commits = self._history = commits
         self._graph = CommitGraph(commits, self._lane_colors)
@@ -156,19 +166,24 @@ class HistoryModel(QAbstractTableModel):
         if commits is None:
             if self._filter is None:
                 return
+
             self.beginResetModel()
             self._filter = None
             self._commits = self._history
             self.endResetModel()
             return
+
         old = self._filter
+
         if old is not None and len(commits) >= len(old) and all(
                 a is b for a, b in zip(old, commits)):
             if len(commits) > len(old):
                 self.beginInsertRows(QModelIndex(), len(old), len(commits) - 1)
                 self._filter = self._commits = commits
                 self.endInsertRows()
+
             return
+
         self.beginResetModel()
         self._filter = self._commits = commits
         self.endResetModel()
@@ -181,7 +196,9 @@ class HistoryModel(QAbstractTableModel):
     def set_highlight(self, pattern: re.Pattern[str] | None) -> None:
         if pattern == self._highlight:
             return
+
         self._highlight = pattern
+
         if self.rowCount():
             self.dataChanged.emit(self.index(0, SUBJECT_COLUMN),
                                   self.index(self.rowCount() - 1, AUTHOR_COLUMN))
@@ -191,6 +208,7 @@ class HistoryModel(QAbstractTableModel):
         end and while filtered."""
         if self._filter is not None:
             return None
+
         row -= self._offset
         return self._graph.row(row) if 0 <= row < len(self._commits) else None
 
@@ -198,7 +216,9 @@ class HistoryModel(QAbstractTableModel):
         """Each commit's ref labels, by sha; repaints only the Graph column."""
         if labels == self._labels:
             return
+
         self._labels = labels
+
         if self.rowCount():
             self.dataChanged.emit(self.index(0, GRAPH_COLUMN),
                                   self.index(self.rowCount() - 1, GRAPH_COLUMN))
@@ -225,7 +245,9 @@ class HistoryModel(QAbstractTableModel):
     def text(self, row: int, col: int) -> str:
         if row < self._offset:
             return f"Uncommitted changes ({self._uncommitted:,})" if col == SUBJECT_COLUMN else ""
+
         commit = self._commits[row - self._offset]
+
         if col == SUBJECT_COLUMN:
             return commit.subject
         if col == AUTHOR_COLUMN:
@@ -234,6 +256,7 @@ class HistoryModel(QAbstractTableModel):
             return format_date(commit.date, self._date_format)
         if col == HASH_COLUMN:
             return commit.short_sha
+
         return ""  # the labels and the graph are drawn, not written
 
     def striped(self, row: int) -> bool:
@@ -249,13 +272,16 @@ class HistoryModel(QAbstractTableModel):
         for row, commit in enumerate(self._commits, self._offset):
             if commit.sha == sha:
                 return row
+
         return -1
 
     def set_date_format(self, date_format: str) -> None:
         """Show dates in ``date_format`` (one of ``DATE_FORMAT``'s choices)."""
         if date_format == self._date_format:
             return
+
         self._date_format = date_format
+
         if self.rowCount():
             column = self.index(0, DATE_COLUMN), self.index(self.rowCount() - 1, DATE_COLUMN)
             self.dataChanged.emit(*column, [Qt.ItemDataRole.DisplayRole])
@@ -264,9 +290,11 @@ class HistoryModel(QAbstractTableModel):
         self._muted = QColor(theme.colors.text_muted)
         self._stripe = QBrush(QColor(theme.colors.row_alt_bg))
         self._mono = theme.mono_font()
+
         if len(theme.graph.lanes) != self._lane_colors:  # colours are picked from their count
             self._lane_colors = len(theme.graph.lanes)
             self._graph = CommitGraph(self._history, self._lane_colors)
+
         if self.rowCount():
             last = self.index(self.rowCount() - 1, len(COLUMNS) - 1)
             self.dataChanged.emit(self.index(0, 0), last, _STYLE_ROLES)
@@ -286,6 +314,7 @@ class HistoryModel(QAbstractTableModel):
 
     def data(self, index: _Index, role: int = Qt.ItemDataRole.DisplayRole) -> object:
         row, col = index.row(), index.column()
+
         if role == Qt.ItemDataRole.DisplayRole:
             return self.text(row, col)
         if row < self._offset:  # Uncommitted changes
@@ -298,9 +327,11 @@ class HistoryModel(QAbstractTableModel):
             return self._mono
         if role == Qt.ItemDataRole.ToolTipRole and col == HASH_COLUMN:
             return self._commits[row - self._offset].sha
+
         if role == Qt.ItemDataRole.ToolTipRole and col == GRAPH_COLUMN:
             labels = self.ref_labels(row)
             return row_tooltip(labels) if labels else None
+
         return None
 
     def headerData(
@@ -308,4 +339,5 @@ class HistoryModel(QAbstractTableModel):
     ) -> object:
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
             return COLUMNS[section]
+
         return None

@@ -92,11 +92,14 @@ def layout_name_problem(name: str, taken: Collection[str] = ()) -> str | None:
     it's empty, a built-in preset's name, or in ``taken`` (all ignoring case; spec §6.3)."""
     if not name:
         return "Enter a name for the layout."
+
     folded = name.casefold()
+
     if any(p.title.casefold() == folded for p in PRESETS):
         return f"“{name}” is a built-in layout. Choose another name."
     if any(t.casefold() == folded for t in taken):
         return f"A saved layout is already called “{name}”. Choose another name."
+
     return None
 
 
@@ -115,13 +118,17 @@ def default_anchor(panel_id: str, shown: Collection[str] | None = None) -> Ancho
     land together). Alone in its area, it has no neighbours: it fills the area.
     """
     area = default_area(panel_id)
+
     if area is None:
         return None
+
     reference = DEFAULT_LAYOUT.tree(area)
+
     if shown is not None:
         for other in panel_ids(reference):
             if other != panel_id and other not in shown and reference is not None:
                 reference = remove_panel(reference, other)[0]
+
     anchor = anchor_of(reference, panel_id) if reference is not None else None
     return dataclasses.replace(anchor or Anchor((), None, False), area=area)
 
@@ -130,9 +137,11 @@ def matching_preset(state: LayoutState) -> str | None:
     """The title of the preset ``state`` is, sizes, current tabs and hidden
     panels aside; None for a custom layout (spec §6.3)."""
     shape = _shape(state)
+
     for preset in PRESETS:
         if _shape(_without_panels(preset.state, state.hidden)) == shape:
             return preset.title
+
     return None
 
 
@@ -140,6 +149,7 @@ def _without_panels(state: LayoutState, panel_ids_: Collection[str]) -> LayoutSt
     """``state`` with the panels ``panel_ids_`` hidden."""
     for pid in panel_ids_:
         state = state.hide(pid)
+
     return state
 
 
@@ -157,33 +167,42 @@ def restore_layout(saved: Any, preset: str | None = None) -> LayoutState:
     """
     if saved is None:
         return DEFAULT_LAYOUT
+
     try:
         state = from_dict(saved, default_area)  # an older version is migrated to areas
     except LayoutError as exc:
         log.warning("Saved layout is malformed (%s); using the default", exc)
         return DEFAULT_LAYOUT
+
     known = DEFAULT_LAYOUT.panel_ids()
     state = state.normalized(known)  # drops panels this version no longer has
     current = next((p for p in PRESETS if p.title == preset), None)
+
     if current is not None:
         hidden_ids = [pid for pid in state.hidden if pid in known]
         code = _without_panels(current.state, hidden_ids)
+
         if _shape(code) != _shape(state):
             log.info("The %s layout changed since it was saved; using the new one", preset)
             return code
+
     if not state.panel_ids():
         log.info("Saved layout has none of this version's panels; using the default")
         return DEFAULT_LAYOUT
+
     new = {pid for pid in known if state.area_of(pid) is None and pid not in state.hidden}
+
     for pid in known:
         if pid in new:  # added in a newer version
             # The tab the user had current stays current.
             state = state.insert(pid, default_anchor(pid, state.panel_ids()),
                                  default_anchor(pid), make_current=False)
+
     if new:
         state = dataclasses.replace(state, areas={
             a: _default_sizes(t, new) if t is not None else None
             for a, t in state.areas.items()})
+
     return state
 
 
@@ -193,18 +212,22 @@ def _default_sizes(node: LayoutNode, new: set[str]) -> LayoutNode:
     otherwise each take a share of the last one's space, and end up tiny."""
     if not isinstance(node, SplitNode):
         return node
+
     node = dataclasses.replace(node, children=tuple(_default_sizes(c, new) for c in node.children))
+
     if any(isinstance(c, PanelNode) and c.panel_id in new for c in node.children):
         for split in (s for preset in PRESETS for t in preset.state.areas.values()
                       for s in _splits(t)):
             if _shape(split) == _shape(node):
                 return dataclasses.replace(node, sizes=split.sizes)
+
     return node
 
 
 def _splits(node: LayoutNode | None) -> list[SplitNode]:
     if not isinstance(node, SplitNode):
         return []
+
     return [node, *(s for c in node.children for s in _splits(c))]
 
 
@@ -218,4 +241,5 @@ def _shape(node: LayoutNode | LayoutState | None) -> object:
             return node.orientation, tuple(_shape(c) for c in node.children)
         case TabsNode():
             return "tabs", tuple(c.panel_id for c in node.children)
+
     return node

@@ -24,8 +24,10 @@ def socket_folder(env: Mapping[str, str] | None = None) -> Path:
     """``$XDG_RUNTIME_DIR/rzgit``, else ``<tmp>/rzgit-<uid>``."""
     env = os.environ if env is None else env
     runtime = env.get("XDG_RUNTIME_DIR")
+
     if runtime:
         return Path(runtime) / "rzgit"
+
     return Path(tempfile.gettempdir()) / f"rzgit-{os.getuid()}"
 
 
@@ -57,6 +59,8 @@ def parse_reply(data: bytes) -> Reply | None:
         reply = json.loads(data.decode("utf-8").splitlines()[0])
     except (UnicodeDecodeError, IndexError, ValueError):
         return None
+
     if not isinstance(reply, dict) or not isinstance(reply.get("ok"), bool):
         return None
+
     return Reply(reply["ok"], str(reply.get("how") or ""), str(reply.get("message") or ""))

@@ -18,8 +18,10 @@ class FileSelectionTests(unittest.TestCase):
         FileSelection("a.py", FileSource.WORKTREE)
         FileSelection("a.py", FileSource.INDEX)
         FileSelection("a.py", FileSource.COMMIT, "a" * 40)
+
         with self.assertRaises(ValueError):
             FileSelection("a.py", FileSource.COMMIT)
+
         with self.assertRaises(ValueError):
             FileSelection("a.py", FileSource.INDEX, "a" * 40)
 
@@ -80,8 +82,10 @@ class SelectionTests(unittest.TestCase):
     def test_a_commit_not_loaded_yet_stays_until_it_is_loaded_and_gone(self):
         """RZG-88: History's filter can select a commit older than the loaded pages."""
         repo = make_repo(self.tmp / "p")
+
         for n in range(1, 5):
             commit_file(repo, "a.txt", str(n), f"c{n}")
+
         with mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 2):
             self.assertTrue(self.session.open(repo))
             wait_idle(self.session)
@@ -100,6 +104,7 @@ class SelectionTests(unittest.TestCase):
             git(repo, "commit", "-q", "--amend", "-m", "c1 again")  # c1 goes
             self.session.refresh()
             wait_idle(self.session)
+
         self.assertIsNone(self.selection.commit)  # loaded once, then gone
 
     def test_a_selected_stash_follows_the_stashes(self):

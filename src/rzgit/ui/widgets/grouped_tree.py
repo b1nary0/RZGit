@@ -57,8 +57,10 @@ class GroupedTree(QTreeWidget):
     def set_theme(self, theme: AppTheme) -> None:
         """Colour the headings from ``theme``, those shown and those made later."""
         self._colors(theme)
+
         for item in self.headings():
             item.setForeground(0, self._text)
+
         self.viewport().update()
 
     def drawRow(self, painter: QPainter, option: QStyleOptionViewItem,
@@ -67,6 +69,7 @@ class GroupedTree(QTreeWidget):
         selection are drawn over it."""
         if index.data(HEADING) is not None:
             painter.fillRect(option.rect, self._bg)
+
         super().drawRow(painter, option, index)
 
     # ---- headings ------------------------------------------------------------
@@ -83,8 +86,10 @@ class GroupedTree(QTreeWidget):
         font.setBold(True)
         item.setFont(0, font)
         item.setForeground(0, self._text)
+
         if not self.selectable_headings:
             item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+
         return item
 
     def fold_headings(self) -> None:
@@ -100,6 +105,7 @@ class GroupedTree(QTreeWidget):
 
     def _set_folded(self, item: QTreeWidgetItem, folded: bool) -> None:
         key = heading_key(item)
+
         if key is not None:
             (self._folded.add if folded else self._folded.discard)(key)
 
@@ -111,10 +117,13 @@ class GroupedTree(QTreeWidget):
         """Every row that isn't a heading, in tree order. A list, not a generator:
         an iterator left alive while the tree is cleared crashes Qt."""
         found, it = [], QTreeWidgetItemIterator(self)
+
         while (item := it.value()) is not None:
             if heading_key(item) is None:
                 found.append(item)
+
             it += 1
+
         return found
 
     # ---- headings that can't be selected ---------------------------------------
@@ -127,6 +136,7 @@ class GroupedTree(QTreeWidget):
                          event: QEvent | None = None) -> QItemSelectionModel.SelectionFlag:
         if self._fixed(index):  # a click on a heading keeps the selection
             return QItemSelectionModel.SelectionFlag.NoUpdate
+
         return super().selectionCommand(index, event)
 
     def moveCursor(self, action: QAbstractItemView.CursorAction,
@@ -134,13 +144,19 @@ class GroupedTree(QTreeWidget):
         """The arrow keys (and Home, End, Page Up and Down) skip headings that
         can't be selected: on past them, or back if there is nothing further."""
         index = super().moveCursor(action, modifiers)
+
         if not self._fixed(index):
             return index
+
         down = action not in _UPWARD
+
         for forward in (down, not down):
             found = index
+
             while self._fixed(found):
                 found = self.indexBelow(found) if forward else self.indexAbove(found)
+
             if found.isValid():
                 return found
+
         return self.currentIndex()

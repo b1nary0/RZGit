@@ -58,8 +58,10 @@ class GraphPainter:
 
     def _brush(self, color: int, rect: QRect, fade: bool) -> QBrush:
         color %= len(self._colors)
+
         if not fade:
             return self._brushes[color]
+
         colour = self._colors[color]
         # The last lane drawn fades out: there are more to its right.
         end = rect.left() + self.inset + PADDING_X + GRAPH_MAX_LANES * self._lane
@@ -82,18 +84,23 @@ class GraphPainter:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         upper = list(row.upper)
+
         if joined_above:
             upper.append((row.lane, row.lane, row.color))
+
         for a, _b, color in upper:  # the top half is straight down
             if a < GRAPH_MAX_LANES:
                 painter.setPen(self._pen(color, rect, fade))
                 x = self._x(rect, a)
                 painter.drawLine(QPointF(x, top), QPointF(x, mid))
+
         for a, b, color in row.lower:
             if min(a, b) >= GRAPH_MAX_LANES:
                 continue
+
             painter.setPen(self._pen(color, rect, fade))
             xa, xb = self._x(rect, a), self._x(rect, b)
+
             if a == b:
                 painter.drawLine(QPointF(xa, mid), QPointF(xa, bottom))
             else:
@@ -101,18 +108,22 @@ class GraphPainter:
                 path = QPainterPath(QPointF(xa, mid))
                 path.cubicTo(QPointF(xa, bend), QPointF(xb, bend), QPointF(xb, bottom))
                 painter.drawPath(path)
+
         if row.lane < GRAPH_MAX_LANES:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(self._brush(row.color, rect, fade))
             painter.drawEllipse(QPointF(self._x(rect, row.lane), mid), self._dot, self._dot)
+
         painter.restore()
 
     def paint_uncommitted(self, painter: QPainter, rect: QRect, head: GraphRow | None) -> None:
         """The Uncommitted changes dot: hollow, in HEAD's lane and colour, with a
         line down to HEAD's dot (``head``, None before the first commit)."""
         lane, color = (head.lane, head.color) if head is not None else (0, 0)
+
         if lane >= GRAPH_MAX_LANES:
             return
+
         top, bottom = float(rect.top()), float(rect.top() + rect.height())
         mid = (top + bottom) / 2
         x = self._x(rect, lane)
@@ -122,8 +133,10 @@ class GraphPainter:
         pen = self._pen(color, rect, False)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
+
         if head is not None:
             painter.drawLine(QPointF(x, mid + self._dot), QPointF(x, bottom))
+
         ring = self._dot - self._line / 2  # the same outer size as a commit's dot
         painter.drawEllipse(QPointF(x, mid), ring, ring)
         painter.restore()
@@ -131,6 +144,7 @@ class GraphPainter:
     def _pen(self, color: int, rect: QRect, fade: bool) -> QPen:
         if not fade:
             return self._pens[color % len(self._pens)]
+
         return self._make_pen(self._brush(color, rect, fade))
 
     def _make_pen(self, brush: QBrush) -> QPen:

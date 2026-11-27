@@ -43,8 +43,10 @@ class LoadDiffTests(unittest.TestCase):
 
     def test_staged_rename_passes_its_old_path(self):
         git(self.path, "mv", "a.txt", "b.txt")
+
         with mock.patch.object(Repo, "diff", wraps=self.repo.diff) as spy:
             diff = self.load("b.txt", FileSource.INDEX)
+
         self.assertEqual(spy.call_args.kwargs["old_path"], "a.txt")
         self.assertEqual(spy.call_args.args[1], DiffSource.INDEX)
         self.assertEqual(diff.old_path, "a.txt")
@@ -55,9 +57,11 @@ class LoadDiffTests(unittest.TestCase):
 
     def test_size_limit_unless_full(self):
         (self.path / "a.txt").write_text("".join(f"{n}\n" for n in range(50)))
+
         with mock.patch.object(diff_request, "DIFF_MAX_LINES", 20):
             self.assertTrue(self.load("a.txt", FileSource.WORKTREE).too_large)
             full = self.load("a.txt", FileSource.WORKTREE, full=True)
+
         self.assertFalse(full.too_large)
         self.assertEqual(sum(l.kind.value == "+" for l in full.hunks[0].lines), 49)
 
@@ -115,14 +119,17 @@ class WholeFileTests(unittest.TestCase):
         (self.path / "a.txt").write_text(_lines(58, changed=(0, 20, 21, 57)) + "extra\n")
         diff = self.load("a.txt", FileSource.WORKTREE)
         self.assertEqual(len(diff.hunks), 3)
+
         for hunk in diff.hunks:
             old = [l.old_no for l in hunk.lines if l.old_no is not None]
             new = [l.new_no for l in hunk.lines if l.new_no is not None]
             self.assertEqual(hunk.header,
                              f"@@ -{old[0]},{len(old)} +{new[0]},{len(new)} @@")
+
         # Staging each hunk of the whole file leaves the index as staging each of the hunks view.
         for h in range(3):
             self.repo.apply(build_patch(diff, hunk_lines(diff, h)), cached=True)
+
         self.assertEqual(git(self.path, "diff").strip(), "")  # nothing left unstaged
 
     def test_staging_one_hunk_of_the_whole_file_is_staging_it_in_the_hunks_view(self):
@@ -158,6 +165,7 @@ class WholeFileTests(unittest.TestCase):
 
     def test_the_size_limit_holds_for_the_whole_file(self):
         (self.path / "a.txt").write_text(_lines(60, changed=(30,)))
+
         with mock.patch.object(diff_request, "DIFF_MAX_LINES", 30):
             self.assertFalse(self.load("a.txt", FileSource.WORKTREE, whole=False).too_large)
             self.assertTrue(self.load("a.txt", FileSource.WORKTREE).too_large)
@@ -217,12 +225,14 @@ class ContextLinesTests(unittest.TestCase):
         (self.path / "a.txt").write_text(_lines(300, changed=changed))
         at_three = self.changes(self.load(3))
         self.assertEqual(len(at_three), 6)  # the changes 6 apart share a hunk
+
         for n in self.N:
             with self.subTest(n=n):
                 diff = self.load(n)
                 self.assertEqual(self.changes(diff), at_three)
                 new = [l.new_no for h in diff.hunks for l in h.lines if l.new_no]
                 self.assertEqual(new, sorted(set(new)))  # in order, none twice
+
                 for hunk in diff.hunks:
                     old = [l.old_no for l in hunk.lines if l.old_no is not None]
                     news = [l.new_no for l in hunk.lines if l.new_no is not None]
@@ -261,8 +271,10 @@ class ContextLinesTests(unittest.TestCase):
 
     def test_at_3_git_s_diff_is_used_as_it_is(self):
         (self.path / "a.txt").write_text(_lines(300, changed=(150,)))
+
         with mock.patch.object(Repo, "diff", wraps=self.repo.diff) as spy:
             self.load(3)
+
         self.assertIsNone(spy.call_args.kwargs.get("context"))
 
     def test_stage_unstage_and_discard_at_50_are_as_at_3(self):
@@ -280,6 +292,7 @@ class ContextLinesTests(unittest.TestCase):
 
         for lines_of in (lambda d: hunk_lines(d, 1), one_line):
             self.assertEqual(staged_after(50, lines_of), staged_after(3, lines_of))
+
         # Unstage a hunk of the staged diff at 50.
         git(self.path, "add", "a.txt")
         staged = self.load(50, FileSource.INDEX)

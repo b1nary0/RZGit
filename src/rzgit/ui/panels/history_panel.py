@@ -65,6 +65,7 @@ def filter_terms(query: FindQuery) -> tuple[re.Pattern[str], ...]:
     if query.regex:
         pattern = query.pattern()
         return () if pattern is None else (pattern,)
+
     words = dict.fromkeys(query.text.split())  # each once, in order
     return tuple(FindQuery(word, query.case, query.word).pattern() for word in words)
 
@@ -74,6 +75,7 @@ def highlight_pattern(terms: Sequence[re.Pattern[str]]) -> re.Pattern[str] | Non
     another is filled whole."""
     if len(terms) < 2:
         return terms[0] if terms else None
+
     ordered = sorted(terms, key=lambda p: len(p.pattern), reverse=True)
     return re.compile("|".join(f"(?:{p.pattern})" for p in ordered), terms[0].flags)
 
@@ -81,10 +83,12 @@ def highlight_pattern(terms: Sequence[re.Pattern[str]]) -> re.Pattern[str] | Non
 def matches_message(matches: HistoryMatches) -> str:
     """The find bar's count for a finished search."""
     n = len(matches.commits)
+
     if not n:
         return NO_RESULTS
     if matches.capped:
         return f"{n:,}+ commits"
+
     return f"{n:,} commit{'' if n == 1 else 's'}"
 
 
@@ -130,6 +134,7 @@ class HistoryPanel(Panel):
         self.find_bar.closed.connect(self._on_find_closed)
         layout.addWidget(self.find_bar)
         context = Qt.ShortcutContext.WidgetWithChildrenShortcut
+
         for keys, slot in ((QKeySequence.StandardKey.Find, self.open_find),
                            (QKeySequence("F3"), lambda: self.find_step(1)),
                            (QKeySequence("Shift+F3"), lambda: self.find_step(-1))):
@@ -140,10 +145,12 @@ class HistoryPanel(Panel):
         self._view.selectionModel().currentChanged.connect(self._sync_selection)
         # Open in New Window (RZG-84): double-click, Enter, or the right-click menu.
         self._view.doubleClicked.connect(lambda index: self._open(self._model.commit_at(index.row())))
+
         for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             shortcut = QShortcut(QKeySequence(key), self._view)
             shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
             shortcut.activated.connect(lambda: self._open(self._current_commit()))
+
         self._view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._view.customContextMenuRequested.connect(self._show_menu)
         bar = self._view.verticalScrollBar()
@@ -159,9 +166,11 @@ class HistoryPanel(Panel):
         session.repo_changed.connect(self._show_uncommitted)
         session.repo_changed.connect(lambda _repo: self.find_bar.close_bar())
         session.history_matches.connect(self._on_matches)
+
         for signal in (session.refs_changed, session.stashes_changed, session.head_changed,
                        session.head_sha_changed):
             signal.connect(self._update_labels)
+
         self._show_uncommitted()
         self._update_labels()
         self._render(session.history)
@@ -170,16 +179,19 @@ class HistoryPanel(Panel):
         """The Uncommitted changes row while a repo is open, with its file count."""
         session = self.ctx.session
         self._quiet = True
+
         try:
             self._model.set_uncommitted(len(session.status) if session.repo else None)
             self._select_uncommitted_if_none()
         finally:
             self._quiet = False
+
         self._sync_selection()
 
     def _select_uncommitted_if_none(self) -> None:
         if isinstance(self.ctx.selection.commit, Stash) or self._restore_sha is not None:
             return  # none, on purpose; or the filter's commit is on its way
+
         if not self._view.currentIndex().isValid() and self._model.has_uncommitted:
             self._select_row(0)
 
@@ -194,26 +206,36 @@ class HistoryPanel(Panel):
         if self._model.filtered:  # kept for when the filter goes; a reset searches again
             if not self._model.set_commits(commits):
                 self._search()
+
             return
+
         keep, top = self._current_commit(), self._top_commit()
         newest = self._model.commits[0] if self._model.commits else None
         was_empty = not self._model.commits  # Uncommitted changes may be shown already
         self._quiet = True
+
         try:
             appended = self._model.set_commits(commits)
+
             if not appended:  # reset: same selection, same commit at the top
                 self._restore(keep, top)
+
                 if newest is not None:  # at the top, the reset below forgets them
                     self._count_new_commits(newest)
+
             self._select_uncommitted_if_none()
         finally:
             self._quiet = False
+
         self._forget_new_commits_at_the_top()
+
         if was_empty or not appended:
             self._view.fit_row_height()
             self._fit_columns()
+
         self._fit_graph()
         self._sync_selection()
+
         if self._restore_sha is not None:
             self._select_restored()
 
@@ -221,6 +243,7 @@ class HistoryPanel(Panel):
         """After a reset while scrolled down: add the commits above the one that was
         newest. If it's gone (a checkout), they can't be told apart: add nothing."""
         row = self._model.row_of(newest.sha)
+
         if row >= 0:
             self._new_commits += row - self._model.row_of(self._model.commits[0].sha)
             self._view.back_to_top.set_new_commits(self._new_commits)
@@ -229,6 +252,7 @@ class HistoryPanel(Panel):
         if not self._quiet and self._view.verticalScrollBar().value() == 0:
             self._new_commits = 0
             self._view.back_to_top.set_new_commits(0)
+
         self._view.place_back_to_top()
 
     def _load_more_near_the_end(self, *_args: object) -> None:
@@ -238,8 +262,10 @@ class HistoryPanel(Panel):
         overflow it; maximum() is 0 only before the view has laid them out.
         """
         bar = self._view.verticalScrollBar()
+
         if self._model.filtered:
             return  # the matches are all there
+
         if bar.maximum() > 0 and bar.value() >= bar.maximum() - bar.pageStep():
             self.ctx.session.load_more_history()
 
@@ -251,12 +277,15 @@ class HistoryPanel(Panel):
         only that row is measured by the view.
         """
         rows = range(min(self._model.rowCount(), _MEASURED_ROWS))
+
         for col in MUTED_COLUMNS:
             width = 0  # no rows: the header's text decides
+
             if rows:
                 metrics = QFontMetrics(self._model.font(col) or self._view.font())
                 widest = max(rows, key=lambda r: metrics.horizontalAdvance(self._model.text(r, col)))
                 width = self._view.width_hint(self._model.index(widest, col))
+
             # Unless the user sized it (spec §5.2); the subject fills the rest.
             self._labels.set_fitted(col, max(width, self._labels.sectionSizeHint(col)))
 
@@ -274,41 +303,56 @@ class HistoryPanel(Panel):
         on its dot: where its left half wouldn't fit, the lanes move right (the
         graph's inset). Not the rows in view, so scrolling never changes it."""
         view, model, graph, refs = self._view, self._model, self._graph, self._refs
+
         if model.filtered:
             return  # the column keeps the history's width while it's empty
+
         lanes, inset, shown = 1, 0.0, []
+
         if model.rowCount():
             view.ensurePolished()  # the stylesheet's list font
             refs.set_font(view.font())
             by_sha, commits = model.labels, model.commits
             first = model.rowCount() - len(commits)  # after Uncommitted changes
+
             for row, commit in enumerate(commits, first):
                 labels = by_sha.get(commit.sha)
+
                 if lanes >= GRAPH_MAX_LANES and not labels:
                     continue  # the lanes are at the cap: only labels can widen it
+
                 graph_row = model.graph_row(row)
+
                 if graph_row is None:
                     continue
+
                 lanes = max(lanes, graph_row.width)
+
                 if labels:
                     x = graph.lane_x(graph_row.lane)
                     inset = max(inset, refs.left_reach(labels) - x)
                     shown.append((labels, x))
+
         inset = math.ceil(inset)
         width = max([inset + graph.width(lanes)] +
                     [refs.needed_width(labels, inset + x) for labels, x in shown])
+
         if inset != graph.inset:
             graph.inset = inset
             view.viewport().update()  # every row's lanes move
+
         if width != self._graph_width:
             self._graph_width = width
             self._labels.set_fitted(GRAPH_COLUMN, width)
 
     def _restore(self, keep: Commit | None, top: Commit | None) -> None:
         row = self._model.row_of(keep.sha) if keep is not None else -1
+
         if row >= 0:
             self._select_row(row)
+
         row = self._model.row_of(top.sha) if top is not None else -1
+
         if row >= 0:
             self._view.scrollTo(
                 self._model.index(row, SUBJECT_COLUMN),
@@ -347,26 +391,34 @@ class HistoryPanel(Panel):
         loaded leaves the view as it is."""
         if isinstance(commit, Stash):
             self._quiet = True
+
             try:
                 self._view.setCurrentIndex(QModelIndex())
                 self._view.clearSelection()
             finally:
                 self._quiet = False
+
             return
+
         if commit == self._current_commit() and self._view.currentIndex().isValid():
             return
+
         if commit is None:
             row = 0 if self._model.has_uncommitted else -1
         else:
             row = self._model.row_of(commit.sha)
+
         if row < 0:
             return
+
         index = self._model.index(row, SUBJECT_COLUMN)
         self._quiet = True
+
         try:
             self._view.setCurrentIndex(index)
         finally:
             self._quiet = False
+
         self._view.scrollTo(index, QAbstractItemView.ScrollHint.EnsureVisible)
 
     def _current_commit(self) -> Commit | None:
@@ -382,7 +434,9 @@ class HistoryPanel(Panel):
     def _show_menu(self, pos: QPoint) -> None:
         if self._view.pinned_active() and pos.y() < self._view.pinned.height():
             return  # Uncommitted changes, drawn over the row below it
+
         commit = self._model.commit_at(self._view.indexAt(pos).row())
+
         if commit is not None:
             self.menu_for(commit).exec(self._view.viewport().mapToGlobal(pos))
 
@@ -399,6 +453,7 @@ class HistoryPanel(Panel):
         filters again."""
         was_open = self.find_bar.isVisible()
         self.find_bar.open()
+
         if not was_open:
             self._search()
 
@@ -406,9 +461,12 @@ class HistoryPanel(Panel):
         """Filter by the bar's query: search every commit, or with an empty field
         show the whole History again."""
         bar = self.find_bar
+
         if not bar.isVisible():
             return
+
         query = bar.query()
+
         try:
             terms = filter_terms(query)
         except ValueError:
@@ -417,12 +475,15 @@ class HistoryPanel(Panel):
             self._set_filter(())
             bar.set_message(INVALID, warning=True, steps=False)
             return
+
         prefix = sha_prefix(query.text.strip())
+
         if not terms and prefix is None:
             self._search_id = self.ctx.session.search_history(None)
             self._exit_filter()
             bar.set_message("", steps=False)
             return
+
         self._enter_filter(highlight_pattern(terms))
         bar.set_message(SEARCHING, steps=bool(self._model.rowCount()))
         self._search_id = self.ctx.session.search_history(terms, prefix)
@@ -439,14 +500,19 @@ class HistoryPanel(Panel):
     def _on_matches(self, matches: HistoryMatches) -> None:
         if matches.search_id != self._search_id or not self.find_bar.isVisible():
             return  # an older search's
+
         self._set_filter(matches.commits)
+
         if self._auto_select:
             row = self._model.row_of(self._kept.sha) if self._kept is not None else -1
+
             if row < 0 and matches.done and matches.commits:
                 row = 0
+
             if row >= 0:
                 self._auto_select = False
                 self._go_to(row)
+
         if matches.done:
             self._auto_select = False
             self.find_bar.set_message(matches_message(matches), steps=bool(matches.commits))
@@ -456,29 +522,37 @@ class HistoryPanel(Panel):
     def _set_filter(self, commits: tuple[Commit, ...]) -> None:
         current = self._current_commit() if self._model.filtered else None
         self._quiet = True
+
         try:
             self._model.set_filter(commits)
+
             if current is not None and not self._view.currentIndex().isValid():
                 row = self._model.row_of(current.sha)  # a reset: the same commit, if still there
+
                 if row >= 0:
                     self._select_row(row)
         finally:
             self._quiet = False
+
         self._view.place_back_to_top()
 
     def find_step(self, delta: int) -> None:
         """Enter, F3 or ↓ (``delta`` 1), Shift+Enter, Shift+F3 or ↑ (-1): the next or
         previous commit in the filtered list, wrapping."""
         rows = self._model.rowCount()
+
         if not self.find_bar.isVisible() or not self._model.filtered or not rows:
             return
         if self.find_bar.flush():
             return  # a waiting keystroke: it searches first
+
         current = self._view.currentIndex()
+
         if current.isValid():
             row = (current.row() + delta) % rows
         else:
             row = 0 if delta > 0 else rows - 1
+
         self._go_to(row)
 
     def _go_to(self, row: int) -> None:
@@ -493,36 +567,47 @@ class HistoryPanel(Panel):
         # Focus first: a view focused with no current row makes its first row current,
         # which after the reset would be Uncommitted changes.
         self._quiet = True
+
         try:
             self._view.setFocus(Qt.FocusReason.OtherFocusReason)
         finally:
             self._quiet = False
+
         self._exit_filter()
 
     def _exit_filter(self) -> None:
         """The whole History again, with ``selection.commit`` selected and in view."""
         self._auto_select = False
         self._model.set_highlight(None)
+
         if not self._model.filtered:
             return
+
         self._quiet = True
+
         try:
             self._model.set_filter(None)
         finally:
             self._quiet = False
+
         self._view.fit_row_height()
         self._fit_graph()
         commit = self.ctx.selection.commit
+
         if isinstance(commit, Stash):
             return  # no row, on purpose
+
         if commit is None:
             self._quiet = True
+
             try:
                 self._select_uncommitted_if_none()
             finally:
                 self._quiet = False
+
             self._view.scrollToTop()
             return
+
         self._restore_sha = commit.sha
         self._select_restored()
 
@@ -531,14 +616,17 @@ class HistoryPanel(Panel):
         pages until it is."""
         sha = self._restore_sha
         row = self._model.row_of(sha) if sha is not None else -1
+
         if row >= 0:
             self._restore_sha = None
             index = self._model.index(row, SUBJECT_COLUMN)
             self._quiet = True
+
             try:
                 self._view.setCurrentIndex(index)
             finally:
                 self._quiet = False
+
             self._view.scrollTo(index, QAbstractItemView.ScrollHint.PositionAtCenter)
         elif self.ctx.session.history_complete:
             self._restore_sha = None  # it's gone
@@ -550,6 +638,7 @@ class HistoryPanel(Panel):
         scrolled to the top."""
         if self._view.verticalScrollBar().value() == 0:
             return None
+
         return self._model.commit_at(self._view.top_row())
 
 
@@ -595,11 +684,15 @@ class _HistoryView(QTableView):
 
     def setModel(self, model) -> None:  # type: ignore[override]
         super().setModel(model)
+
         if model is None:
             return
+
         self.selectionModel().selectionChanged.connect(self.pinned.update)
+
         for signal in (model.modelReset, model.rowsInserted, model.rowsRemoved, model.dataChanged):
             signal.connect(self._place_pinned)
+
         header = self.horizontalHeader()
         header.sectionResized.connect(self.pinned.update)
         header.sectionMoved.connect(self.pinned.update)
@@ -622,10 +715,12 @@ class _HistoryView(QTableView):
 
     def _place_pinned(self, *_args: object) -> None:
         active = self.pinned_active()
+
         if active:
             self.pinned.setGeometry(0, 0, self.viewport().width(), self.rowHeight(0))
             self.pinned.raise_()
             self.pinned.update()
+
         self.pinned.setVisible(active)
         self.place_back_to_top()
 
@@ -638,23 +733,27 @@ class _HistoryView(QTableView):
         arrived above it; never at the top."""
         if getattr(self.model(), "filtered", False):
             return False  # off while History is filtered (RZG-88)
+
         bar = self.verticalScrollBar()
         return bar.value() > bar.pageStep() or (bar.value() > 0 and self.back_to_top.new_commits > 0)
 
     def place_back_to_top(self) -> None:
         button = self.back_to_top
         wanted = self.back_to_top_wanted()
+
         if wanted:
             size = button.sizeHint()
             top = (self.pinned.height() if self.pinned_active() else 0) + self.BACK_TO_TOP_GAP
             button.setGeometry((self.viewport().width() - size.width()) // 2, top,
                                size.width(), size.height())
             button.raise_()
+
         button.set_wanted(wanted)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self.back_to_top and event.type() == QEvent.Type.Enter:
             self._set_hover_row(-1)  # over the button, no row is hovered
+
         return super().eventFilter(watched, event)
 
     def updateGeometries(self) -> None:
@@ -666,24 +765,30 @@ class _HistoryView(QTableView):
                  ) -> None:
         model = self.model()
         pinned = model is not None and getattr(model, "has_uncommitted", False)
+
         if pinned and index.isValid() and index.row() == 0:
             return  # always in view: at the top, or pinned there
+
         super().scrollTo(index, hint)
         bar = self.verticalScrollBar()
+
         if pinned and index.isValid() and 0 < bar.value() >= index.row():
             bar.setValue(index.row() - 1)  # it would be under the pinned row
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         super().keyPressEvent(event)
+
         if event.key() == Qt.Key.Key_Home and self.currentIndex().row() == 0:
             self.scrollToTop()  # Ctrl+Home goes to the top, not only to the pinned row
 
     def fit_row_height(self) -> None:
         """Every row is as tall as the first wants (a tree's uniformRowHeights)."""
         model = self.model()
+
         if model is not None and model.rowCount():
             hint = self._hint(model.index(0, SUBJECT_COLUMN))  # text: the graph has none
             self.verticalHeader().setDefaultSectionSize(hint.height())
+
         self._place_pinned()
 
     def width_hint(self, index: QModelIndex) -> int:
@@ -698,26 +803,32 @@ class _HistoryView(QTableView):
 
     def viewportEvent(self, event: QEvent) -> bool:
         kind = event.type()
+
         if kind in (QEvent.Type.HoverEnter, QEvent.Type.HoverMove):
             y = int(event.position().y())
             under_pin = self.pinned.isVisible() and y < self.pinned.height()
             button = self.back_to_top
+
             if button.isVisible() and button.geometry().contains(int(event.position().x()), y):
                 self._set_hover_row(-1)
             else:
                 self._set_hover_row(0 if under_pin else self.rowAt(y))
         elif kind == QEvent.Type.HoverLeave:
             self._set_hover_row(-1)
+
         return super().viewportEvent(event)
 
     def _set_hover_row(self, row: int) -> None:
         if row == self.hover_row:
             return
+
         old, self.hover_row = self.hover_row, row
         width = self.viewport().width()
+
         for r in (old, row):
             if r >= 0:
                 self.viewport().update(QRect(0, self.rowViewportPosition(r), width, self.rowHeight(r)))
+
         if 0 in (old, row):
             self.pinned.update()
 
@@ -737,34 +848,44 @@ class _PinnedRow(QWidget):
 
     def paintEvent(self, _event: QPaintEvent) -> None:
         view, model = self._view, self._view.model()
+
         if model is None or not model.rowCount():
             return
+
         painter = QPainter(self)
         painter.fillRect(self.rect(), view.palette().color(QPalette.ColorRole.Base))
         header = view.horizontalHeader()
         selection = view.selectionModel()
+
         for column in range(model.columnCount()):
             if header.isSectionHidden(column):
                 continue
+
             index = model.index(0, column)
             option = QStyleOptionViewItem()
             view.initViewItemOption(option)
             option.rect = QRect(view.columnViewportPosition(column), 0,
                                 view.columnWidth(column), self.height())
+
             if selection is not None and selection.isSelected(index):
                 option.state |= QStyle.StateFlag.State_Selected
+
             view.itemDelegateForIndex(index).paint(painter, option, index)
+
         if self.line.isValid():
             painter.setPen(self.line)
             painter.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
+
         painter.end()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         view, model = self._view, self._view.model()
+
         if model is not None and event.button() == Qt.MouseButton.LeftButton:
             column = max(view.columnAt(int(event.position().x())), 0)
             view.setFocus(Qt.FocusReason.MouseFocusReason)
             view.setCurrentIndex(model.index(0, column))
+
         event.accept()
 
     def enterEvent(self, event: QEvent) -> None:
@@ -774,6 +895,7 @@ class _PinnedRow(QWidget):
     def leaveEvent(self, event: QEvent) -> None:
         if self._view.hover_row == 0:
             self._view._set_hover_row(-1)
+
         super().leaveEvent(event)
 
 
@@ -794,6 +916,7 @@ class _RowHoverDelegate(QStyledItemDelegate):
         self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex
     ) -> None:
         super().initStyleOption(option, index)
+
         if index.row() == self._view.hover_row:
             option.state |= QStyle.StateFlag.State_MouseOver
         else:
@@ -802,26 +925,35 @@ class _RowHoverDelegate(QStyledItemDelegate):
     def paint(self, painter: QPainter, option: QStyleOptionViewItem,
               index: QModelIndex | QPersistentModelIndex) -> None:
         stripe = index.data(Qt.ItemDataRole.BackgroundRole)
+
         if isinstance(stripe, QBrush):
             painter.fillRect(option.rect, stripe)  # hover and selection are drawn over it
+
         model = index.model()
         column = index.column()
+
         if column != GRAPH_COLUMN or not isinstance(model, HistoryModel):
             super().paint(painter, option, index)
             pattern = model.highlight if isinstance(model, HistoryModel) else None
+
             if pattern is not None and column in (SUBJECT_COLUMN, AUTHOR_COLUMN):
                 self._paint_matches(painter, option, index, pattern)
+
             return
+
         # A graph cell has no text: the style draws only its hover, selection
         # or focus. Asking it for a plain cell costs more than the graph.
         if (option.state & _CELL_STATES) or index.row() == self._view.hover_row:
             super().paint(painter, option, index)
+
         row = index.row()
         graph = self._view.graph
+
         if model.has_uncommitted and row == 0:
             graph.paint_uncommitted(painter, option.rect, model.graph_row(1))
         elif model.filtered:  # no graph (RZG-88): the label at the first lane
             labels = model.ref_labels(row)
+
             if labels:
                 refs = self._view.refs
                 refs.set_font(option.font)
@@ -829,6 +961,7 @@ class _RowHoverDelegate(QStyledItemDelegate):
         elif (commit := model.graph_row(row)) is not None:
             graph.paint(painter, option.rect, commit, joined_above=model.has_uncommitted and row == 1)
             labels = model.ref_labels(row)
+
             if labels:  # over the dot (RZG-86)
                 refs = self._view.refs
                 refs.set_font(option.font)
@@ -841,11 +974,15 @@ class _RowHoverDelegate(QStyledItemDelegate):
         """Fill the filter's matches in the cell's text (RZG-88): over what the style
         drew, then the text again over the fill, clipped to it."""
         text = index.data(Qt.ItemDataRole.DisplayRole)
+
         if not text:
             return
+
         spans = [(m.start(), m.end()) for m in pattern.finditer(text) if m.end() > m.start()]
+
         if not spans:
             return
+
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         view = self._view
@@ -860,14 +997,18 @@ class _RowHoverDelegate(QStyledItemDelegate):
         painter.save()
         painter.setFont(opt.font)
         painter.setPen(view.find_text)
+
         for start, end in spans:
             end = min(end, visible)
+
             if start >= end:
                 continue
+
             x0 = rect.left() + metrics.horizontalAdvance(text[:start])
             x1 = rect.left() + metrics.horizontalAdvance(text[:end])
             fill = QRect(x0, top, x1 - x0, metrics.height()).intersected(rect)
             painter.setClipRect(fill)
             painter.fillRect(fill, view.find_match)
             painter.drawText(rect, int(opt.displayAlignment), shown)
+
         painter.restore()

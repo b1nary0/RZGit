@@ -30,6 +30,7 @@ def _kinds(lines: list[str]) -> list[_Kind]:
     nothing else, as git reads trailers: in prose, "thread: positions only" is a
     wrapped line that happens to start with a word and a colon."""
     kinds = []
+
     for line in lines:
         if not line.strip():
             kinds.append(_Kind.BLANK)
@@ -39,14 +40,19 @@ def _kinds(lines: list[str]) -> list[_Kind]:
             kinds.append(_Kind.INDENTED)
         else:
             kinds.append(_Kind.PROSE)
+
     start = 0
+
     for end in range(len(lines) + 1):
         if end == len(lines) or kinds[end] is _Kind.BLANK:
             paragraph = range(start, end)
+
             if paragraph and all(_TRAILER.match(lines[i]) for i in paragraph):
                 for i in paragraph:
                     kinds[i] = _Kind.TRAILER
+
             start = end + 1
+
     return kinds
 
 
@@ -59,19 +65,24 @@ def reflow(body: str) -> str:
     kinds: list[_Kind] = []  # of the lines in ``out``
     item_indent: int | None = None  # the text column of the list item being continued
     last = ""  # the line before, as written (not as joined)
+
     for line, kind in zip(lines, _kinds(lines)):
         previous = kinds[-1] if kinds else None
         before, last = last, line
+
         if kind is _Kind.INDENTED and item_indent is not None and (
                 len(line) - len(line.lstrip()) == item_indent):
             out[-1] = f"{out[-1].rstrip()} {line.strip()}"  # the item wraps on
             continue
+
         if (kind is _Kind.PROSE and previous is _Kind.PROSE
                 and not (len(before.rstrip()) < SHORT and line[:1].isupper())):
             out[-1] = f"{out[-1].rstrip()} {line.strip()}"
             continue
+
         match = _LIST_ITEM.match(line) if kind is _Kind.LIST_ITEM else None
         item_indent = match.end() if match is not None else None  # any other line ends it
         out.append(line if kind in (_Kind.INDENTED, _Kind.BLANK) else line.rstrip())
         kinds.append(kind)
+
     return "\n".join(out)

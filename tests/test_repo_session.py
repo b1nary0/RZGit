@@ -60,9 +60,11 @@ class RepoSessionTests(unittest.TestCase):
         self.assertEqual({b.name for b in s.branches}, {"main", "feature"})
         self.assertEqual([c.subject for c in s.history], ["first"])
         self.assertEqual([f.path for f in s.status], ["a.txt"])
+
         # Values are tuples, and the signal carried the same object.
         for value in (s.branches, s.history, s.status):
             self.assertIsInstance(value, tuple)
+
         self.assertIs(self.rec.values("history_changed")[0], s.history)
 
     def test_a_quiet_open_does_not_report(self):
@@ -95,9 +97,11 @@ class RepoSessionTests(unittest.TestCase):
         self.open_and_clear()
         other = make_repo(self.tmp / "other")
         commit_file(other, "b.txt", "1", "other first")
+
         with mock.patch.object(Repo, "log", side_effect=GitError("boom")):
             self.assertTrue(self.session.open(other))
             wait_idle(self.session)
+
         # Head and branches loaded; history failed, so loading stopped. The
         # parts never loaded must not keep the previous repo's data.
         self.assertEqual(
@@ -294,9 +298,11 @@ class RepoSessionTests(unittest.TestCase):
 
         emitted_on = []
         self.session.history_changed.connect(lambda _: emitted_on.append(threading.current_thread()))
+
         with mock.patch.object(Repo, "log", log):
             self.session.open(self.path)
             wait_idle(self.session)
+
         self.assertNotEqual(threads, [threading.main_thread()])
         self.assertEqual(emitted_on, [threading.main_thread()])
 
@@ -304,11 +310,13 @@ class RepoSessionTests(unittest.TestCase):
         self.open_and_clear()
         calls = []
         real_status = Repo.status
+
         with mock.patch.object(Repo, "status", lambda r: calls.append(1) or real_status(r)):
             self.session.refresh(Refresh.STATUS)  # starts a job
             self.session.refresh(Refresh.HISTORY)  # these two wait,
             self.session.refresh(Refresh.STATUS)  # merged into one job
             wait_idle(self.session)
+
         self.assertEqual(len(calls), 2)
 
     def test_busy_changes_once_per_busy_period(self):
@@ -337,10 +345,12 @@ class RepoSessionTests(unittest.TestCase):
 
     def test_unexpected_exception_is_reported_and_not_left_busy(self):
         self.open_and_clear()
+
         with mock.patch.object(Repo, "status", side_effect=RuntimeError("bug")):
             with self.assertLogs("rzgit.core.repo_session", "ERROR"):
                 self.session.refresh(Refresh.STATUS)
                 wait_idle(self.session)
+
         self.assertEqual(self.rec.names(), ["error_occurred"])
         self.assertIn("bug", self.rec.values("error_occurred")[0])
         self.assertFalse(self.session.busy)
@@ -367,6 +377,7 @@ class RepoSessionTests(unittest.TestCase):
         with mock.patch.object(Repo, "commit_count", count):
             self.session.open(self.path)
             wait_idle(self.session)
+
         # history and status were emitted before git was asked to count
         self.assertEqual(seen_when_counting, [["repo_changed", *DATA_SIGNALS[:-1]]])
         self.assertEqual(self.session.commit_count, 1)
@@ -397,6 +408,7 @@ class RepoSessionTests(unittest.TestCase):
         with mock.patch.object(Repo, "log", side_effect=GitError("log broke")):
             self.session.open(self.path)
             wait_idle(self.session)
+
         self.assertEqual(self.rec.values("error_occurred"), ["log broke"])
         self.assertIsNone(self.session.commit_count)
 
@@ -412,8 +424,10 @@ class HistoryPagingTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.path = make_repo(Path(self._tmp.name) / "repo")
+
         for n in range(1, 6):
             commit_file(self.path, "a.txt", str(n), f"c{n}")
+
         page = mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 2)
         page.start()
         self.addCleanup(page.stop)
@@ -489,9 +503,11 @@ class HistoryPagingTests(unittest.TestCase):
     def test_refresh_with_head_unchanged_runs_no_log(self):
         self.open()
         self.more()
+
         with mock.patch.object(Repo, "log", side_effect=AssertionError("no log")):
             self.session.refresh()
             wait_idle(self.session)
+
         self.assertEqual(len(self.session.history), 4)
         self.assertEqual(self.rec.names(), ["history_changed", "history_changed"])
 
@@ -543,8 +559,10 @@ class HistoryPagingTests(unittest.TestCase):
         self.open()
         self.more()
         other = make_repo(Path(self._tmp.name) / "other")
+
         for n in range(1, 6):
             commit_file(other, "b.txt", str(n), f"o{n}")
+
         self.session.open(other)
         self.assertTrue(self.session.history_complete)  # until the new repo loads
         wait_idle(self.session)
@@ -720,6 +738,7 @@ class RepoSessionDiffTests(unittest.TestCase):
     def test_full_reads_a_diff_over_the_limit(self):
         a = FileSelection("a.txt", FileSource.WORKTREE)
         (self.path / "a.txt").write_text("".join(f"{n}\n" for n in range(40)))
+
         with mock.patch("rzgit.core.diff_request.DIFF_MAX_LINES", 10):
             self.session.request_diff(a)
             wait_idle(self.session)
@@ -788,9 +807,11 @@ class RepoSessionDiffTests(unittest.TestCase):
         self.session.request_diff(a)
         wait_idle(self.session)
         (self.path / "a.txt").write_text("3\n")
+
         with mock.patch.object(Repo, "branches", side_effect=GitError("boom")):
             self.session.refresh()
             wait_idle(self.session)
+
         self.assertEqual(self.errors, ["boom"])
         self.assertEqual(self.added(self.session.diff), ["3"])
 
@@ -863,6 +884,7 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         with mock.patch.object(Repo, "commit_files", side_effect=GitError("bad commit")):
             self.session.request_commit_files(self.second)
             wait_idle(self.session)
+
         self.assertEqual(self.errors, ["bad commit"])
         self.assertEqual(self.events, [(self.second, None)])
 
@@ -945,6 +967,7 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
         with mock.patch.object(Repo, "commit_details", side_effect=GitError("bad commit")):
             self.session.request_commit_details(self.second)
             wait_idle(self.session)
+
         self.assertEqual(self.errors, ["bad commit"])
         self.assertEqual(self.events, [(self.second, None)])
 
@@ -953,9 +976,11 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
         wait_idle(self.session)
         self.events.clear()
         git(self.path, "tag", "v2", self.first)
+
         with mock.patch.object(Repo, "branches", side_effect=GitError("no branches")):
             self.session.refresh(Refresh.BRANCHES)
             wait_idle(self.session)
+
         self.assertEqual(self.errors, ["no branches"])
         self.assertEqual(self.events[-1][1].refs, ("tag: v2",))
 
@@ -1080,6 +1105,7 @@ class RepoSessionCommandTests(unittest.TestCase):
             self.session.stage(["a.txt"])
             self.session.close()
             wait_idle(self.session)
+
         run.assert_not_called()
         self.session.stage(["a.txt"])  # no repo: nothing happens
         self.assertFalse(self.session.busy)
@@ -1255,6 +1281,7 @@ class RepoSessionBranchTests(unittest.TestCase):
     def test_branch_commands_with_no_repo_do_nothing(self):
         self.session.close()
         wait_idle(self.session)
+
         for call in (lambda: self.session.switch_branch("side"),
                      lambda: self.session.create_branch("x", "main"),
                      lambda: self.session.rename_branch("a", "b"),
@@ -1262,6 +1289,7 @@ class RepoSessionBranchTests(unittest.TestCase):
                      lambda: self.session.merge("side"),
                      lambda: self.session.rebase("side")):
             self.assertIsNone(call())
+
         self.assertFalse(self.session.busy)
 
 

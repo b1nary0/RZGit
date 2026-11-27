@@ -60,6 +60,7 @@ class PanelsMenuTests(unittest.TestCase):
         for pid in ("branches", "worktrees", "files", "diff", "staged", "commit", "commit_details",
                     "commit_files", "stash"):
             self.actions[pid].trigger()
+
         self.assertFalse(self.actions["history"].isEnabled())
         self.assertTrue(self.actions["files"].isEnabled())  # hidden ones can be shown
         self.actions["files"].trigger()

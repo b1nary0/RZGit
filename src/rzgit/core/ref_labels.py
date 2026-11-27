@@ -55,12 +55,15 @@ class RefLabel:
             return f"Stash {self.text}: {self.message}"
         if self.kind is RefKind.TAG:
             return f"Tag {self.text}"
+
         lines = []
+
         for name in self.names:
             if self.kind is RefKind.BRANCH and name == self.names[0]:
                 lines.append(f"Branch {name}" + (" (checked out)" if self.current else ""))
             else:
                 lines.append(f"Remote branch {name}")
+
         return "\n".join(lines)
 
 
@@ -76,17 +79,22 @@ def labels_by_commit(refs: Iterable[Ref], head: str | None, head_sha: str | None
     local: dict[str, list[str]] = {}  # sha -> branch names
     remote: dict[str, list[str]] = {}  # sha -> "origin/main"
     tags: dict[str, list[str]] = {}
+
     for ref in refs:
         name = ref.name
+
         if name.startswith(HEADS):
             local.setdefault(ref.sha, []).append(name[len(HEADS):])
         elif name.startswith(REMOTES):
             short = name[len(REMOTES):]
+
             if "/" in short and short.split("/", 1)[1] != "HEAD":
                 remote.setdefault(ref.sha, []).append(short)
         elif name.startswith(TAGS):
             tags.setdefault(ref.sha, []).append(name[len(TAGS):])
+
     by_base: dict[str, list[Stash]] = {}
+
     for stash in stashes:
         if stash.parents:
             by_base.setdefault(stash.parents[0], []).append(stash)
@@ -96,28 +104,40 @@ def labels_by_commit(refs: Iterable[Ref], head: str | None, head_sha: str | None
     main = MAIN if has_main else MASTER
 
     shas = set(local) | set(remote) | set(tags) | set(by_base)
+
     if head is None and head_sha is not None:
         shas.add(head_sha)
+
     result: dict[str, tuple[RefLabel, ...]] = {}
+
     for sha in shas:
         labels: list[RefLabel] = []
+
         if head is None and sha == head_sha:
             labels.append(RefLabel(RefKind.HEAD, "HEAD", ("HEAD",), current=True))
+
         remotes = sorted(remote.get(sha, ()))
+
         for branch in sorted(local.get(sha, ()), key=lambda b: (b != head, b)):
             twins = [r for r in remotes if r.split("/", 1)[1] == branch]
+
             for twin in twins:
                 remotes.remove(twin)
+
             text = branch
+
             if twins:
                 text += UPSTREAM_MARK + ", ".join(t.split("/", 1)[0] for t in twins)
+
             labels.append(RefLabel(RefKind.BRANCH, text, (branch, *twins),
                                    current=branch == head))
+
         labels += [RefLabel(RefKind.REMOTE, r, (r,)) for r in remotes]
         labels += [RefLabel(RefKind.TAG, t, (t,)) for t in sorted(tags.get(sha, ()))]
         labels += [RefLabel(RefKind.STASH, s.ref, (s.ref,), message=s.message)
                    for s in sorted(by_base.get(sha, ()), key=lambda s: s.index)]
         result[sha] = tuple(sorted(labels, key=lambda label: _tier(label, main)))  # stable
+
     return result
 
 
@@ -129,6 +149,8 @@ def _tier(label: RefLabel, main: str) -> int:
         local, remotes = None, label.names
     else:
         return 2
+
     if local == main or ORIGIN + main in remotes:
         return 0
+
     return 1 if any(name.startswith(ORIGIN) for name in remotes) else 2

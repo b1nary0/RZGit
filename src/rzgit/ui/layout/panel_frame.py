@@ -47,10 +47,13 @@ class PanelFrame(QWidget):
     def _update_menu(self) -> None:
         actions = self.panel.header_actions
         button = self.menu_button
+
         if button is None:
             if not actions:
                 return
+
             button = self.menu_button = self._make_menu_button()
+
         menu = button.menu()
         menu.clear()
         menu.addActions(list(actions))

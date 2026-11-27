@@ -28,13 +28,16 @@ PANEL_TYPES: tuple[type[Panel], ...] = (
 def index_panel_types(types: Iterable[type[Panel]]) -> Mapping[str, type[Panel]]:
     """Map ``panel_id`` to type. Raises ``ValueError`` on a duplicate id."""
     by_id: dict[str, type[Panel]] = {}
+
     for panel_type_ in types:
         other = by_id.setdefault(panel_type_.panel_id, panel_type_)
+
         if other is not panel_type_:
             raise ValueError(
                 f"panel id {panel_type_.panel_id!r} is used by both "
                 f"{other.__name__} and {panel_type_.__name__}"
             )
+
     return MappingProxyType(by_id)
 
 

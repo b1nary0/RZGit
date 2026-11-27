@@ -92,6 +92,7 @@ class LayoutState:
     def __post_init__(self) -> None:
         if not all(isinstance(a, Area) for a in self.areas):
             raise TypeError(f"not areas: {list(self.areas)!r}")
+
         areas = {a: self.areas.get(a) for a in Area}
         object.__setattr__(self, "areas", MappingProxyType(areas))
         object.__setattr__(self, "hidden", MappingProxyType(dict(self.hidden)))
@@ -124,8 +125,10 @@ class LayoutState:
         """Without ``panel_id``, remembering where it sat (its area too, spec §6.6).
         The area stays, empty if it was the area's last panel."""
         area = self.area_of(panel_id)
+
         if area is None:
             return self
+
         tree, anchor = remove_panel(self.areas[area], panel_id)
         anchor = dataclasses.replace(anchor or Anchor((), None, False), area=area)
         return dataclasses.replace(self.with_tree(area, tree),
@@ -143,15 +146,20 @@ class LayoutState:
         already shown stays put."""
         if self.area_of(panel_id) is not None:
             return self
+
         hidden = {pid: a for pid, a in self.hidden.items() if pid != panel_id}
         state = dataclasses.replace(self, hidden=hidden)
+
         for a in (anchor, fallback):
             if a is None:
                 continue
+
             tree = self.areas[a.area or Area.MAIN]
+
             if tree is not None and any(n in panel_ids(tree) for n in a.neighbors):
                 return state.with_tree(a.area or Area.MAIN, insert_panel(
                     tree, panel_id, a, make_current=make_current))
+
         area = next((a.area for a in (anchor, fallback) if a is not None and a.area), Area.MAIN)
         return state.with_tree(area, insert_panel(self.areas[area], panel_id, None,
                                                   make_current=make_current))
@@ -160,17 +168,23 @@ class LayoutState:
         """With ``panel_id`` the current tab of its tab group; ``self`` when it
         isn't in one, or is already current."""
         area = self.area_of(panel_id)
+
         if area is None:
             return self
+
         tree = self.areas[area]
         assert tree is not None
         path = _path(tree, panel_id)
         assert path is not None
+
         if not path:
             return self
+
         group = _at(tree, path[:-1])
+
         if not isinstance(group, TabsNode) or group.current == path[-1]:
             return self
+
         return self.with_tree(area, _replace(tree, path[:-1],
                                              TabsNode(group.children, path[-1])))
 
@@ -178,14 +192,18 @@ class LayoutState:
         """With ``panel_id`` moved to ``target``'s ``zone``, in ``target``'s area
         (spec §6.1, §6.2). Returns ``self`` when nothing would change."""
         source, area = self.area_of(panel_id), self.area_of(target)
+
         if source is None or area is None:
             return self
+
         if source == area:
             tree = self.areas[area]
             moved = move_panel(tree, panel_id, target, zone)
             return self if moved is tree else self.with_tree(area, moved)
+
         if panel_id == target:
             return self
+
         rest = remove_panel(self.areas[source], panel_id)[0]
         tree = insert_panel(self.areas[area], panel_id, zone_anchor(target, zone))
         return self.with_tree(source, rest).with_tree(area, tree)
@@ -193,8 +211,10 @@ class LayoutState:
     def move_to_area(self, panel_id: str, area: Area) -> LayoutState:
         """With ``panel_id`` alone in ``area``, if that area is empty; else ``self``."""
         source = self.area_of(panel_id)
+
         if source is None or source == area or self.areas[area] is not None:
             return self
+
         rest = remove_panel(self.areas[source], panel_id)[0]
         return self.with_tree(source, rest).with_tree(area, PanelNode(panel_id))
 
@@ -204,6 +224,7 @@ def area_order(arrangement: Arrangement) -> tuple[Area, Area]:
     top to bottom)."""
     if arrangement is Arrangement.SIDEBAR_LEFT:
         return Area.SIDEBAR, Area.MAIN
+
     return Area.MAIN, Area.SIDEBAR
 
 
@@ -211,6 +232,7 @@ def area_orientation(arrangement: Arrangement) -> Orientation:
     """How the Sidebar and the Main pane sit: side by side, or stacked."""
     if arrangement is Arrangement.MAIN_TOP:
         return Orientation.VERTICAL
+
     return Orientation.HORIZONTAL
 
 
@@ -219,17 +241,23 @@ def flatten(state: LayoutState) -> LayoutNode | None:
     the Sidebar and the Main pane, empty areas left out."""
     order = area_order(state.arrangement)
     sizes = state.sizes
+
     if sizes is not None and order[0] is Area.MAIN:
         sizes = (sizes[1], sizes[0])
+
     body = [state.areas[a] for a in order]
     below: LayoutNode | None
+
     if all(t is not None for t in body):
         below = SplitNode(area_orientation(state.arrangement), tuple(body), sizes)
     else:
         below = next((t for t in body if t is not None), None)
+
     parts = tuple(t for t in (state.areas[Area.CONTROLS], below) if t is not None)
+
     if len(parts) <= 1:
         return parts[0] if parts else None
+
     return SplitNode(Orientation.VERTICAL, parts)
 
 
@@ -240,6 +268,7 @@ def panel_ids(node: LayoutNode | None) -> list[str]:
             return [node.panel_id]
         case SplitNode() | TabsNode():
             return [pid for child in node.children for pid in panel_ids(child)]
+
     return []
 
 
@@ -261,12 +290,15 @@ def _normalize(node: LayoutNode, known: frozenset[str], seen: set[str]) -> Layou
         case PanelNode(panel_id=pid):
             if pid not in known or pid in seen:
                 return None
+
             seen.add(pid)
             return node
         case SplitNode():
             kids = tuple(k for c in node.children if (k := _normalize(c, known, seen)) is not None)
+
             if len(kids) <= 1:
                 return kids[0] if kids else None
+
             sizes = node.sizes if len(kids) == len(node.children) else None
             return SplitNode(node.orientation, kids, _valid_sizes(sizes, len(kids)))
         case TabsNode():
@@ -275,14 +307,17 @@ def _normalize(node: LayoutNode, known: frozenset[str], seen: set[str]) -> Layou
                 if 0 <= node.current < len(node.children) else None
             )
             tabs = tuple(t for c in node.children if (t := _normalize(c, known, seen)) is not None)
+
             if not tabs:
                 return None
+
             ids = [t.panel_id for t in tabs]
             current = (
                 ids.index(current_id) if current_id in ids
                 else min(max(node.current, 0), len(tabs) - 1)
             )
             return TabsNode(tabs, current)
+
     raise TypeError(f"not a layout node: {node!r}")
 
 
@@ -294,6 +329,7 @@ def _valid_sizes(sizes: Any, count: int) -> tuple[int, ...] | None:
         and all(type(s) is int and s >= 0 for s in sizes)
     ):
         return tuple(sizes)
+
     return None
 
 
@@ -306,18 +342,24 @@ def anchor_of(root: LayoutNode, panel_id: str) -> Anchor | None:
     """Where ``panel_id`` sits in ``root``; None if it's the root (or the only tab
     of the root) or not there. The only tab of a group sits where its group does."""
     path = _path(root, panel_id)
+
     if path and len(_at(root, path[:-1]).children) == 1:  # type: ignore[union-attr]
         path = path[:-1]
+
     if not path:
         return None
+
     parent, i = _at(root, path[:-1]), path[-1]
     assert isinstance(parent, (SplitNode, TabsNode))
     j = i + 1 if i + 1 < len(parent.children) else i - 1  # the next node, else the previous
     share = None
+
     if isinstance(parent, SplitNode) and parent.sizes is not None:
         mine, theirs = parent.sizes[i], parent.sizes[j]
+
         if mine > 0 and theirs > 0:
             share = round(mine / (mine + theirs), 4)
+
     orientation = parent.orientation if isinstance(parent, SplitNode) else None
     return Anchor(tuple(panel_ids(parent.children[j])), orientation, j > i, share)
 
@@ -338,20 +380,27 @@ def _without(node: LayoutNode, panel_id: str) -> LayoutNode | None:
         case SplitNode():
             kept = [(k, i) for i, c in enumerate(node.children)
                     if (k := _without(c, panel_id)) is not None]
+
             if len(kept) <= 1:
                 return kept[0][0] if kept else None
+
             sizes = tuple(node.sizes[i] for _, i in kept) if node.sizes is not None else None
             return SplitNode(node.orientation, tuple(k for k, _ in kept), sizes)
         case TabsNode():
             ids = [t.panel_id for t in node.children]
+
             if panel_id not in ids:
                 return node
+
             gone = ids.index(panel_id)
             tabs = node.children[:gone] + node.children[gone + 1:]
+
             if not tabs:
                 return None
+
             current = node.current - 1 if gone < node.current else node.current
             return TabsNode(tabs, min(current, len(tabs) - 1))
+
     raise TypeError(f"not a layout node: {node!r}")
 
 
@@ -370,12 +419,16 @@ def insert_panel(
     """
     if root is None:
         return PanelNode(panel_id)
+
     shown = panel_ids(root)
+
     if panel_id in shown:
         return root
+
     for a in (anchor, fallback):
         if a is not None and (present := [n for n in a.neighbors if n in shown]):
             return _insert(root, panel_id, a, present, make_current)
+
     return _insert(root, panel_id, Anchor(tuple(shown), Orientation.HORIZONTAL, False), shown,
                    make_current)
 
@@ -415,6 +468,7 @@ def zone_anchor(target: str, zone: DropZone) -> Anchor:
     space evenly, or a tab after it."""
     if zone is DropZone.CENTER:
         return Anchor((target,), None, False)
+
     orientation, before = _ZONE_SPLITS[zone]
     return Anchor((target,), orientation, before, 0.5)
 
@@ -426,16 +480,22 @@ def move_panel(root: LayoutNode, panel_id: str, target: str, zone: DropZone) -> 
     shown, it's dropped on itself, or on the centre of its own tab group.
     """
     shown = panel_ids(root)
+
     if panel_id == target or panel_id not in shown or target not in shown:
         return root
+
     if zone is DropZone.CENTER:
         mine, theirs = _path(root, panel_id), _path(root, target)
+
         if mine and theirs and mine[:-1] == theirs[:-1] \
                 and isinstance(_at(root, mine[:-1]), TabsNode):
             return root
+
     rest = remove_panel(root, panel_id)[0]
+
     if rest is None:
         return root
+
     return insert_panel(rest, panel_id, zone_anchor(target, zone))
 
 
@@ -453,38 +513,49 @@ def _insert(
             tabs = parent.children[:i] + (new,) + parent.children[i:]
             current = parent.current + (1 if i <= parent.current else 0)
             return _replace(root, path[:-1], TabsNode(tabs, i if make_current else current))
+
         if isinstance(node, PanelNode):
             pair = (new, node) if anchor.before else (node, new)
             return _replace(root, path, TabsNode(pair, pair.index(new if make_current else node)))
+
         if isinstance(node, TabsNode):
             tabs = (new, *node.children) if anchor.before else (*node.children, new)
             current = node.current + (1 if anchor.before else 0)
             return _replace(root, path, TabsNode(tabs, tabs.index(new) if make_current else current))
+
         # Its neighbours are now spread over a split: go beside them instead.
         anchor = Anchor(anchor.neighbors, Orientation.HORIZONTAL, anchor.before, anchor.share)
+
     orientation = anchor.orientation
     assert orientation is not None
 
     if isinstance(parent, TabsNode):  # a tab can't be split: go beside the whole group
         path, node = path[:-1], parent
         parent = _at(root, path[:-1]) if path else None
+
     share = anchor.share if anchor.share is not None else 0.5
+
     if isinstance(parent, SplitNode) and parent.orientation == orientation:
         i = path[-1]
         at = i if anchor.before else i + 1
         children = parent.children[:at] + (new,) + parent.children[at:]
         sizes = None
+
         if parent.sizes is not None:
             mine = round(parent.sizes[i] * share)
             rest = list(parent.sizes)
             rest[i] -= mine
             sizes = tuple(rest[:at] + [mine] + rest[at:])
+
         return _replace(root, path[:-1], SplitNode(orientation, children, sizes))
+
     mine = round(1000 * share)
+
     if anchor.before:
         children, sizes = (new, node), (mine, 1000 - mine)
     else:
         children, sizes = (node, new), (1000 - mine, mine)
+
     split = SplitNode(orientation, children, sizes if anchor.share is not None else None)
     return _replace(root, path, split)
 
@@ -492,9 +563,11 @@ def _insert(
 def _path(node: LayoutNode, panel_id: str) -> _Path | None:
     if isinstance(node, PanelNode):
         return () if node.panel_id == panel_id else None
+
     for i, child in enumerate(node.children):
         if (rest := _path(child, panel_id)) is not None:
             return (i, *rest)
+
     return None
 
 
@@ -502,12 +575,14 @@ def _at(node: LayoutNode, path: _Path) -> LayoutNode:
     for i in path:
         assert isinstance(node, (SplitNode, TabsNode))
         node = node.children[i]
+
     return node
 
 
 def _replace(node: LayoutNode, path: _Path, new: LayoutNode) -> LayoutNode:
     if not path:
         return new
+
     assert isinstance(node, (SplitNode, TabsNode))
     children = list(node.children)
     children[path[0]] = _replace(children[path[0]], path[1:], new)
@@ -516,11 +591,15 @@ def _replace(node: LayoutNode, path: _Path, new: LayoutNode) -> LayoutNode:
 
 def _common_prefix(paths: list[_Path]) -> _Path:
     prefix = paths[0]
+
     for path in paths[1:]:
         n = 0
+
         while n < min(len(prefix), len(path)) and prefix[n] == path[n]:
             n += 1
+
         prefix = prefix[:n]
+
     return prefix
 
 
@@ -537,8 +616,10 @@ def to_dict(state: LayoutState) -> dict[str, Any]:
                   for a, t in state.areas.items()},
         "hidden": {pid: _anchor_to_dict(a) for pid, a in sorted(state.hidden.items())},
     }
+
     if state.sizes is not None:
         data["sizes"] = list(state.sizes)
+
     return data
 
 
@@ -552,8 +633,10 @@ def _node_to_dict(node: LayoutNode) -> dict[str, Any]:
                 "orientation": str(node.orientation),
                 "children": [_node_to_dict(c) for c in node.children],
             }
+
             if node.sizes is not None:
                 data["sizes"] = list(node.sizes)
+
             return data
         case TabsNode():
             return {
@@ -561,6 +644,7 @@ def _node_to_dict(node: LayoutNode) -> dict[str, Any]:
                 "current": node.current,
                 "children": [_node_to_dict(c) for c in node.children],
             }
+
     raise TypeError(f"not a layout node: {node!r}")
 
 
@@ -570,10 +654,13 @@ def _anchor_to_dict(anchor: Anchor) -> dict[str, Any]:
         "container": str(anchor.orientation) if anchor.orientation else _TABS,
         "before": anchor.before,
     }
+
     if anchor.share is not None:
         data["share"] = anchor.share
+
     if anchor.area is not None:
         data["area"] = str(anchor.area)
+
     return data
 
 
@@ -591,46 +678,62 @@ def from_dict(data: Any,
     """
     if not isinstance(data, dict):
         raise LayoutError("layout is not an object")
+
     version = data.get("version")
+
     if version in _LEGACY_VERSIONS:
         if default_area is None:
             raise LayoutError(f"a version {version} layout needs migrating")
+
         root = _node_from_dict(_field(data, "root", dict))
         hidden = _hidden_from_dict(data) if version == 2 else {}
         return migrate_tree(root, hidden, default_area)
+
     if version != FORMAT_VERSION:
         raise LayoutError(f"unsupported layout version: {version!r}")
+
     name = _field(data, "arrangement", str)
+
     try:
         arrangement = Arrangement(name)
     except ValueError as exc:
         raise LayoutError(f"unknown arrangement: {name!r}") from exc
+
     raw = _field(data, "areas", dict)
     areas: dict[Area, LayoutNode | None] = {}
+
     for name, node in raw.items():
         try:
             area = Area(name)
         except ValueError as exc:
             raise LayoutError(f"unknown area: {name!r}") from exc
+
         if node is not None and not isinstance(node, dict):
             raise LayoutError(f"area {name!r} must be a node or null")
+
         areas[area] = _node_from_dict(node) if node is not None else None
+
     sizes = _valid_sizes(data.get("sizes"), 2)
     return LayoutState(areas, arrangement, sizes, _hidden_from_dict(data))  # type: ignore[arg-type]
 
 
 def _hidden_from_dict(data: dict[str, Any]) -> dict[str, Anchor]:
     hidden = _field(data, "hidden", dict)
+
     if not all(isinstance(v, dict) for v in hidden.values()):
         raise LayoutError("hidden panels' anchors must be objects")
+
     return {pid: _anchor_from_dict(a) for pid, a in hidden.items()}
 
 
 def _anchor_from_dict(data: dict[str, Any]) -> Anchor:
     neighbors = _field(data, "neighbors", list)
+
     if not all(isinstance(n, str) for n in neighbors):
         raise LayoutError("an anchor's neighbors must be panel ids")
+
     container = _field(data, "container", str)
+
     if container == _TABS:
         orientation = None
     else:
@@ -638,10 +741,13 @@ def _anchor_from_dict(data: dict[str, Any]) -> Anchor:
             orientation = Orientation(container)
         except ValueError as exc:
             raise LayoutError(f"unknown anchor container: {container!r}") from exc
+
     before = _field(data, "before", bool)
     share = data.get("share")
+
     if not (type(share) in (int, float) and 0 < share < 1):
         share = None
+
     area = data.get("area")
     area = Area(area) if area in tuple(Area) else None  # unknown: its default area
     return Anchor(tuple(neighbors), orientation, before, share, area)
@@ -663,18 +769,25 @@ def migrate_tree(root: LayoutNode, hidden: Mapping[str, Anchor],
     """
     ids = panel_ids(root)
     areas: dict[Area, LayoutNode | None] = {}
+
     for area in Area:
         tree: LayoutNode | None = root
+
         for pid in ids:
             if tree is not None and default_area(pid) is not area:
                 tree = _without(tree, pid)
+
         areas[area] = tree
+
     arrangement, sizes = _arrangement(root, default_area)
     anchors = {}
+
     for pid, anchor in hidden.items():
         area = default_area(pid)
+
         if area is not None and any(default_area(n) is area for n in anchor.neighbors):
             anchors[pid] = dataclasses.replace(anchor, area=area)
+
     return LayoutState(areas, arrangement, sizes, anchors)
 
 
@@ -685,58 +798,79 @@ def _arrangement(root: LayoutNode, default_area: Callable[[str], Area | None]
     paths = {area: [p for pid in panel_ids(root) if default_area(pid) is area
                     and (p := _path(root, pid)) is not None]
              for area in (Area.SIDEBAR, Area.MAIN)}
+
     if not all(paths.values()):
         return Arrangement.SIDEBAR_LEFT, None
+
     prefix = _common_prefix(paths[Area.SIDEBAR] + paths[Area.MAIN])
     node = _at(root, prefix)
+
     if not isinstance(node, SplitNode):  # mixed in one tab group
         return Arrangement.SIDEBAR_LEFT, None
+
     side = {p[len(prefix)] for p in paths[Area.SIDEBAR]}
     main = {p[len(prefix)] for p in paths[Area.MAIN]}
+
     if node.orientation is Orientation.VERTICAL:
         arrangement = Arrangement.MAIN_TOP
     elif min(main) > min(side):
         arrangement = Arrangement.SIDEBAR_LEFT
     else:
         arrangement = Arrangement.SIDEBAR_RIGHT
+
     sizes = None
+
     if len(node.children) == 2 and len(side) == len(main) == 1 and side != main \
             and node.sizes is not None:
         sizes = (node.sizes[next(iter(side))], node.sizes[next(iter(main))])
+
     return arrangement, sizes
 
 
 def _node_from_dict(data: dict[str, Any]) -> LayoutNode:
     kind = data.get("type")
+
     if kind == "panel":
         return PanelNode(_field(data, "panel_id", str))
+
     if kind == "split":
         try:
             orientation = Orientation(_field(data, "orientation", str))
         except ValueError as exc:
             raise LayoutError(f"unknown orientation: {data['orientation']!r}") from exc
+
         children = tuple(_children(data))
         return SplitNode(orientation, children, _valid_sizes(data.get("sizes"), len(children)))
+
     if kind == "tabs":
         tabs = tuple(_children(data))
+
         if not all(isinstance(t, PanelNode) for t in tabs):
             raise LayoutError("tabs can only hold panels")
+
         current = data.get("current", 0)
+
         if type(current) is not int:
             raise LayoutError(f"tabs 'current' must be an integer, not {current!r}")
+
         return TabsNode(tabs, current)
+
     raise LayoutError(f"unknown layout node type: {kind!r}")
 
 
 def _children(data: dict[str, Any]) -> list[LayoutNode]:
     items = _field(data, "children", list)
+
     if not all(isinstance(item, dict) for item in items):
         raise LayoutError("layout children must be objects")
+
     return [_node_from_dict(item) for item in items]
 
 
 def _field(data: dict[str, Any], name: str, kind: type) -> Any:
     value = data.get(name)
+
     if not isinstance(value, kind):
         raise LayoutError(f"layout field {name!r} must be {kind.__name__}, not {value!r}")
+
     return value

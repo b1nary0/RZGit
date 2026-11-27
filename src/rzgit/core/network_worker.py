@@ -67,14 +67,20 @@ class NetworkCommand:
         worker thread). Raises GitError."""
         if self.kind is NetworkKind.PULL:
             return ("fetch", "--prune", "--progress", "--", self.remote)
+
         if self.kind is NetworkKind.PUSH:
             source = f"refs/heads/{self.branch}"
+
             if self.track:
                 return ("push", "-u", "--progress", "--", self.remote, f"{source}:{source}")
+
             merge = repo.config_value(f"branch.{self.branch}.merge")
+
             if not merge:
                 raise GitError(f"{self.branch} has no upstream to push to.")
+
             return ("push", "--progress", "--", self.remote, f"{source}:{merge}")
+
         return _ARGS[self.kind]
 
 
@@ -117,6 +123,7 @@ class NetworkWorker(QObject):
         """Run ``command`` in ``repo`` in the background; False while another runs."""
         if self._running is not None:
             return False
+
         self._running, self._process = command, _Process()
         process, relay = self._process, self._relay
         self.started.emit(command)
@@ -140,6 +147,7 @@ class NetworkWorker(QObject):
     def _on_done(self, result: NetworkResult) -> None:
         if result.command is not self._running:
             return
+
         self._running, self._process = None, None
         self.finished.emit(result)
 
@@ -163,6 +171,7 @@ class _Process:
     def attach(self, popen: subprocess.Popen[bytes]) -> None:
         with self._lock:
             self._popen = popen
+
             if self.cancelled:  # cancelled before git started
                 self._kill()
 
@@ -173,6 +182,7 @@ class _Process:
     def cancel(self) -> None:
         with self._lock:
             self.cancelled = True
+
             if self._popen is not None and not self._ended:
                 self._kill()
 
@@ -190,7 +200,9 @@ def _run(repo: Repo, command: NetworkCommand, process: _Process,
         popen = repo.start_network_git(*command.git_args(repo))
     except GitError as exc:
         return NetworkResult(command, False, error=str(exc))
+
     process.attach(popen)
+
     try:
         lines = _read(popen, lambda line: relay.progress.emit(command, line))
         code = popen.wait()
@@ -202,14 +214,18 @@ def _run(repo: Repo, command: NetworkCommand, process: _Process,
     finally:
         process.end()
         popen.stdout.close()  # type: ignore[union-attr]
+
     if process.cancelled:
         return NetworkResult(command, False, cancelled=True)
     if code == 0:
         return NetworkResult(command, True)
+
     error = error_message(lines, f"git {command.kind} failed ({code})")
+
     if command.kind is NetworkKind.PUSH and push_rejected(lines):
         error = (f"{command.remote} has commits that {command.branch} doesn't. "
                  f"Pull first, then push.\n\n{error}")
+
     return NetworkResult(command, False, error=error)
 
 
@@ -228,21 +244,29 @@ def _read(popen: subprocess.Popen[bytes], progress) -> list[str]:
     lines: list[str] = []
     buffer = ""
     sent = 0.0
+
     while chunk := os.read(fd, 4096):
         buffer += decoder.decode(chunk)
         latest = None
+
         while (end := _line_end(buffer)) >= 0:
             segment, ending, buffer = buffer[:end], buffer[end], buffer[end + 1:]
+
             if ending == "\n":
                 lines.append(segment)
+
             if segment.strip():
                 latest = segment
+
         if latest is not None and time.monotonic() - sent >= PROGRESS_INTERVAL:
             sent = time.monotonic()
             progress(progress_text(latest))
+
     buffer += decoder.decode(b"", final=True)
+
     if buffer.strip():
         lines.append(buffer)
+
     return lines
 
 
@@ -261,6 +285,8 @@ def error_message(lines: list[str], fallback: str) -> str:
     credentials hint first when a prompt couldn't be answered."""
     kept = [line.rstrip() for line in lines if line.strip() and not _PROGRESS.match(line.strip())]
     message = "\n".join(kept) or fallback
+
     if any(marker in message for marker in _PROMPT_FAILED):
         message = f"{CREDENTIALS_HINT}\n\n{message}"
+
     return message

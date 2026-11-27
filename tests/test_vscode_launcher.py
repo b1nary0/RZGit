@@ -108,8 +108,10 @@ class VSCodeLauncherTests(unittest.TestCase):
         self.launcher.open(("gone.txt",))
         self.assertEqual(self.started, [])
         self.launcher.start_detached = lambda argv, folder: False
+
         with mock.patch.object(self.launcher, "warn") as warn:
             self.launcher.open(("a.txt",))
+
         warn.assert_called_once()
 
     def test_without_a_launcher_the_entry_is_disabled(self):

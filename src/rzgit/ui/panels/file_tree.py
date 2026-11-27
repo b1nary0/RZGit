@@ -32,6 +32,7 @@ class FolderNode(Generic[T]):
         """Every file under this folder, in tree order."""
         for folder in self.folders:
             yield from folder.all_files()
+
         yield from self.files
 
 
@@ -43,15 +44,18 @@ def build_tree(entries: Iterable[tuple[str, T]]) -> FolderNode[T]:
 
     def folder(path: str) -> FolderNode[T]:
         node = folders.get(path)
+
         if node is None:
             parent_path, name = posixpath.split(path)
             node = folders[path] = FolderNode(name, path)
             folder(parent_path).folders.append(node)
+
         return node
 
     for path, data in entries:
         parent_path, name = posixpath.split(path)
         folder(parent_path).files.append(FileNode(name, path, data))
+
     _tidy(root)
     return root
 
@@ -61,8 +65,10 @@ def _tidy(node: FolderNode[T]) -> None:
         while not child.files and len(child.folders) == 1:
             only = child.folders[0]
             child = FolderNode(f"{child.name}/{only.name}", only.path, only.folders, only.files)
+
         node.folders[i] = child
         _tidy(child)
+
     node.folders.sort(key=lambda f: (f.name.casefold(), f.name))
     node.files.sort(key=lambda f: (f.name.casefold(), f.name))
 
@@ -73,8 +79,10 @@ def sort_tree(node: FolderNode[T],
     """Sort inside each folder (RZG-43): ``files`` orders a folder's files (they
     come by name); its folders stay first, by name, reversed when asked."""
     node.files = files(node.files)
+
     if folders_reversed:
         node.folders.reverse()
+
     for folder in node.folders:
         sort_tree(folder, files, folders_reversed)
 
@@ -83,7 +91,9 @@ def file_label(path: str, orig_path: str | None = None) -> str:
     """A file row's text in the tree: its name, and for a rename the old name
     too (the old path, if the folder changed)."""
     folder, name = posixpath.split(path)
+
     if not orig_path:
         return name
+
     orig_folder, orig_name = posixpath.split(orig_path)
     return f"{orig_name if orig_folder == folder else orig_path} → {name}"

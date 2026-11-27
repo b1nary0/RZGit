@@ -25,6 +25,7 @@ class AgeTests(unittest.TestCase):
                  timedelta(days=6): "6 days", timedelta(days=15): "2 weeks",
                  timedelta(days=65): "2 months", timedelta(days=400): "1 year",
                  timedelta(days=-1): "now"}  # a clock ahead of ours
+
         for ago, text in cases.items():
             self.assertEqual(age(now - ago, now), text, ago)
 
@@ -139,9 +140,11 @@ class StashPanelTests(unittest.TestCase):
         menu = self.panel.menu_for(self.older)
         texts = [a.text() for a in menu.actions() if not a.isSeparator()]
         self.assertEqual(texts, [OPEN_COMMIT_TEXT, "Apply", "Pop", "Drop…"])
+
         for action in menu.actions():
             if not action.isSeparator():
                 action.trigger()
+
         self.assertEqual(asked, [(StashOp.APPLY, self.older), (StashOp.POP, self.older),
                                  (StashOp.DROP, self.older)])
         self.assertEqual(opened, [self.older])  # RZG-84
@@ -300,8 +303,10 @@ class StashGroupTests(unittest.TestCase):
         self.panel.sort.set_reversed(True)
         self.assertEqual(self.panel.stash_at(self.tree.selectedItems()[0]), zulu)
         main = self.tree.topLevelItem(0)
+
         for i in range(2):
             main.child(i).setText(2, "?")
+
         self.panel._update_ages()
         self.assertEqual([main.child(i).text(2) for i in range(2)], ["1 h", "1 week"])
         self.assertEqual(self.tree.topLevelItem(0).text(0), "main (2)")  # ages leave headings

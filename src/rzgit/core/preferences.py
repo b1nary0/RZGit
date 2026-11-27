@@ -46,6 +46,7 @@ class Setting:
         """``value`` as this setting's type, clamped to its range; None if it isn't
         one (or isn't one of its choices)."""
         kind = self.kind
+
         try:
             if kind is bool:
                 if isinstance(value, bool):
@@ -57,25 +58,33 @@ class Setting:
             elif kind is int:
                 if isinstance(value, bool) or isinstance(value, float):
                     return None
+
                 result = int(value) if isinstance(value, (int, str)) else None
             elif kind is float:
                 if isinstance(value, bool):
                     return None
+
                 result = float(value) if isinstance(value, (int, float, str)) else None
             else:
                 result = value if isinstance(value, str) else None
         except ValueError:
             return None
+
         if result is None:
             return None
+
         if isinstance(result, (int, float)) and not isinstance(result, bool):
             if self.minimum is not None:
                 result = max(result, self.minimum)
+
             if self.maximum is not None:
                 result = min(result, self.maximum)
+
             result = kind(result)
+
         if self.choices and result not in {v for v, _label in self.choices}:
             return None
+
         return result
 
 
@@ -88,6 +97,7 @@ def declare(setting: Setting) -> Setting:
         raise ValueError(f"setting {setting.key!r} is declared twice")
     if setting.check(setting.default) != setting.default:
         raise ValueError(f"setting {setting.key!r}: its default isn't a valid value")
+
     _DECLARED[setting.key] = setting
     return setting
 
@@ -110,25 +120,33 @@ class Preferences(QObject):
         if setting.key not in self._values:
             raw = self._settings.pref(setting.key) if self._settings is not None else None
             value = setting.check(raw) if raw is not None else setting.default
+
             if value is None:
                 log.warning("Setting %s isn't valid (%.80r); using its default",
                             setting.key, raw)
                 value = setting.default
+
             self._values[setting.key] = value
+
         return self._values[setting.key]
 
     def set(self, setting: Setting, value: object) -> None:
         """Save ``value`` (checked; an invalid one is ignored, logged) and emit
         ``changed`` if it is new."""
         checked = setting.check(value)
+
         if checked is None:
             log.warning("Not a valid value for %s: %.80r", setting.key, value)
             return
+
         if checked == self.value(setting):
             return
+
         self._values[setting.key] = checked
+
         if self._settings is not None:
             self._settings.set_pref(setting.key, None if checked == setting.default else checked)
+
         self.changed.emit(setting.key, checked)
 
     def reset(self, settings: Iterable[Setting]) -> None:

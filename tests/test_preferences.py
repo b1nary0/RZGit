@@ -47,6 +47,7 @@ class DeclareTests(unittest.TestCase):
         first = declare(Setting("test/first", 1, "First"))
         second = declare(Setting("test/second", 2, "Second"))
         self.assertEqual(declared()[-2:], (first, second))
+
         with self.assertRaises(ValueError):
             declare(Setting("test/first", 3, "Again"))
 
@@ -94,8 +95,10 @@ class PreferencesTests(unittest.TestCase):
     def test_set_checks_the_value(self):
         self.prefs.set(COUNT, 500)
         self.assertEqual(self.prefs.value(COUNT), 100)
+
         with self.assertLogs("rzgit.core.preferences", "WARNING"):
             self.prefs.set(MODE, "zzz")
+
         self.assertEqual(self.prefs.value(MODE), "a")
         self.assertEqual(self.changes, [("test/count", 100)])
 
@@ -109,6 +112,7 @@ class PreferencesTests(unittest.TestCase):
         self.settings.set_pref("test/count", "lots")
         self.settings.set_pref("test/mode", "c")
         prefs = Preferences(self.settings)
+
         with self.assertLogs("rzgit.core.preferences", "WARNING"):
             self.assertEqual(prefs.value(COUNT), 20)
             self.assertEqual(prefs.value(MODE), "a")

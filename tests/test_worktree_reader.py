@@ -18,9 +18,11 @@ from tests.support import commit_file, git, make_repo, pump, qt_app, wait_idle
 
 def wait_until(condition, timeout: float = 10.0) -> None:
     deadline = time.monotonic() + timeout
+
     while not condition():
         if time.monotonic() > deadline:
             raise AssertionError(f"not true after {timeout}s")
+
         QCoreApplication.processEvents()
         QThread.msleep(2)
 
@@ -49,9 +51,11 @@ class WorktreeReaderTests(unittest.TestCase):
         wait_idle(self.session)
         reader = WorktreeReader(self.session, delay_ms=kwargs.pop("delay_ms", 20), **kwargs)
         self.addCleanup(reader.shutdown)
+
         if attach:
             reader.attach()
             wait_until(lambda: not reader.busy)
+
         self.lists, self.states, self.errors = [], [], []
         reader.worktrees_changed.connect(self.lists.append)
         reader.state_changed.connect(lambda path, state: self.states.append((path, state)))
@@ -99,10 +103,12 @@ class WorktreeReaderTests(unittest.TestCase):
     def test_a_missing_worktree_s_state_isn_t_read(self):
         gone = self.add("gone", "-b", "gone")
         shutil.rmtree(gone)
+
         with mock.patch.object(worktree_reader, "worktree_state",
                                wraps=worktree_reader.worktree_state) as read:
             self.reader.refresh()
             self.settle()
+
         self.assertGreater(read.call_count, 0)
         self.assertEqual({c.args[0] for c in read.call_args_list},
                          {str(self.main), str(self.linked)})  # never the missing one
@@ -114,7 +120,9 @@ class WorktreeReaderTests(unittest.TestCase):
                                wraps=worktree_reader.worktree_state) as read:
             for _ in range(3):
                 self.reader.refresh()
+
             self.settle()
+
         self.assertEqual(read.call_count, 4)  # two jobs of two worktrees
 
     def test_a_failed_listing_empties_the_list_and_says_why(self):
@@ -202,9 +210,11 @@ class WorktreeReaderTests(unittest.TestCase):
         self.settle()
         common = str(self.main / ".git")
         watched = self.reader.watched
+
         for folder in (common, f"{common}/worktrees", f"{common}/worktrees/linked",
                        f"{common}/refs", f"{common}/refs/heads"):
             self.assertIn(folder, watched)
+
         self.assertNotIn(f"{common}/objects", watched)
         self.assertNotIn(str(self.main), watched)  # never the files
 
@@ -250,11 +260,13 @@ class WorktreeReaderTests(unittest.TestCase):
         self.reader.refresh()
         self.settle()
         (self.linked / "b.txt").write_text("b\n")
+
         with mock.patch.object(worktree_reader, "worktree_state",
                                wraps=worktree_reader.worktree_state) as read:
             git(self.linked, "add", "b.txt")
             wait_until(lambda: self.reader.state(str(self.linked)) == WorktreeState(1))
             self.settle()
+
         self.assertEqual({c.args[0] for c in read.call_args_list}, {str(self.linked)})
 
     @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
@@ -275,13 +287,16 @@ class WorktreeReaderTests(unittest.TestCase):
         reader = self.make_reader(delay_ms=50, max_delay_ms=1000)
         self.reader = reader
         common = str(self.main / ".git")
+
         with mock.patch.object(reader, "_request") as request:
             for _ in range(3):
                 reader._on_events((InotifyEvent(f"{common}/worktrees/linked", "index",
                                                 IN_CREATE),))
                 pump(10)
+
             self.assertEqual(request.call_count, 0)
             wait_until(lambda: request.call_count == 1)
+
         request.assert_called_once_with({str(self.linked)})
 
 

@@ -65,8 +65,10 @@ class ThemeManager(QObject):
         super().__init__(parent)
         self._app = app
         self._prefs = prefs
+
         if prefs is not None:
             prefs.changed.connect(self._on_pref_changed)
+
         self._hints = app.styleHints()
         # Fusion is a neutral base that honours stylesheets fully; the desktop
         # style (e.g. Breeze) would fight the custom look.
@@ -77,9 +79,11 @@ class ThemeManager(QObject):
         self._mode = ThemeMode.DARK if theme.dark else ThemeMode.LIGHT
         self._colour_blind = colour_blind
         self._current = self._variant(theme)
+
         if mode is not None:
             self._mode = mode
             self._current = self._theme_for_mode()
+
         self._apply(self._current)
 
     @property
@@ -108,6 +112,7 @@ class ThemeManager(QObject):
     def set_theme(self, theme: AppTheme) -> None:
         if theme == self._current:
             return
+
         self._current = theme
         self._apply(theme)
         self.theme_changed.emit(theme)
@@ -116,7 +121,9 @@ class ThemeManager(QObject):
         if self._mode is ThemeMode.SYSTEM:
             if hasattr(self._hints, "unsetColorScheme"):  # Qt >= 6.8
                 self._hints.unsetColorScheme()  # so colorScheme() is the desktop's
+
             return self._theme_for_scheme(self._hints.colorScheme())
+
         return self._variant(DARK_THEME if self._mode is ThemeMode.DARK else LIGHT_THEME)
 
     def _theme_for_scheme(self, scheme: Qt.ColorScheme) -> AppTheme:
@@ -124,11 +131,15 @@ class ThemeManager(QObject):
 
     def _variant(self, base: AppTheme) -> AppTheme:
         theme = colour_blind_theme(base) if self._colour_blind else base
+
         if self._prefs is None:
             return theme
+
         family, size = self._prefs.value(MONO_FAMILY), self._prefs.value(MONO_SIZE)
+
         if not family and not size:
             return theme
+
         fonts = replace(theme.fonts, mono_family=family or theme.fonts.mono_family,
                         mono_point_size=size or theme.fonts.mono_point_size)
         return replace(theme, fonts=fonts)
@@ -140,6 +151,7 @@ class ThemeManager(QObject):
     def _on_color_scheme_changed(self, scheme: Qt.ColorScheme) -> None:
         if self._mode is ThemeMode.SYSTEM:
             self.set_theme(self._theme_for_scheme(scheme))
+
         QTimer.singleShot(0, self._check_fonts)
 
     def _set_color_scheme(self, theme: AppTheme) -> None:
@@ -167,16 +179,20 @@ class ThemeManager(QObject):
         size. Setting the application font drops Qt's per-class fonts, so they go after."""
         theme = theme or self._current
         self._app.setFont(self._font(theme, FontKind.UI))
+
         for kind, classes in QT_FONT_CLASSES.items():
             font = self._font(theme, kind)
+
             for name in classes:
                 self._app.setFont(font, name)
 
     def fonts_match(self) -> bool:
         """Every per-class font, and the application's, has its kind's size."""
         fonts = self._current.fonts
+
         if self._app.font().pointSizeF() != fonts.point_size(FontKind.UI):
             return False
+
         return all(self._app.font(name).pointSizeF() == fonts.point_size(kind)
                    for kind, classes in QT_FONT_CLASSES.items() for name in classes)
 

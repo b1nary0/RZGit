@@ -124,9 +124,11 @@ class WorktreesPanelTests(unittest.TestCase):
     def settle(self):
         deadline = time.monotonic() + 10
         self.reader.refresh()
+
         while self.reader.busy:
             if time.monotonic() > deadline:
                 raise AssertionError("reader still busy")
+
             QCoreApplication.processEvents()
             QThread.msleep(2)
 
@@ -138,6 +140,7 @@ class WorktreesPanelTests(unittest.TestCase):
         for r in range(self.tree.topLevelItemCount()):
             if self.tree.topLevelItem(r).text(0) == name:
                 return self.tree.topLevelItem(r)
+
         raise KeyError(name)
 
     def test_lists_each_worktree_with_its_state_this_window_s_then_the_main_one_first(self):
@@ -209,8 +212,10 @@ class WorktreesPanelTests(unittest.TestCase):
         panel = WorktreesPanel(dataclasses.replace(base, worktrees=reader))
         self.addCleanup(panel.deleteLater)
         deadline = time.monotonic() + 10
+
         while reader.busy and time.monotonic() < deadline:
             QCoreApplication.processEvents()
+
         self.assertEqual(len(reader.worktrees), 1)
         self.assertTrue(panel.collapsed)
         self.assertFalse(panel.list_built)
@@ -220,16 +225,20 @@ class WorktreesPanelTests(unittest.TestCase):
         git(single, "worktree", "add", "-q", "-b", "two", str(self.tmp / "two"))
         reader.refresh()
         deadline = time.monotonic() + 10
+
         while reader.busy and time.monotonic() < deadline:
             QCoreApplication.processEvents()
+
         self.assertTrue(panel.list_built)
         self.assertFalse(panel.collapsed)
         self.assertEqual(panel._tree.topLevelItemCount(), 2)
 
     def test_collapsed_while_there_is_only_one_worktree(self):
         self.assertFalse(self.panel.collapsed)
+
         for name in ("feature", "loose"):  # loose is locked: twice
             git(self.main, "worktree", "remove", "--force", "--force", str(self.tmp / name))
+
         git(self.main, "worktree", "prune")
         self.settle()
         self.assertEqual([r[0] for r in self.rows()], ["main"])
@@ -285,9 +294,11 @@ class WorktreesPanelTests(unittest.TestCase):
         self.settle()
         seen = self.worktree_requests()
         actions = self.menu_actions("other")
+
         for text in (OPEN_FOLDER, OPEN_TERMINAL, REMOVE):
             self.assertTrue(actions[text].isEnabled(), text)
             actions[text].trigger()
+
         path = str(self.tmp / "other")
         self.assertEqual(seen, [(WorktreeOp.OPEN_FOLDER, path),
                                 (WorktreeOp.OPEN_TERMINAL, path), (WorktreeOp.REMOVE, path)])
@@ -338,11 +349,13 @@ class WorktreesPanelTests(unittest.TestCase):
         self.assertEqual(names(), ["feature", "main", "loose", "gone"])
         self.panel.sort.set_reversed(True)
         self.assertEqual(names(), ["feature", "main", "gone", "loose"])
+
         for key in ("git", "recent", "path"):
             for reverse in (False, True):
                 self.panel.sort.choose(key)
                 self.panel.sort.set_reversed(reverse)
                 self.assertEqual(names()[:2], ["feature", "main"], (key, reverse))
+
         self.assertFalse(labels.is_sortable(STATE))
         self.assertFalse(labels.is_sortable(SYNC))
 
@@ -391,9 +404,11 @@ class WorktreesPanelTests(unittest.TestCase):
         self.assertEqual(states["feature"], "1 changed file")
         self.assertEqual(states["main"], "clean")
         self.assertEqual(states["gone"], "missing folder")
+
         # One worktree's new state goes to its own row, wherever the sort put it.
         for name in ("feature", "loose"):
             self.item(name).setText(STATE, "")
+
         self.panel._render_state(str(self.tmp / "feature"), None)
         self.assertEqual(self.item("feature").text(STATE), "1 changed file")
         self.assertEqual(self.item("loose").text(STATE), "")
@@ -410,10 +425,12 @@ class WorktreesPanelTests(unittest.TestCase):
         self.addCleanup(panel.deleteLater)
         deadline = time.monotonic() + 10
         reader.refresh()
+
         while reader.busy or panel._tree is None:
             self.assertLess(time.monotonic(), deadline, "reader still busy")
             QCoreApplication.processEvents()
             QThread.msleep(2)
+
         panel.sort.choose("name")
         panel.sort.set_reversed(True)
         self.assertEqual(self.names(panel), ["main", "loose", "gone", "feature"])
@@ -428,8 +445,10 @@ class WorktreesPanelTests(unittest.TestCase):
         self.tree.itemDoubleClicked.emit(pinned, 0)
         self.assertEqual(self.opened, [str(self.tmp / "feature")])
         rect = self.tree.visualItemRect(pinned)
+
         with mock.patch.object(self.panel, "menu_for") as menu_for:
             self.panel._show_menu(rect.center())
+
         self.assertEqual(menu_for.call_args.args[0].path, str(self.tmp / "feature"))
 
     def test_a_missing_worktree_can_t_be_opened(self):

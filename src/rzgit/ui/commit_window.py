@@ -45,8 +45,10 @@ class CommitWindow(QWidget):
         window's context: its theme, preferences and view toggles are the start."""
         super().__init__(None)  # top-level, not kept on top of the main window
         repo = main.session.repo
+
         if repo is None:
             raise ValueError("a commit window needs an open repository")
+
         self.commit = commit
         self.settings = settings
         self._main = main
@@ -57,9 +59,11 @@ class CommitWindow(QWidget):
         self.session = session = RepoSession()
         self.selection = selection = Selection(session)
         self.actions = actions = AppActions(session, selection)
+
         # The view toggles start from the main window's, then stay this window's.
         for name in ("side_by_side_diff", "whole_file_diff", "file_tree"):
             getattr(actions, name).setChecked(getattr(main.actions, name).isChecked())
+
         actions.hunk_headers[main.actions.hunk_headers_mode()].setChecked(True)
         # VS Code opens through the main window's launcher (spec §8, RZG-96).
         actions.open_in_vscode_requested.connect(main.actions.open_in_vscode_requested)
@@ -74,6 +78,7 @@ class CommitWindow(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.layout_host)
+
         # Deleted with it, after the panels connected to them; the session last.
         for owned in (actions, selection, session):
             owned.setParent(self)
@@ -82,6 +87,7 @@ class CommitWindow(QWidget):
             self.restoreGeometry(geometry)
         else:
             self.resize(*DEFAULT_SIZE)
+
         main.session.history_changed.connect(self._check_still_there)
         main.session.stashes_changed.connect(self._check_still_there)
         self._update_title()
@@ -95,14 +101,17 @@ class CommitWindow(QWidget):
 
     def _check_still_there(self, _value: object = None) -> None:
         sha, main = self.commit.sha, self._main.session
+
         if isinstance(self.commit, Stash):
             same = next((s for s in main.stashes if s.sha == sha), None)
             gone = same is None
+
             if same is not None and same != self.commit:  # its stash@{n} moved
                 self.commit = same
                 self._update_title()
         else:
             gone = not any(c.sha == sha for c in main.history)
+
         if gone != self._gone:
             self._gone = gone
             self._update_title()
@@ -116,6 +125,7 @@ class CommitWindow(QWidget):
     def closeEvent(self, event: QCloseEvent) -> None:
         self.settings.commit_window_geometry = self.saveGeometry()
         super().closeEvent(event)
+
         if event.isAccepted():
             self._disconnect_main()
             self.session.shutdown()  # waits for a running git command
@@ -133,4 +143,5 @@ def commit_window_title(commit: Commit, repo_name: str, gone: bool = False) -> s
         text = f"{commit.ref} {commit.message}"
     else:
         text = f"{commit.short_sha} {commit.subject}"
+
     return f"{text} — {repo_name}" + (GONE if gone else "")

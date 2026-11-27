@@ -19,9 +19,11 @@ from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, w
 
 def wait_for(predicate, timeout=10.0):
     deadline = time.monotonic() + timeout
+
     while not predicate():
         if time.monotonic() > deadline:
             raise AssertionError("timed out")
+
         QCoreApplication.processEvents()
         QThread.msleep(1)
 
@@ -51,6 +53,7 @@ class SearchLogTests(unittest.TestCase):
     def test_closing_early_ends_git(self):
         for n in range(3):
             commit_file(self.path, "a.txt", str(n), f"c{n}")
+
         started = []
         real = subprocess.Popen
 
@@ -59,8 +62,10 @@ class SearchLogTests(unittest.TestCase):
             return started[-1]
 
         records = Repo(self.path).search_log()
+
         with mock.patch("subprocess.Popen", side_effect=popen):
             next(records)
+
         records.close()
         log = started[-1]  # after has_commits' rev-parse
         self.assertIn("log", log.args)
@@ -112,8 +117,10 @@ class SessionSearchTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.path = make_repo(Path(self._tmp.name) / "repo")
+
         for n in range(1, 7):
             commit_file(self.path, "a.txt", str(n), f"{'odd' if n % 2 else 'even'} {n}")
+
         self.session = RepoSession()
         self.addCleanup(self.session.shutdown)
         self.session.open(self.path)
@@ -146,6 +153,7 @@ class SessionSearchTests(unittest.TestCase):
             self.session.close()
             self.session.open(self.path)
             wait_idle(self.session)
+
         self.assertEqual(len(self.session.history), 2)
         self.session.search_history([re.compile(r"\b1$")])
         self.assertEqual([c.subject for c in self.done().commits], ["odd 1"])
@@ -154,6 +162,7 @@ class SessionSearchTests(unittest.TestCase):
         with mock.patch("rzgit.core.history_search.MAX_MATCHES", 2):
             self.session.search_history([re.compile(".")])
             result = self.done()
+
         self.assertEqual(len(result.commits), 2)
         self.assertTrue(result.capped)
 
@@ -190,10 +199,13 @@ class SessionSearchTests(unittest.TestCase):
         with mock.patch("rzgit.core.history_search.BATCH_INTERVAL", 0):
             self.session.search_history([re.compile(".")])
             self.done()
+
         emits = self.rec.values("history_matches")
         self.assertGreater(len(emits), 1)
+
         for before, after in zip(emits, emits[1:]):
             self.assertTrue(all(a is b for a, b in zip(before.commits, after.commits)))
+
         self.assertEqual(len(emits[-1].commits), 6)
 
     def test_history_order(self):

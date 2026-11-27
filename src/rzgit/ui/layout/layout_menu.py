@@ -28,15 +28,20 @@ class LayoutMenu(QMenu):
     def rebuild(self) -> None:
         """List the presets and the saved layouts as they are now."""
         self.clear()
+
         for preset in PRESETS:
             action = self.addAction(preset.title)
             action.triggered.connect(lambda _checked=False, p=preset: self.apply(p))
+
         saved = self._settings.saved_layouts
+
         if saved:
             self.addSeparator()
+
         for name, data in saved:
             action = self.addAction(name)
             action.triggered.connect(lambda _checked=False, d=data: self.open_saved(d))
+
         self.addSeparator()
         self.addAction("&Save Layout As…").triggered.connect(self.save_as)
         manage = self.addAction("&Manage Layouts…")
@@ -54,6 +59,7 @@ class LayoutMenu(QMenu):
 
     def save_as(self) -> None:
         name = self.ask_name()
+
         if name is not None:
             self.save(name)
 
@@ -61,18 +67,23 @@ class LayoutMenu(QMenu):
         """Save the current layout as ``name``; ``False`` if refused or not confirmed."""
         name = name.strip()
         state = self._host.state()
+
         if problem := layout_name_problem(name):
             self.show_problem(problem)
             return False
+
         saved = self._settings.saved_layouts
         entry = (name, to_dict(state))
         same = [i for i, (n, _) in enumerate(saved) if n.casefold() == name.casefold()]
+
         if same:
             if not self.confirm_replace(saved[same[0]][0]):
                 return False
+
             saved[same[0]] = entry
         else:
             saved.append(entry)
+
         self._settings.saved_layouts = saved
         self.rebuild()
         return True

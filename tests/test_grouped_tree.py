@@ -34,10 +34,12 @@ class GroupedTreeTests(unittest.TestCase):
 
     def fill(self, tree, groups):
         items = []
+
         for name, rows in groups:
             heading = tree.heading(Group("g", name, list(rows)))
             heading.addChildren([QTreeWidgetItem([r, "x"]) for r in rows])
             items.append(heading)
+
         tree.clear()
         tree.addTopLevelItems(items)
         tree.fold_headings()

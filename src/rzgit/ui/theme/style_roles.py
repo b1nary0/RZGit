@@ -52,9 +52,12 @@ def set_role(widget: QWidget, role: Role) -> None:
 
 def _set_style_property(widget: QWidget, name: str, value: StrEnum) -> None:
     text = str(value)
+
     if widget.property(name) == text:
         return
+
     widget.setProperty(name, text)
+
     # Once polished, Qt doesn't re-evaluate property selectors by itself.
     if widget.testAttribute(Qt.WidgetAttribute.WA_WState_Polished):
         style = widget.style()

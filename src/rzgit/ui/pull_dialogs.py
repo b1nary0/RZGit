@@ -31,9 +31,11 @@ class PullDialogs(QObject):
         """Pull into the current branch, asking first if there are changes."""
         session = self._session
         changes = len(session.status)
+
         if not changes or session.head is None:
             session.pull()
             return
+
         branch = session.head
         files = "1 changed file" if changes == 1 else f"{changes:,} changed files"
         choice = self.ask(
@@ -43,6 +45,7 @@ class PullDialogs(QObject):
             f"{WITH_CHANGES} leaves them where they are, if git can do that without losing "
             "any.",
             [(STASH, _Role.AcceptRole), (WITH_CHANGES, _Role.AcceptRole)], default=STASH)
+
         if choice in (STASH, WITH_CHANGES):
             session.pull(stash=choice == STASH)
 
@@ -50,8 +53,10 @@ class PullDialogs(QObject):
         """The branch and its upstream have diverged: Rebase, Merge or Cancel."""
         session = self._session
         branch = command.branch
+
         if branch != session.head:
             return  # switched meanwhile: nothing to integrate into
+
         current = next((b for b in session.branches if b.name == branch), None)
         upstream = current.upstream if current is not None and current.upstream else "its upstream"
         choice = self.ask(
@@ -63,6 +68,7 @@ class PullDialogs(QObject):
             "nothing changes.",
             [(REBASE, _Role.AcceptRole), (MERGE, _Role.AcceptRole)],
             default=REBASE if diverged.rebase else MERGE)
+
         if choice in (REBASE, MERGE):
             session.pull_integrate(PullMode.REBASE if choice == REBASE else PullMode.MERGE,
                                    stash=command.stash)

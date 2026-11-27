@@ -87,10 +87,13 @@ class AppWindows(QObject):
     def window_for(self, root: str | Path) -> MainWindow | None:
         """The window showing the worktree at ``root``, if one does."""
         root = canonical_path(root)
+
         for w in self._open:
             repo = w.session.repo
+
             if repo is not None and repo.root == root:
                 return w.window
+
         return None
 
     def open(self, path: str | Path, *,
@@ -102,9 +105,11 @@ class AppWindows(QObject):
         except GitError as exc:
             QMessageBox.warning(from_window, "Git error", str(exc))
             return None
+
         if (window := self.window_for(repo.root)) is not None:
             window.bring_to_front()
             return window
+
         window = self.new_window(from_window=from_window)
         window.session.open(repo)
         window.show()
@@ -126,12 +131,15 @@ class AppWindows(QObject):
                            recent=self._recent, saver=self._saver)
         window = MainWindow(ctx, self._settings, self, restore_geometry=anchor is None)
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+
         # Its own objects are deleted with it (after its panels, which are connected
         # to them), the session last.
         for owned in (watcher, worktrees, actions, selection, session):
             owned.setParent(window)
+
         if anchor is not None:
             place_beside(window, anchor)
+
         record = _Window(window, session, watcher, worktrees, selection, actions)
         self._open.append(record)
         window.closed.connect(lambda: self._on_closed(record))
@@ -144,6 +152,7 @@ class AppWindows(QObject):
         """Show the app's one Settings window, raised (spec §8.2)."""
         if self._settings_window is None:
             self._settings_window = SettingsWindow(self._prefs, self._theme)
+
         show_window(self._settings_window)
 
     @property
@@ -160,13 +169,16 @@ class AppWindows(QObject):
 
     def _anchor(self) -> MainWindow | None:
         active = self._app.activeWindow()
+
         for w in self._open:
             if w.window is active:
                 return w.window
+
         return self._open[-1].window if self._open else None
 
     def _on_app_state(self, state: Qt.ApplicationState) -> None:
         active = state == Qt.ApplicationState.ApplicationActive
+
         for w in self._open:
             w.watcher.set_active(active)
             w.worktrees.set_active(active)
@@ -174,8 +186,10 @@ class AppWindows(QObject):
     def _on_closed(self, record: _Window) -> None:
         if record not in self._open:
             return
+
         self._open.remove(record)
         record.shutdown()  # then deleted with the window (WA_DeleteOnClose)
+
         if not self._open and self._settings_window is not None:
             self._settings_window.close()  # it doesn't outlive the main windows (§8.2)
 

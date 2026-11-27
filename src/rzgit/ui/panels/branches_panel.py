@@ -106,23 +106,30 @@ class BranchesPanel(Panel):
         sha = self.ctx.session.head_sha
         items = [bold(QTreeWidgetItem([detached_text(sha)]))] if head is None and sha else []
         groups = self.sort.grouped(branches)
+
         if groups is None:
             items += [item_of(b) for b in self.sort.apply(branches)]
         else:
             items += [item_of(b) for b in self.sort.top(branches)]
+
             for group in groups:
                 heading = self._list.heading(group)
                 heading.addChildren([item_of(b) for b in group.items])
                 items.append(heading)
+
         blocked = self._list.blockSignals(True)
+
         try:
             self._list.clear()
             self._list.setRootIsDecorated(groups is not None)
             self._list.addTopLevelItems(items)
+
             if not branches and head:
                 # Fresh repo: the branch exists in HEAD but has no ref yet.
                 self._list.addTopLevelItem(QTreeWidgetItem([f"{head} (no commits)"]))
+
             self._list.fold_headings()
+
             for item in self._list.rows():
                 if keep is not None and item.data(0, _NAME) == keep:
                     self._list.setCurrentItem(item)
@@ -135,6 +142,7 @@ class BranchesPanel(Panel):
 
     def _on_sorted(self) -> None:
         self._render()
+
         if (current := self._list.currentItem()) is not None:
             self._list.scrollToItem(current)
 
@@ -148,12 +156,14 @@ class BranchesPanel(Panel):
 
     def _on_double_click(self, item: QTreeWidgetItem, _column: int = 0) -> None:
         name = item.data(0, _NAME)
+
         if name is not None and not self._is_current(name):
             self.ctx.actions.request_branch(BranchOp.SWITCH, name)
 
     def _show_menu(self, pos: QPoint) -> None:
         item = self._list.itemAt(pos)
         name = item.data(0, _NAME) if item is not None else None
+
         if name is not None:
             self.menu_for(name).exec(self._list.viewport().mapToGlobal(pos))
 

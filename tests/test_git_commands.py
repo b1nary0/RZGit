@@ -41,17 +41,21 @@ class RunCommandTests(unittest.TestCase):
             trashed.append(name)
             Path(name).unlink()
             return True, "/trash/" + Path(name).name
+
         with mock.patch.object(git_commands.QFile, "moveToTrash", side_effect=trash):
             self.run_(CommandKind.DISCARD, "a.txt", "new.txt")
+
         self.assertEqual(trashed, [str(self.repo.root / "new.txt")])
         self.assertEqual(self.status(), {})
         self.assertEqual((self.path / "a.txt").read_text(), "1")
 
     def test_a_trash_that_fails_keeps_the_file_and_is_an_error(self):
         (self.path / "new.txt").write_text("new")
+
         with mock.patch.object(git_commands.QFile, "moveToTrash", return_value=(False, "")):
             with self.assertRaises(GitError):
                 self.run_(CommandKind.DISCARD, "new.txt")
+
         self.assertTrue((self.path / "new.txt").exists())
 
     def test_all_kinds_run(self):
@@ -104,8 +108,10 @@ class LinesCommandTests(unittest.TestCase):
 
     def run_lines(self, kind, path, source, lines=None):
         diff = self.repo.diff(path, source)
+
         if lines is None:
             lines = hunk_lines(diff, 0)
+
         run_command(self.repo, GitCommand(kind, (path,), diff=diff, lines=frozenset(lines)))
 
     def index(self, path):
@@ -171,8 +177,10 @@ class LinesCommandTests(unittest.TestCase):
 
     def test_lines_of_an_untracked_file_cant_be_discarded(self):
         (self.path / "new.txt").write_text("one\n")
+
         with self.assertRaises(GitError):
             self.run_lines(CommandKind.DISCARD_LINES, "new.txt", DiffSource.UNTRACKED)
+
         self.assertTrue((self.path / "new.txt").exists())
 
     def test_a_stale_diff_is_an_error_and_changes_nothing(self):
@@ -180,9 +188,11 @@ class LinesCommandTests(unittest.TestCase):
         diff = self.repo.diff("a.txt", DiffSource.WORKTREE)
         (self.path / "a.txt").write_text("A\nb\nc\n")
         git(self.path, "add", "a.txt")
+
         with self.assertRaises(GitError):
             run_command(self.repo, GitCommand(CommandKind.STAGE_LINES, ("a.txt",), diff=diff,
                                               lines=hunk_lines(diff, 0)))
+
         self.assertEqual(self.index("a.txt"), "A\nb\nc\n")
 
 
@@ -225,9 +235,11 @@ class SwitchCommandTests(unittest.TestCase):
         (self.path / "a.txt").write_text("staged\n")
         git(self.path, "add", "a.txt")
         (self.path / "new.txt").write_text("new")
+
         with mock.patch.object(Repo, "switch", side_effect=GitError("refused", 1)):
             with self.assertRaises(GitError):
                 self.switch(stash=True)
+
         self.assertEqual(self.repo.current_branch(), "main")
         status = {f.path: f.index + f.worktree for f in self.repo.status()}
         self.assertEqual(status, {"a.txt": "M ", "new.txt": "??"})
@@ -236,17 +248,21 @@ class SwitchCommandTests(unittest.TestCase):
     def test_a_failed_switch_with_nothing_stashed_pops_nothing(self):
         (self.path / "b.txt").write_text("older stash")
         git(self.path, "stash", "push", "-u", "-m", "older")
+
         with mock.patch.object(Repo, "switch", side_effect=GitError("refused", 1)):
             with self.assertRaises(GitError):
                 self.switch(stash=True)
+
         self.assertEqual(self.stashes(), ["On main: older"])  # not popped
 
     def test_if_the_pop_fails_too_the_error_names_the_stash(self):
         (self.path / "a.txt").write_text("2\n")
+
         with mock.patch.object(Repo, "switch", side_effect=GitError("refused", 1)), \
                 mock.patch.object(Repo, "stash_pop", side_effect=GitError("pop failed", 1)):
             with self.assertRaises(GitError) as caught:
                 self.switch(stash=True)
+
         self.assertIn("RZGit: before switching to other", str(caught.exception))
         self.assertIn("pop failed", str(caught.exception))
 
@@ -291,8 +307,10 @@ class WorktreeCommandTests(unittest.TestCase):
         self.assertEqual(self.listed(), {str(self.path): "main", new: "topic", side: "side"})
 
         (self.tmp / "new" / "x.txt").write_text("x")
+
         with self.assertRaises(GitError):  # changes, and no force
             run_command(self.repo, GitCommand(CommandKind.WORKTREE_REMOVE, path=new))
+
         run_command(self.repo, GitCommand(CommandKind.WORKTREE_REMOVE, path=new, force=True))
         self.assertNotIn(new, self.listed())
 
@@ -366,16 +384,20 @@ class StashCommandTests(unittest.TestCase):
         newer = self.stash("newer")
         self.run_(CommandKind.STASH_DROP, sha=older.sha)
         self.assertEqual([s.sha for s in self.repo.stashes()], [newer.sha])
+
         with self.assertRaises(GitError) as caught:
             self.run_(CommandKind.STASH_DROP, sha=older.sha)
+
         self.assertIn("gone", str(caught.exception))
 
     def test_apply_needs_a_clean_working_tree(self):
         (self.path / "a.txt").write_text("saved\n")
         stash = self.stash()
         (self.path / "new.txt").write_text("in the way")  # even untracked
+
         with self.assertRaises(GitError) as caught:
             self.run_(CommandKind.STASH_APPLY, sha=stash.sha, pop=True)
+
         self.assertEqual(str(caught.exception), git_commands.NOT_CLEAN)
         self.assertEqual(self.status(), {"new.txt": "??"})
         self.assertEqual(self.repo.stashes(), [stash])
@@ -389,8 +411,10 @@ class StashCommandTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "committed\n", "conflicting")
         commit_file(self.path, ".gitignore", "*.log\n", "ignore")
         (self.path / "keep.log").write_text("ignored, so kept")
+
         with self.assertRaises(GitError) as caught:
             self.run_(CommandKind.STASH_APPLY, sha=stash.sha, pop=True)
+
         self.assertIn("CONFLICT", str(caught.exception))
         self.assertIn("the stash is kept", str(caught.exception))
         self.assertEqual(self.status(), {})  # as before: nothing half-applied

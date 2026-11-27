@@ -80,8 +80,10 @@ class SettingsWindowTests(unittest.TestCase):
     def test_page_buttons_are_declared_once(self):
         declared = settings_window.declared_page_buttons()
         self.assertIn(("Tools", "VS Code extension"), [(b.page, b.label) for b in declared])
+
         with self.assertRaises(ValueError):
             settings_window.declare_page_button(declared[0])
+
         self.assertEqual(self.window.page_buttons, {})  # only with every setting
 
     def test_without_a_theme_appearance_has_only_its_settings(self):
@@ -129,23 +131,30 @@ class SettingsWindowTests(unittest.TestCase):
         self.prefs.set(ON, True)
         self.prefs.set(NAME, "kitty")
         self.window.show_page("Diff")
+
         with mock.patch.object(self.window, "ask_restore", return_value=None) as ask:
             self.window.restore_button.click()
+
         ask.assert_called_once_with("Diff")
         self.assertEqual(self.prefs.value(COUNT), 50)
+
         with mock.patch.object(self.window, "ask_restore", return_value=Restore.PAGE):
             self.window.restore_button.click()
+
         self.assertEqual((self.prefs.value(COUNT), self.prefs.value(ON)), (20, False))
         self.assertEqual(self.window.editors["test/count"].value(), 20)
         self.assertEqual(self.prefs.value(NAME), "kitty")
         self.theme.set_mode(ThemeMode.DARK)
+
         with mock.patch.object(self.window, "ask_restore", return_value=Restore.ALL):
             self.window.restore_button.click()
+
         self.assertEqual(self.prefs.value(NAME), "")
         self.assertIs(self.theme.mode, ThemeMode.SYSTEM)
 
     def test_the_restore_question_and_its_answers(self):
         self.window.show_page("Tools")
+
         for label, answer in (("Restore All Settings", Restore.ALL),
                               ("Restore Tools Settings", Restore.PAGE), ("Cancel", None)):
             with self.subTest(label=label):
@@ -181,8 +190,10 @@ class SettingsWindowTests(unittest.TestCase):
         self.prefs.set(SIZE, 14.0)
         self.prefs.set(COUNT, 50)
         self.window.show_page(APPEARANCE)
+
         with mock.patch.object(self.window, "ask_restore", return_value=Restore.PAGE):
             self.window.restore_defaults()
+
         self.assertEqual(self.prefs.value(COUNT), 50)  # another page's
         self.assertEqual((self.theme.mode, self.theme.colour_blind), (ThemeMode.SYSTEM, False))
         self.assertEqual((box.currentText(), check.isChecked()), ("System", False))
@@ -220,6 +231,7 @@ class OpeningTests(unittest.TestCase):
     def close_all(self):
         for window in self.windows.windows():
             window.close()
+
         self.windows.shutdown()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
@@ -239,10 +251,12 @@ class OpeningTests(unittest.TestCase):
 
     def test_one_window_for_the_app_closed_with_the_last_main_window(self):
         one, two = self.windows.new_window(), self.windows.new_window()
+
         with mock.patch("rzgit.ui.app_windows.show_window") as show:
             one.ctx.actions.settings.trigger()
             first = self.windows.settings_window
             two.ctx.actions.settings.trigger()
+
         self.assertIs(self.windows.settings_window, first)
         self.assertEqual(show.call_count, 2)
         first.show()
@@ -256,15 +270,19 @@ class OpeningTests(unittest.TestCase):
         self.assertIs(one.ctx.prefs, two.ctx.prefs)
         self.windows.show_settings()
         self.windows.settings_window.editors[TAB_SPACES.key].setValue(8)
+
         for window in (one, two):
             self.assertEqual(window.ctx.prefs.value(TAB_SPACES), 8)
+
         self.windows.settings_window.close()
 
     def test_a_main_window_without_app_windows_has_its_own(self):
         ctx = make_panel_context()
         window = MainWindow(ctx, self.settings)
+
         with mock.patch("rzgit.ui.main_window.show_window"):
             window.show_settings()
+
         self.assertIsNotNone(window._settings_window)
         self.assertIs(window._settings_window._prefs, ctx.prefs)
         window._settings_window.show()

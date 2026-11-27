@@ -110,8 +110,10 @@ def make_clone() -> Path:
 
 def edit(path: Path, old: str, new: str) -> None:
     text = path.read_text()
+
     if old not in text:
         raise SystemExit(f"{path.name}: {old!r} not found; update make_clone()")
+
     path.write_text(text.replace(old, new, 1))
 
 
@@ -140,13 +142,17 @@ class App:
     def settle(self, rounds: int = 3) -> None:
         """Let git commands finish and the window lay itself out."""
         from PySide6.QtCore import QThread
+
         for _ in range(rounds):
             for _ in range(2000):
                 self.qt.processEvents()
+
                 if not self.window.session.busy and not any(
                         w.session.busy for w in self.window.commit_windows):
                     break
+
                 QThread.msleep(2)
+
             for _ in range(30):
                 self.qt.processEvents()
                 QThread.msleep(5)
@@ -189,10 +195,13 @@ class App:
 def pane(widget: QWidget) -> QWidget:
     """What shows a panel: its frame in a split, or its tab group."""
     w: QWidget | None = widget
+
     while w is not None:
         if isinstance(w, (PanelFrame, QTabWidget)):
             return w
+
         w = w.parentWidget()
+
     return widget
 
 
@@ -225,9 +234,11 @@ class Picture:
         r = target if isinstance(target, QRect) else self.rect_of(target)
         half, gap = BADGE_SIZE // 2, 4
         mid_x, mid_y = r.center().x(), r.center().y()
+
         if where == "header" and isinstance(target, PanelFrame):
             r = self.rect_of(target.header)
             mid_y = r.center().y()
+
         centre = {
             "left": QPoint(r.left() - half - gap, mid_y),
             "right": QPoint(r.right() + half + gap, mid_y),
@@ -255,44 +266,59 @@ class Picture:
         half = BADGE_SIZE // 2 + 2
         circles = [QRect(c.x() - half, c.y() - half, 2 * half, 2 * half) for _, c in self.badges]
         menus = [QRect(at, image.deviceIndependentSize().toSize()) for image, at in self.overlays]
+
         if crop is None:
             bounds = QRect(QPoint(0, 0), self.app.window.size())
+
             for extra in menus:
                 bounds = bounds.united(extra)
         else:
             bounds = crop
+
             for extra in menus + circles:
                 bounds = bounds.united(extra)
+
             bounds = bounds.adjusted(-MARGIN, -MARGIN, MARGIN, MARGIN)
+
         canvas = QPixmap(bounds.size())
         canvas.fill(QColor(self.app.theme.current.colors.sidebar_bg))
         painter = QPainter(canvas)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.translate(-bounds.topLeft())
         painter.drawPixmap(QPoint(0, 0), self.image)
+
         for image, at in self.overlays:
             painter.drawPixmap(at, image)
+
         # Overlapping subjects (a menu over its panel) share one outline (RZG-95).
         groups = overlap_groups(self.subjects)
+
         if dim and self.subjects:
             path = QPainterPath()
             path.addRect(QRectF(bounds))
+
             for group in groups:
                 hole = QPainterPath()
+
                 if len(group) == 1:
                     hole.addRoundedRect(QRectF(group[0]), OUTLINE_RADIUS, OUTLINE_RADIUS)
                 else:
                     hole = outline_path(group, OUTLINE_RADIUS)
+
                 path = path.subtracted(hole)
+
             painter.fillPath(path, self.app.dim)
+
         painter.setPen(QPen(self.app.accent, OUTLINE_WIDTH))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         inset = OUTLINE_WIDTH / 2
+
         for group in groups:
             if len(group) == 1:
                 painter.drawRoundedRect(QRectF(group[0]).adjusted(inset, inset, -inset, -inset),
                                         OUTLINE_RADIUS, OUTLINE_RADIUS)
                 continue
+
             # The same edges as a single subject's: a stroke centred on the shape
             # inset by half its width is a doubled stroke of the shape, clipped to it.
             shape = outline_path(group, OUTLINE_RADIUS + inset)
@@ -301,11 +327,13 @@ class Picture:
             painter.setPen(QPen(self.app.accent, 2 * OUTLINE_WIDTH))
             painter.drawPath(shape)
             painter.restore()
+
         font = QFont(self.app.qt.font())
         font.setBold(True)
         font.setPixelSize(13)
         painter.setFont(font)
         r = BADGE_SIZE / 2
+
         for number, centre in self.badges:
             # Kept inside the image.
             cx = min(max(centre.x(), bounds.left() + r + 2), bounds.right() - r - 2)
@@ -316,6 +344,7 @@ class Picture:
             painter.drawEllipse(circle)
             painter.setPen(self.app.accent_text)
             painter.drawText(circle, Qt.AlignmentFlag.AlignCenter, str(number))
+
         painter.end()
         return canvas
 
@@ -352,8 +381,10 @@ def grow(app: App, panel_id: str, by: int) -> None:
     # The donor: the tallest pane that can spare it.
     donors = [i for i in range(len(sizes)) if i != index
               and sizes[i] - by >= splitter.widget(i).minimumSizeHint().height()]
+
     if not donors:
         return
+
     donor = max(donors, key=lambda i: sizes[i])
     sizes[index] += by
     sizes[donor] -= by
@@ -371,9 +402,11 @@ def shot_overview(app: App) -> None:
     app.panel("history").request_activation()
     p = picture(app)
     p.badge(1, app.panel("controls"), "center")
+
     for number, panel_id in enumerate(("branches", "worktrees", "stash", "files", "staged",
                                        "commit"), start=2):
         p.badge(number, pane(app.panel(panel_id)), "header")
+
     p.badge(8, tabs(app, "history"), "right")
     p.badge(9, app.window.statusBar(), "inside-right")
     save(p.render(dim=False), "overview")
@@ -395,8 +428,10 @@ def shot_controls(app: App) -> None:
     p = picture(app)
     buttons = [b for b in controls.findChildren(QToolButton)
                if b.isVisible() and b.parentWidget() is controls]
+
     for number, button in enumerate(buttons, start=1):
         p.badge(number, button, "below")
+
     p.outline(controls)
     save(p.render(crop=p.rect_of(controls)), "controls")
 
@@ -427,8 +462,10 @@ def shot_history_filter(app: App) -> None:
     history.find_bar.field.setText("History")
     history.find_bar.flush()
     deadline = time.monotonic() + 30
+
     while history.find_bar.count.text() == "Searching…" and time.monotonic() < deadline:
         app.settle(1)
+
     app.settle()
     p = picture(app)
     area = pane(history)
@@ -444,10 +481,12 @@ def shot_changes(app: App) -> None:
     app.select_file("README.md", FileSource.WORKTREE)
     app.panel("diff").request_activation()
     p = picture(app)
+
     for number, panel_id in enumerate(("files", "staged", "commit"), start=1):
         target = pane(app.panel(panel_id))
         p.outline(target)
         p.badge(number, target, "header")
+
     p.outline(pane(app.panel("diff")))
     p.badge(4, tabs(app, "diff"), "right")
     save(p.render(), "changes")
@@ -507,9 +546,11 @@ def shot_commit_details(app: App) -> None:
     app.select_commit(0)
     app.panel("history").request_activation()
     p = picture(app)
+
     for number, panel_id in ((1, "history"), (2, "commit_details"), (3, "commit_files")):
         target = pane(app.panel(panel_id))
         p.outline(target)
+
     p.badge(1, tabs(app, "history"), "right")
     p.badge(2, pane(app.panel("commit_details")), "header")
     p.badge(3, pane(app.panel("commit_files")), "header")
@@ -523,10 +564,12 @@ def shot_commit_window(app: App) -> None:
     window.resize(WINDOW_SIZE)
     app.settle()
     files = window.session.commit_files or ()
+
     if files:
         file = FileSelection(files[0].path, FileSource.COMMIT, window.commit.sha)
         window.selection.select((file,), file)
         app.settle()
+
     save(window.grab(), "commit-window")
     window.close()
     app.settle()
@@ -574,10 +617,13 @@ def shot_settings(app: App) -> None:
 def squeezed(app: App) -> list[str]:
     """The Sidebar panels that can't show all they hold: a scroll bar with somewhere to go."""
     out = []
+
     for panel_id in SIDEBAR:
         bars = pane(app.panel(panel_id)).findChildren(QScrollBar)
+
         if any(bar.maximum() > bar.minimum() for bar in bars):
             out.append(panel_id)
+
     return out
 
 
@@ -587,6 +633,7 @@ def fit(app: App, panel_id: str) -> None:
     for _ in range(40):
         if panel_id not in squeezed(app):
             return
+
         grow(app, panel_id, 8)
 
 
@@ -602,23 +649,28 @@ def shot_readme(app: App) -> None:
     app.uncommitted()
     app.select_file("README.md", FileSource.WORKTREE)
     app.panel("history").request_activation()
+
     # Worktrees and Staged Files keep their height in the default layout, however big the
     # window, so they're sized to their rows here (until RZG-90 makes panels fit their
     # contents).
     for panel_id in ("worktrees", "staged"):
         fit(app, panel_id)
+
     for mode, icons, name in ((ThemeMode.LIGHT, ICON_THEME, "readme-light"),
                               (ThemeMode.DARK, ICON_THEME_DARK, "readme-dark")):
         QIcon.setThemeName(icons)
         app.theme.set_mode(mode)
         app.settle()
+
         if squeezed(app):
             raise SystemExit(f"{name}: at {README_SIZE.width()}×{README_SIZE.height()}, "
                              f"{', '.join(squeezed(app))} can't show all they hold; "
                              "make README_SIZE bigger")
+
         bar = app.window.statusBar()
         bar.showMessage(bar.currentMessage().replace(str(_SCRATCH), "~"))
         save(app.window.grab(), name)
+
     QIcon.setThemeName(ICON_THEME)
     app.theme.set_mode(ThemeMode.LIGHT)
     app.window.close()
@@ -638,12 +690,16 @@ def main() -> int:
     print(f"scratch folder: {_SCRATCH}")
     names = sys.argv[1:]  # only these shots (e.g. "readme"); all of them without any
     unknown = [n for n in names if f"shot_{n}" not in {s.__name__ for s in SHOTS}]
+
     if unknown:
         raise SystemExit(f"no such shot: {', '.join(unknown)}")
+
     app = App(make_clone())
+
     for shot in SHOTS:
         if not names or shot.__name__.removeprefix("shot_") in names:
             shot(app)
+
     app.window.close()
     app.windows.shutdown()
     print(f"done; the scratch folder {_SCRATCH} can be removed")

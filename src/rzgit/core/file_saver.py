@@ -32,6 +32,7 @@ class FileSaver(QObject):
 
     def remember(self, kind: str, folder: str | Path) -> None:
         self._folders[kind] = str(folder)
+
         if self._settings is not None:
             self._settings.save_folders = dict(self._folders)
 
@@ -46,18 +47,22 @@ class FileSaver(QObject):
         raw = data.encode("utf-8") if isinstance(data, str) else data
         mode = _mode_for(target)
         fd, temp = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+
         try:
             with os.fdopen(fd, "wb") as file:
                 file.write(raw)
                 file.flush()
                 os.fsync(file.fileno())
+
             os.chmod(temp, mode)
             os.replace(temp, target)
         except BaseException:
             Path(temp).unlink(missing_ok=True)
             raise
+
         if kind is not None:
             self.remember(kind, target.parent)
+
         self.saved.emit(target, origin)
         return target
 
@@ -79,4 +84,5 @@ def _umask() -> int:
                 return int(line.split()[1], 8)
     except (OSError, ValueError):
         pass
+
     return 0o022

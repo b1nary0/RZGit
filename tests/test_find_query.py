@@ -53,6 +53,7 @@ class FindQueryTests(unittest.TestCase):
     def test_an_invalid_regex_raises_value_error(self):
         with self.assertRaises(ValueError):
             FindQuery("(", regex=True).pattern()
+
         self.assertIsNotNone(FindQuery("(").pattern())  # literal: fine
 
     def test_nothing_to_find(self):
@@ -78,6 +79,7 @@ class FindQueryTests(unittest.TestCase):
                 self.assertTrue(query.joinable)
                 self.assertEqual(find_matches(ROWS, pattern, joinable=True),
                                  find_matches(ROWS, pattern))
+
         self.assertFalse(FindQuery("x", regex=True).joinable)
 
     def test_a_regex_anchors_at_each_rows_ends(self):

@@ -100,6 +100,7 @@ def run_command(repo: Repo, command: GitCommand) -> str | PullDiverged | None:
     """Run ``command``; a notice if it worked, but not quite as asked, or
     ``PullDiverged``. Raises GitError if git (or the trash) fails."""
     paths = command.paths
+
     match command.kind:
         case CommandKind.STAGE:
             repo.stage(paths)
@@ -146,6 +147,7 @@ def run_command(repo: Repo, command: GitCommand) -> str | PullDiverged | None:
             repo.worktree_prune()
         case _:
             raise ValueError(f"not a command: {command.kind!r}")
+
     return None
 
 
@@ -159,8 +161,10 @@ NOT_CLEAN = ("Commit or stash your changes first: a stash is applied only to a c
 def _stash(repo: Repo, sha: str) -> Stash:
     """The stash ``sha`` as it is now: its ``stash@{n}`` moves when stashes are made."""
     stash = next((s for s in repo.stashes() if s.sha == sha), None)
+
     if stash is None:
         raise GitError("That stash is gone: it was popped or dropped meanwhile.")
+
     return stash
 
 
@@ -169,14 +173,18 @@ def _apply_stash(repo: Repo, sha: str, pop: bool) -> str | None:
     on a clean working tree, so a failure is rolled back to exactly that (spec §4.1)."""
     if repo.status():
         raise GitError(NOT_CLEAN)
+
     stash = _stash(repo, sha)
+
     try:
         notice = _apply_in_full(repo, stash)
     except GitError as exc:
         raise GitError(f"{exc}\n\nNothing was changed, and the stash is kept.",
                        exc.returncode) from exc
+
     if pop:
         repo.stash_drop(_stash(repo, sha).ref)
+
     return notice
 
 
@@ -189,6 +197,7 @@ def _apply_in_full(repo: Repo, stash: Stash) -> str | None:
         # Its staged changes may not fit HEAD as staged changes: try them unstaged.
         _apply_or_roll_back(repo, stash, index=False)
         return UNSTAGED
+
     return None
 
 
@@ -197,9 +206,11 @@ def _apply_or_roll_back(repo: Repo, stash: Stash, *, index: bool) -> None:
         repo.stash_apply(stash.sha, index=index)
     except GitError:
         repo.reset_hard()
+
         if stash.untracked:
             restored = set(repo.stash_untracked(stash.sha))
             repo.clean([f.path for f in repo.status() if f.is_untracked and f.path in restored])
+
         raise
 
 
@@ -212,17 +223,20 @@ def _switch(repo: Repo, branch: str, stash: bool) -> None:
     """Switch to ``branch``; with ``stash``, stash the changes first, and pop
     them back if the switch fails, so the repository is as it was."""
     stashed = stash and repo.stash_push(stash_message(branch))
+
     try:
         repo.switch(branch)
     except GitError as exc:
         if not stashed:
             raise
+
         try:
             repo.stash_pop()
         except GitError as pop_exc:
             raise GitError(f"{exc}\n\nYour changes are in the stash "
                            f"(\"{stash_message(branch)}\") but couldn't be put back: "
                            f"{pop_exc}", exc.returncode) from exc
+
         raise
 
 
@@ -243,16 +257,21 @@ def _pull(repo: Repo, command: GitCommand) -> str | PullDiverged | None:
     them, popped back if the integration fails, and put back as Pop does if it
     worked (kept, with a notice, if that fails)."""
     branch = command.branch
+
     if repo.current_branch() != branch:
         raise GitError(NOT_ON_BRANCH.format(branch=branch))
+
     ahead, behind = repo.upstream_counts()
+
     if behind == 0:
         return None  # already up to date
     if command.mode is PullMode.FF_ONLY and ahead:
         return PullDiverged(ahead, behind, repo.pull_rebases(branch))
+
     message = pull_stash_message(branch)
     stashed = command.stash and repo.stash_push(message)
     stash = repo.stashes()[0] if stashed else None
+
     try:
         match command.mode:
             case PullMode.FF_ONLY:
@@ -264,18 +283,23 @@ def _pull(repo: Repo, command: GitCommand) -> str | PullDiverged | None:
     except GitError as exc:
         if not stashed:
             raise
+
         try:
             repo.stash_pop()
         except GitError as pop_exc:
             raise GitError(f"{exc}\n\nYour changes are in the stash (\"{message}\") but "
                            f"couldn't be put back: {pop_exc}", exc.returncode) from exc
+
         raise
+
     if stash is None:
         return None
+
     try:
         notice = _apply_in_full(repo, stash)
     except GitError as exc:
         return CHANGES_KEPT.format(branch=branch, error=exc, stash=message)
+
     repo.stash_drop(_stash(repo, stash.sha).ref)
     return notice
 
@@ -285,18 +309,22 @@ def _with_rename_sources(paths: tuple[str, ...], status: list[FileStatus]) -> li
     only the new path would leave the old one staged as deleted."""
     renamed = {f.path: f.orig_path for f in status if f.index == "R" and f.orig_path}
     result = list(paths)
+
     for path in paths:
         if (old := renamed.get(path)) is not None and old not in result:
             result.append(old)
+
     return result
 
 
 def _discard(repo: Repo, paths: tuple[str, ...]) -> None:
     untracked = {f.path for f in repo.status() if f.is_untracked}
     repo.restore([p for p in paths if p not in untracked])
+
     for path in paths:
         if path in untracked:
             moved, _where = QFile.moveToTrash(str(repo.root / path))
+
             if not moved:
                 raise GitError(f"Couldn't move {path} to the trash, so it was kept.")
 
@@ -304,21 +332,30 @@ def _discard(repo: Repo, paths: tuple[str, ...]) -> None:
 def _apply_lines(repo: Repo, command: GitCommand) -> None:
     """Stage, unstage or discard the chosen lines with a patch (spec §4.1)."""
     diff = command.diff
+
     if diff is None:
         raise ValueError("a lines command needs the diff")
+
     staging = command.kind is CommandKind.STAGE_LINES
     new_file = False
     mode = "100644"
+
     if command.kind is not CommandKind.UNSTAGE_LINES:  # an untracked file: a new-file patch
         new_file = any(f.path == diff.path and f.is_untracked for f in repo.status())
+
     if new_file and not staging:
         raise GitError(f"{diff.path} is a new file: discard it whole, to the trash.")
+
     if new_file and os.access(repo.root / diff.path, os.X_OK):
         mode = "100755"
+
     patch = build_patch(diff, command.lines, reverse=not staging, new_file=new_file, mode=mode)
+
     if patch is None:
         return
+
     repo.apply(patch, cached=command.kind is not CommandKind.DISCARD_LINES, reverse=not staging)
+
     if command.kind is CommandKind.UNSTAGE_LINES and repo.staged_as_empty_new_file(diff.path):
         # Its last staged lines are gone: it goes back to untracked, as it was,
         # rather than staying staged as an empty new file.

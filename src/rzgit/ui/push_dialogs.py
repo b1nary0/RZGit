@@ -28,6 +28,7 @@ def default_remote(remotes: tuple[str, ...], push_default: str | None) -> str | 
         return remotes[0]
     if push_default in remotes:
         return push_default
+
     return "origin" if "origin" in remotes else None
 
 
@@ -42,13 +43,17 @@ class PushDialogs(QObject):
         remote it then tracks."""
         session = self._session
         branch = next((b for b in session.branches if b.is_current), None)
+
         if branch is None or branch.name != session.head or not session.remotes:
             return
+
         if pushes_to_upstream(branch):
             session.push()
             return
+
         remote = self.ask_track(branch.name, default_remote(session.remotes, session.push_default),
                                 session.remotes, _replaces(branch))
+
         if remote is not None:
             session.push(remote)
 
@@ -67,6 +72,7 @@ class PushDialogs(QObject):
             box.setDefaultButton(push)
             box.exec()
             return remote if box.clickedButton() is push else None
+
         dialog = QDialog(self._window)
         dialog.setWindowTitle("Push")
         layout = QVBoxLayout(dialog)
@@ -82,17 +88,21 @@ class PushDialogs(QObject):
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
+
         return combo.currentText()
 
 
 def _replaces(branch: Branch) -> str:
     """The box's note: what tracking does to the branch's upstream."""
     name = branch.name
+
     if branch.upstream and branch.remote == ".":
         return (f"{name} tracks the local branch {branch.upstream}; pushing makes the "
                 f"remote's {name} its upstream instead.")
     if branch.upstream:
         return f"{branch.upstream} is gone; pushing makes the remote's {name} its upstream."
+
     return f"{name} has no upstream; pushing makes the remote's {name} its upstream."

@@ -53,10 +53,13 @@ class FindBar(QWidget):
         self.regex = self._toggle(".*", "Regular expression", _options.regex)
         self.keep = self._toggle("Keep", "Keep the search when another file is selected",
                                  _options.keep)
+
         for toggle in (self.case, self.word, self.regex, self.keep):
             layout.addWidget(toggle)
+
         if not keep:
             self.keep.hide()
+
         self.count = QLabel()
         set_role(self.count, Role.HINT)
         layout.addWidget(self.count)
@@ -66,6 +69,7 @@ class FindBar(QWidget):
         self.next.clicked.connect(self.next_requested)
         self.close_button = self._button("window-close", "×", "Close (Esc)")
         self.close_button.clicked.connect(self.close_bar)
+
         for button in (self.previous, self.next, self.close_button):
             layout.addWidget(button)
 
@@ -74,8 +78,10 @@ class FindBar(QWidget):
         self._timer.setInterval(SEARCH_DELAY_MS)
         self._timer.timeout.connect(self.changed)
         self.field.textChanged.connect(lambda _text: self._timer.start())
+
         for toggle in (self.case, self.word, self.regex):
             toggle.toggled.connect(self._option_toggled)
+
         self.keep.toggled.connect(self._remember)
 
     def query(self) -> FindQuery:
@@ -87,6 +93,7 @@ class FindBar(QWidget):
         it first. It doesn't emit ``changed``: the owner searches."""
         if text is not None:
             self.field.setText(text)
+
         self._timer.stop()
         self.show()
         self.field.setFocus(Qt.FocusReason.ShortcutFocusReason)
@@ -96,6 +103,7 @@ class FindBar(QWidget):
         self._timer.stop()
         was_open = self.isVisible()
         self.hide()
+
         if was_open:
             self.closed.emit()
 
@@ -103,6 +111,7 @@ class FindBar(QWidget):
         """Search now if a keystroke is still waiting; whether one was."""
         if not self._timer.isActive():
             return False
+
         self._timer.stop()
         self.changed.emit()
         return True
@@ -113,6 +122,7 @@ class FindBar(QWidget):
         or, for a pattern that doesn't compile, "Invalid pattern". With ``more``,
         there are more than ``total``: "3 of 10,000+"."""
         plus = "+" if more else ""
+
         if invalid:
             text = INVALID
         elif not self.field.text():
@@ -123,6 +133,7 @@ class FindBar(QWidget):
             text = f"{total:,}{plus} match{'' if total == 1 and not more else 'es'}"
         else:
             text = f"{current + 1:,} of {total:,}{plus}"
+
         self.set_message(text, invalid, total > 0)
 
     def set_message(self, text: str, warning: bool = False, steps: bool = True) -> None:
@@ -130,6 +141,7 @@ class FindBar(QWidget):
         whether ↑ and ↓ can be used."""
         self.count.setText(text)
         set_role(self.count, Role.HINT_WARNING if warning else Role.HINT)
+
         for button in (self.previous, self.next):
             button.setEnabled(steps)
 
@@ -137,14 +149,18 @@ class FindBar(QWidget):
         if watched is self.field and event.type() is QEvent.Type.KeyPress:
             key_event: QKeyEvent = event  # type: ignore[assignment]
             key = key_event.key()
+
             if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 if not self.flush():  # a waiting search goes to the first match itself
                     shift = key_event.modifiers() & Qt.KeyboardModifier.ShiftModifier
                     (self.previous_requested if shift else self.next_requested).emit()
+
                 return True
+
             if key == Qt.Key.Key_Escape:
                 self.close_bar()
                 return True
+
         return super().eventFilter(watched, event)
 
     def _option_toggled(self) -> None:

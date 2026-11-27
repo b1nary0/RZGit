@@ -56,11 +56,13 @@ class DiffGutterButtonTests(unittest.TestCase):
         """Per row: whether its button's square holds ``colour``."""
         image = self.gutter.grab().toImage()
         found = []
+
         for _n, _row, top, height in self.rows():
             rect = self.gutter.button_rect(top, height)
             found.append(any(near(image.pixelColor(x, y), QColor(colour), 6)
                              for x in range(rect.left(), rect.right() + 1)
                              for y in range(rect.top(), rect.bottom() + 1)))
+
         return found
 
     def shown(self, colour=GREEN):
@@ -109,6 +111,7 @@ class DiffGutterButtonTests(unittest.TestCase):
                 DiffRow(RowKind.ADDED, "", None, 2, hunk=0, line=1))
         self.view.set_rows(rows)
         self.view.set_line_buttons("Stage")
+
         for index in (1, 2):
             self.move(self.view.viewport(), self.text_point(index))
             self.assertEqual(self.shown(), [index])
@@ -117,9 +120,11 @@ class DiffGutterButtonTests(unittest.TestCase):
         self.view.set_line_buttons("Stage")
         clicked = []
         self.view.lines_clicked.connect(clicked.append)
+
         for index in (2, 1, 5, 0):  # removed, context, added (hunk 1), hunk header
             self.move(self.gutter, self.centre(index))
             QTest.mouseClick(self.gutter, Qt.MouseButton.LeftButton, pos=self.centre(index))
+
         self.assertEqual(clicked, [{(0, 1)}, {(1, 0)}])
 
     def test_the_button_says_its_label_and_fits_it(self):
@@ -142,9 +147,11 @@ class DiffGutterButtonTests(unittest.TestCase):
             _n, _row, top, height = self.rows()[2]
             rect = self.gutter.button_rect(top, height)
             image = self.gutter.grab().toImage()
+
             for x, y in ((rect.left(), rect.top()), (rect.right(), rect.bottom())):
                 self.assertTrue(near(image.pixelColor(x, y), QColor(c.diff_line_button_border), 10),
                                 (theme.name, x, y))  # the corners too: square
+
             self.assertTrue(near(image.pixelColor(rect.left() + 2, rect.top() + 2),
                                  QColor(c.diff_line_button), 10), theme.name)
 

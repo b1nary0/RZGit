@@ -55,6 +55,7 @@ class GroupOption(Generic[T]):
             return (0, self.order.index(name))
         if name in self.last:
             return (2, self.last.index(name))
+
         return (1, name.casefold(), name)
 
 
@@ -77,12 +78,16 @@ class SortOptions(Generic[T]):
     def __post_init__(self) -> None:
         if not self.options or self.options[0].sort_key is not None:
             raise ValueError("the first option must be the natural order (no sort_key)")
+
         keys = [o.key for o in self.options]
+
         if len(set(keys)) != len(keys):
             raise ValueError(f"duplicate sort keys: {keys}")
         if self.default_key is not None and self.default_key not in keys:
             raise ValueError(f"unknown default sort key: {self.default_key!r}")
+
         group_keys = [g.key for g in self.groups]
+
         if len(set(group_keys)) != len(group_keys):
             raise ValueError(f"duplicate group keys: {group_keys}")
 
@@ -111,9 +116,12 @@ class SortOptions(Generic[T]):
         unknown, and no grouping when its group is unknown."""
         if order is None:
             return SortOrder(self.default.key)
+
         group = order.group if self.grouping(order.group) is not None else None
+
         if self.option(order.key).key != order.key:
             return SortOrder(self.default.key, group=group)
+
         return order if group == order.group else replace(order, group=group)
 
     def descending(self, order: SortOrder) -> bool:
@@ -133,13 +141,16 @@ class SortOptions(Generic[T]):
         option = self.option(order.key)
         descending = self.descending(order)
         value = of or (lambda item: item)
+
         if option.sort_key is None:
             result = items[::-1] if descending else items
         else:
             sort_key = option.sort_key
             result = sorted(items, key=lambda item: sort_key(value(item)), reverse=descending)
+
         if self.first:
             result.sort(key=lambda item: self._pin(value(item)))  # stable: keeps the order
+
         return result
 
     def top(self, items: Iterable[Any], order: SortOrder,
@@ -156,14 +167,19 @@ class SortOptions(Generic[T]):
         empty); None when ``order`` isn't grouped. The sort applies inside each group.
         Pinned rows (``first``) are in no group: ``top`` gives them."""
         grouping = self.grouping(order.group)
+
         if grouping is None:
             return None
+
         value = of or (lambda item: item)
         groups: dict[str, Group[T]] = {}
         pinned = len(self.first)
+
         for item in self.apply(items, order, of):
             if self._pin(value(item)) < pinned:
                 continue
+
             name = grouping.group_of(value(item))
             groups.setdefault(name, Group(grouping.key, name)).items.append(item)
+
         return sorted(groups.values(), key=lambda g: grouping.rank(g.name))

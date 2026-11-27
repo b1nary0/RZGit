@@ -78,6 +78,7 @@ class SerialisationTests(unittest.TestCase):
                   sizes=(10, 20), arrangement=Arrangement.SIDEBAR_RIGHT),
             state(),
         )
+
         for s in states:
             with self.subTest(state=s):
                 s = dataclasses.replace(s, hidden=hidden)
@@ -151,9 +152,11 @@ class SerialisationTests(unittest.TestCase):
             "version 2 without default areas": root(panel("a")),
             "version 2 missing root": {"version": 2, "hidden": {}},
         }
+
         for name, data in bad.items():
             with self.subTest(name), self.assertRaises(LayoutError):
                 from_dict(data, AREA_OF if name == "version 2 missing root" else None)
+
         self.assertTrue(issubclass(LayoutError, ValueError))
 
     def test_bad_sizes_are_dropped_not_rejected(self):
@@ -162,6 +165,7 @@ class SerialisationTests(unittest.TestCase):
                 data = areas({"type": "split", "orientation": "vertical",
                               "sizes": sizes, "children": [panel("a"), panel("b")]}, sizes=sizes)
                 self.assertEqual(tree_of(data), SplitNode(V, (A, B)))
+
                 if sizes != [1, 2]:
                     self.assertIsNone(from_dict(data).sizes)
 
@@ -175,8 +179,10 @@ class MigrationTests(unittest.TestCase):
 
     def migrate(self, tree, hidden=None, version=2):
         data = {"version": version, "root": json.loads(json.dumps(_node(tree)))}
+
         if version == 2:
             data["hidden"] = {k: _anchor(a) for k, a in (hidden or {}).items()}
+
         return from_dict(data, AREA_OF)
 
     def test_each_panel_goes_to_its_default_area_keeping_structure_and_sizes(self):
@@ -197,6 +203,7 @@ class MigrationTests(unittest.TestCase):
             TabsNode((A, C)): Arrangement.SIDEBAR_LEFT,  # mixed in one tab group
             SplitNode(H, (A, B)): Arrangement.SIDEBAR_LEFT,  # no Main pane panels
         }
+
         for tree, arrangement in cases.items():
             with self.subTest(tree=tree):
                 self.assertEqual(self.migrate(tree).arrangement, arrangement)
@@ -240,6 +247,7 @@ class AreaStateTests(unittest.TestCase):
     def test_every_area_is_there_missing_ones_empty(self):
         s = LayoutState({Area.MAIN: A})
         self.assertEqual(dict(s.areas), {Area.CONTROLS: None, Area.SIDEBAR: None, Area.MAIN: A})
+
         with self.assertRaises(TypeError):
             LayoutState({"main": A})
 
@@ -301,6 +309,7 @@ class AreaStateTests(unittest.TestCase):
 
     def test_moves_that_change_nothing_return_the_same_state(self):
         s = state(TabsNode((A, B)), C)
+
         for pid, target, zone in (("a", "a", DropZone.LEFT), ("a", "b", DropZone.CENTER),
                                   ("gone", "c", DropZone.LEFT), ("a", "gone", DropZone.LEFT)):
             with self.subTest((pid, target, zone)):
@@ -325,6 +334,7 @@ class AreaStateTests(unittest.TestCase):
 
     def test_with_current_tab_leaves_a_panel_in_no_group_or_in_front_alone(self):
         s = state(TabsNode((A, B), current=1), C, hidden={"x": Anchor(("c",), V, False)})
+
         for pid in ("b", "c", "x", "gone"):  # current, in no group, hidden, unknown
             with self.subTest(pid):
                 self.assertIs(s.with_current_tab(pid), s)
@@ -390,6 +400,7 @@ class NormalizeTests(unittest.TestCase):
             TabsNode((A, B), current=-3): 0,
             TabsNode((A, PanelNode("x")), current=1): 0,  # current panel dropped
         }
+
         for tree, expected in cases.items():
             with self.subTest(tree=tree):
                 self.assertEqual(normalize(tree, KNOWN).current, expected)
@@ -506,6 +517,7 @@ class MoveTests(unittest.TestCase):
                  (0.5, 0.1): DropZone.TOP, (0.5, 0.95): DropZone.BOTTOM,
                  (0.5, 0.5): DropZone.CENTER, (0.3, 0.6): DropZone.CENTER,
                  (0.05, 0.1): DropZone.LEFT}
+
         for (x, y), zone in cases.items():
             with self.subTest(x=x, y=y):
                 self.assertIs(drop_zone(x, y), zone)
@@ -542,6 +554,7 @@ class MoveTests(unittest.TestCase):
 
     def test_moves_that_change_nothing_return_the_same_tree(self):
         tabs = SplitNode(H, (TabsNode((A, B)), C))
+
         for tree, args in ((self.ROW, ("a", "a", DropZone.LEFT)),
                            (self.ROW, ("a", "gone", DropZone.LEFT)),
                            (self.ROW, ("gone", "a", DropZone.LEFT)),

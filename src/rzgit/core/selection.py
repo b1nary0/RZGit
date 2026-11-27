@@ -91,6 +91,7 @@ class Selection(QObject):
         worktree and index rows for Uncommitted changes."""
         if commit == self._commit:
             return
+
         sha = commit.sha if commit is not None else None
 
         def kept(f: FileSelection | None) -> bool:
@@ -99,8 +100,10 @@ class Selection(QObject):
         self._commit = commit
         self._commit_loaded = None
         self.files = tuple(f for f in self._files if kept(f))
+
         if self._file is not None and not kept(self._file):
             self.file = None
+
         self.commit_changed.emit(commit)
 
     @property
@@ -111,6 +114,7 @@ class Selection(QObject):
     def file(self, file: FileSelection | None) -> None:
         if file == self._file:
             return
+
         self._file = file
         self.file_changed.emit(file)
 
@@ -122,8 +126,10 @@ class Selection(QObject):
     @files.setter
     def files(self, files: tuple[FileSelection, ...]) -> None:
         files = tuple(files)
+
         if files == self._files:
             return
+
         self._files = files
         self.files_changed.emit(files)
 
@@ -154,10 +160,13 @@ class Selection(QObject):
         History's filter) stays. A stash isn't in the history."""
         old, self._history = self._history, history
         commit = self._commit
+
         if commit is None or isinstance(commit, Stash):
             return
+
         if self._commit_loaded is None:
             self._commit_loaded = any(c.sha == commit.sha for c in old)
+
         if any(c.sha == commit.sha for c in history):
             self._commit_loaded = True
         elif self._commit_loaded:
@@ -175,24 +184,31 @@ class Selection(QObject):
         path's other side (changed outside the app), or is dropped."""
         if not self._files and self._file is None:
             return
+
         order = {row: i for i, row in enumerate(file_rows(status))}
         arrived: set[str] = set()
 
         def place(f: FileSelection) -> FileSelection | None:
             if f.source is FileSource.COMMIT:
                 return f
+
             target = self._follow.get(f.path)
+
             if target is not None and (moved := FileSelection(f.path, target)) in order:
                 arrived.add(f.path)
                 return moved
+
             if f in order:
                 return f
+
             other = FileSelection(f.path, other_source(f.source))
             return other if other in order else None
 
         placed = {p for f in self._files if (p := place(f)) is not None}
         current = place(self._file) if self._file is not None else None
+
         for path in arrived:
             del self._follow[path]
+
         self.files = tuple(sorted(placed, key=lambda f: order.get(f, -1)))
         self.file = current

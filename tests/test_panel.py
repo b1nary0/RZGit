@@ -128,6 +128,7 @@ class PanelTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             class _NoId(Panel):
                 title = "No id"
+
         with self.assertRaises(TypeError):
             class _NoTitle(Panel):
                 panel_id = "no-title"

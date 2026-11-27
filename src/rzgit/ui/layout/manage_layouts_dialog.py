@@ -55,6 +55,7 @@ class ManageLayoutsDialog(QDialog):
 
     def rename_selected(self) -> None:
         row = self.list.currentRow()
+
         if row >= 0 and (name := self.ask_name(self.names()[row])) is not None:
             self.rename(row, name)
 
@@ -62,12 +63,16 @@ class ManageLayoutsDialog(QDialog):
         """Rename the saved layout at ``row``; ``False`` if the name is refused."""
         name = name.strip()
         saved = self._settings.saved_layouts
+
         if name == saved[row][0]:
             return True
+
         others = [n for i, (n, _) in enumerate(saved) if i != row]
+
         if problem := layout_name_problem(name, others):
             self.show_problem(problem)
             return False
+
         saved[row] = (name, saved[row][1])
         self._settings.saved_layouts = saved
         self._fill(row)
@@ -75,6 +80,7 @@ class ManageLayoutsDialog(QDialog):
 
     def delete_selected(self) -> None:
         row = self.list.currentRow()
+
         if row >= 0 and self.confirm_delete(self.names()[row]):
             self.delete(row)
 

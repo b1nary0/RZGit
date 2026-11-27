@@ -61,8 +61,10 @@ class _FitScrollArea(QScrollArea):
     def content_height(self, width: int | None = None) -> int:
         content = self.widget()
         width = self.viewport().width() if width is None else width
+
         if content.hasHeightForWidth() and width > 0:
             return content.heightForWidth(width)
+
         return content.sizeHint().height()
 
     def sizeHint(self) -> QSize:
@@ -74,6 +76,7 @@ class _FitScrollArea(QScrollArea):
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
+
         if event.size().width() != event.oldSize().width():
             self.updateGeometry()  # the content's height depends on the width
 
@@ -81,6 +84,7 @@ class _FitScrollArea(QScrollArea):
         if watched is self.widget() and event.type() in (QEvent.Type.LayoutRequest,
                                                          QEvent.Type.Show, QEvent.Type.Hide):
             self.updateGeometry()
+
         return False
 
 
@@ -99,16 +103,20 @@ class PanelSegment(QWidget):
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
+
         if header is not None:
             self.header = self._strip(header)
             column.addWidget(self.header)
+
         if content is not None:
             _no_wider(content)
+
             if fill:
                 self._area = _FitScrollArea(content, min_lines)
                 column.addWidget(self._area)
             else:
                 column.addWidget(content)
+
         # Pinned: never less than its natural height (only fill segments give way).
         vertical = QSizePolicy.Policy.Preferred if fill else QSizePolicy.Policy.Minimum
         self.setSizePolicy(QSizePolicy.Policy.Preferred, vertical)
@@ -119,6 +127,7 @@ class PanelSegment(QWidget):
         strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         row = QHBoxLayout(strip)
         row.setContentsMargins(*_HEADER_MARGINS)
+
         if isinstance(header, str):
             label = QLabel(header)
             label.setTextFormat(Qt.TextFormat.PlainText)
@@ -129,6 +138,7 @@ class PanelSegment(QWidget):
             row.addWidget(label, 1)
             row.addStretch(0)  # what a label capped by its maximum width leaves over
             return strip
+
         row.addWidget(header)
         return strip
 
@@ -159,8 +169,10 @@ class PanelSegments(QScrollArea):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
         self.segments = tuple(segments)
+
         for segment in self.segments:
             column.addWidget(segment)  # stretch 0: each keeps its own height
+
         column.addStretch(1)  # what's left over goes here, not into a gap between segments
         self.setWidget(inner)
         _transparent(inner)  # setWidget turns filling on
@@ -168,20 +180,25 @@ class PanelSegments(QScrollArea):
     def minimum_height(self, width: int) -> int:
         """The pinned segments' heights plus the fill segments' minimums, at ``width``."""
         total = 0
+
         for segment in self.segments:
             if segment.isHidden():
                 continue
+
             if segment.fill:
                 header = segment.header
+
                 if header is not None:
                     total += (header.heightForWidth(width) if header.hasHeightForWidth()
                               else header.sizeHint().height())
+
                 if segment.scroll_area is not None:
                     total += segment.scroll_area.minimumSizeHint().height()
             elif segment.hasHeightForWidth():
                 total += segment.heightForWidth(width)
             else:
                 total += segment.sizeHint().height()
+
         return total
 
 
@@ -206,5 +223,6 @@ class _Stack(QWidget):
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
+
         if event.size().width() != event.oldSize().width():
             self.updateGeometry()  # wrapped text: the minimum depends on the width

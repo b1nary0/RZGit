@@ -23,29 +23,37 @@ def module_imports(source: str, module: str, is_package: bool = False) -> set[st
     """Absolute names ``module`` imports. ``from a import b`` gives ``a`` and ``a.b``
     (``b`` may be a submodule). Relative imports are resolved."""
     names: set[str] = set()
+
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             base = node.module or ""
+
             if node.level:
                 parts = module.split(".")
                 parent = parts[: len(parts) - node.level + (1 if is_package else 0)]
                 base = ".".join(filter(None, [*parent, base]))
+
             names.add(base)
             names.update(f"{base}.{alias.name}" for alias in node.names)
+
     return names
 
 
 def package_imports(root: Path = SRC) -> dict[str, set[str]]:
     result = {}
+
     for path in sorted(root.rglob("*.py")):
         parts = [PACKAGE, *path.relative_to(root).with_suffix("").parts]
         is_package = parts[-1] == "__init__"
+
         if is_package:
             parts.pop()
+
         module = ".".join(parts)
         result[module] = module_imports(path.read_text(), module, is_package)
+
     return result
 
 
@@ -59,11 +67,15 @@ def _within(name: str, prefix: str) -> bool:
 def _layer(name: str) -> tuple[int, int] | None:
     """(top layer, ui layer) of one of our modules; None for anything else."""
     parts = name.split(".")
+
     if parts[0] != PACKAGE or len(parts) < 2 or parts[1] not in TOP_LAYERS:
         return None
+
     top = TOP_LAYERS.index(parts[1])
+
     if parts[1] == "ui" and len(parts) > 2 and parts[2] in UI_LAYERS:
         return top, UI_LAYERS.index(parts[2])
+
     return top, -1  # -1: not inside a ui sub-layer (or not in ui at all)
 
 
@@ -73,32 +85,41 @@ def _is_panel_module(name: str) -> bool:
 
 def violations(modules: dict[str, set[str]]) -> list[str]:
     found = []
+
     for module, imports in sorted(modules.items()):
         def bad(rule: str, imported: str) -> None:
             found.append(f"{module} imports {imported}: {rule}")
 
         here = _layer(module)
+
         for name in sorted(imports):
             if _within(module, f"{PACKAGE}.git") and _within(name, "PySide6"):
                 bad("git/ imports no Qt", name)
+
             if _within(module, f"{PACKAGE}.core") and (
                 _within(name, "PySide6.QtWidgets") or _within(name, "PySide6.QtGui")
             ):
                 bad("core/ imports no widgets or GUI", name)
+
             if module == f"{PACKAGE}.ui.layout.layout_model" and _within(name, "PySide6"):
                 bad("layout_model imports no Qt", name)
+
             if _within(module, f"{PACKAGE}.ui.panels") and _within(name, f"{PACKAGE}.git.repo"):
                 bad("panels never run git (contract rule 4)", name)
+
             if _is_panel_module(module) and _is_panel_module(name) and name != module:
                 bad("a panel never imports another panel", name)
 
             there = _layer(name)
+
             if here is None or there is None:
                 continue
+
             if there[0] > here[0]:
                 bad(f"{TOP_LAYERS[there[0]]}/ is above {TOP_LAYERS[here[0]]}/", name)
             elif here[0] == there[0] and here[1] >= 0 and there[1] > here[1]:
                 bad(f"ui {UI_LAYERS[there[1]]} is above ui {UI_LAYERS[here[1]]}", name)
+
     return found
 
 
@@ -196,6 +217,7 @@ _QT_COLOURS = {"white", "black", "red", "green", "blue", "cyan", "magenta", "yel
 def hard_coded_colours(source: str) -> list[str]:
     """Colours written into ``source``: "#rrggbb" strings and Qt's named colours."""
     found = []
+
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             if _HEX_COLOUR.match(node.value):
@@ -203,6 +225,7 @@ def hard_coded_colours(source: str) -> list[str]:
         elif (isinstance(node, ast.Attribute) and node.attr in _QT_COLOURS
               and isinstance(node.value, ast.Name) and node.value.id == "Qt"):
             found.append(f"Qt.{node.attr}")
+
     return found
 
 

@@ -48,6 +48,7 @@ def commit_matches(patterns: Sequence[re.Pattern[str]], sha_prefix: str | None,
         return True
     if not patterns:
         return False
+
     texts = [text for text in (message, commit.author, email, refs) if text]
     return all(any(pattern.search(text) for text in texts) for pattern in patterns)
 
@@ -82,8 +83,10 @@ class HistorySearch(QObject):
         self.stop()
         self._ids += 1
         patterns = tuple(patterns)
+
         if repo is None or (not patterns and not sha_prefix):
             return self._ids
+
         token = self._token = _Token(self._ids)
         relay = self._relay
         self._pool.start(lambda: _search(repo, order, patterns, sha_prefix, token, relay))
@@ -103,6 +106,7 @@ class HistorySearch(QObject):
         if token is self._token and not token.stopped.is_set():
             if result.done:
                 self._token = None
+
             self.matches.emit(result)
 
     def _on_failed(self, token: _Token, message: str) -> None:
@@ -126,16 +130,21 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
     capped = False
     error: str | None = None
     records = repo.search_log(order)
+
     try:
         for commit, email, refs, message in records:
             if token.stopped.is_set():
                 return
+
             if commit_matches(patterns, sha_prefix, commit, email, refs, message):
                 if len(found) == MAX_MATCHES:
                     capped = True
                     break
+
                 found.append(commit)
+
             now = time.monotonic()
+
             if len(found) > sent and now - last >= BATCH_INTERVAL:
                 relay.found.emit(token, HistoryMatches(token.search_id, tuple(found), False))
                 sent, last = len(found), now
@@ -146,8 +155,11 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
         error = f"Unexpected error: {exc}"
     finally:
         records.close()  # kills git if it stopped early
+
     if token.stopped.is_set():
         return
+
     if error is not None:
         relay.failed.emit(token, error)
+
     relay.found.emit(token, HistoryMatches(token.search_id, tuple(found), True, capped))

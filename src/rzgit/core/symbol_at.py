@@ -22,6 +22,7 @@ def symbol_at(text: str, col: int) -> tuple[int, str] | None:
             return match.start(), match.group()
         if match.start() > col:
             break
+
     return None
 
 
@@ -37,11 +38,15 @@ def find_symbol_near(lines: Sequence[str], line: int | None, symbol: str,
     ``radius`` (the one above first). None if it isn't there, or no line is given."""
     if line is None or not symbol:
         return None
+
     word = re.compile(rf"(?<!\w){re.escape(symbol)}(?!\w)")
+
     for distance in range(radius + 1):
         for n in (line - distance, line + distance) if distance else (line,):
             if 1 <= n <= len(lines):
                 found = word.search(lines[n - 1])
+
                 if found is not None:
                     return n, utf16_col(lines[n - 1], found.start())
+
     return None

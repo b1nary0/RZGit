@@ -25,8 +25,10 @@ class InotifyWatcherTests(unittest.TestCase):
         self.path = Path(self._tmp.name)
         (self.path / "f").write_text("a")
         self.watcher = InotifyWatcher()
+
         if not self.watcher.available:
             self.skipTest("inotify unavailable")
+
         self.events = []
         self.watcher.events_read.connect(self.events.extend)
         self.assertTrue(self.watcher.add(str(self.path)))
@@ -41,6 +43,7 @@ class InotifyWatcherTests(unittest.TestCase):
     def test_a_file_changed_in_place_is_named(self):
         with open(self.path / "f", "a") as f:
             f.write("more")
+
         pump(50)
         events = self.named("f")
         self.assertTrue(events)

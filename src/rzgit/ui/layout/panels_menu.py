@@ -16,6 +16,7 @@ class PanelsMenu(QMenu):
         super().__init__("&Panels", parent)
         self._host = host
         self._actions: dict[str, QAction] = {}
+
         for panel_type in PANEL_TYPES:
             action = self.addAction(panel_type.title)
             action.setCheckable(True)
@@ -24,6 +25,7 @@ class PanelsMenu(QMenu):
                 lambda checked, pid=panel_type.panel_id: self._set_shown(pid, checked)
             )
             self._actions[panel_type.panel_id] = action
+
         host.layout_changed.connect(self._sync)
         self._sync()
 
@@ -35,6 +37,7 @@ class PanelsMenu(QMenu):
 
     def _sync(self) -> None:
         shown = self._host.panels
+
         for panel_id, action in self._actions.items():
             action.setChecked(panel_id in shown)
             # Hidden panels can be shown; shown ones only if the host may hide them

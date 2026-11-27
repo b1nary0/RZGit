@@ -53,6 +53,7 @@ class AppWindowsTests(unittest.TestCase):
     def close_all(self):
         for window in self.windows.windows():
             window.close()
+
         self.windows.shutdown()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.theme.set_mode(ThemeMode.LIGHT)
@@ -76,15 +77,19 @@ class AppWindowsTests(unittest.TestCase):
         self.assertIs(a.ctx.worktrees.parent(), a)
         self.assertTrue(a.ctx.worktrees.attached)  # the Worktrees panel is in the layout
         reader = b.ctx.worktrees
+
         with mock.patch.object(reader, "shutdown", wraps=reader.shutdown) as shutdown:
             b.close()
+
         shutdown.assert_called_once_with()
 
     def test_the_worktree_readers_follow_the_app_s_activation(self):
         window = self.open(self.one)
+
         with mock.patch.object(window.ctx.worktrees, "set_active") as set_active:
             self.windows._on_app_state(Qt.ApplicationState.ApplicationInactive)
             self.windows._on_app_state(Qt.ApplicationState.ApplicationActive)
+
         self.assertEqual(set_active.call_args_list, [mock.call(False), mock.call(True)])
 
     def test_open_from_the_worktrees_panel_opens_a_window_of_its_own_or_raises_it(self):
@@ -140,9 +145,11 @@ class AppWindowsTests(unittest.TestCase):
         self.assertIsNot(other, window)
         wait_idle(other.session)
         self.assertEqual(window.ctx.recent.repositories(), (self.one, self.two))
+
         with mock.patch.object(other, "bring_to_front") as raised:
             self.recent_item(window, "one", "Open in &New Window").trigger()
             self.recent_item(window, "one", "Open in &Current Window").trigger()
+
         self.assertEqual(raised.call_count, 2)
         self.assertEqual(len(self.windows.windows()), 2)
         self.assertEqual(window.session.repo.root, self.two)  # unchanged
@@ -161,17 +168,21 @@ class AppWindowsTests(unittest.TestCase):
         plain = self.tmp / "plain"
         plain.mkdir()
         window.ctx.recent.touch(mock.Mock(root=plain, main_root=plain))
+
         with mock.patch("rzgit.ui.app_windows.QMessageBox.warning") as warning:
             self.recent_item(window, "plain", "Open in &New Window").trigger()
+
         warning.assert_called_once()
         self.assertEqual(self.windows.windows(), (window,))
 
     def test_new_worktree_with_open_it_opens_it_in_a_window_of_its_own(self):
         window = self.open(self.one)
         path = self.tmp / "one-topic"
+
         with mock.patch.object(window.worktree_dialogs, "ask_new",
                                return_value=NewWorktree(str(path), "topic", "main", True)):
             window.ctx.actions.new_worktree.trigger()
+
         wait_idle(window.session)
         other = self.windows.window_for(path)
         self.assertIsNotNone(other)  # once the add finished
@@ -189,13 +200,17 @@ class AppWindowsTests(unittest.TestCase):
         reader = window.ctx.worktrees
         reader.refresh()
         deadline = 200
+
         while reader.busy and deadline:
             QCoreApplication.processEvents()
             deadline -= 1
             time.sleep(0.01)
+
         self.assertIn(str(linked), [w.path for w in reader.worktrees])
+
         with mock.patch.object(window.worktree_dialogs, "ask", return_value=REMOVE):
             window.ctx.actions.request_worktree(WorktreeOp.REMOVE, str(linked))
+
         wait_idle(window.session)
         self.assertEqual(self.windows.windows(), (window,))
         self.assertFalse(linked.exists())
@@ -205,8 +220,10 @@ class AppWindowsTests(unittest.TestCase):
         linked = self.tmp / "one-linked"
         git(self.one, "worktree", "add", "-q", "-b", "linked", str(linked))
         window, other = self.open(self.one), self.open(linked)
+
         with mock.patch.object(other, "bring_to_front") as raised:
             window.ctx.actions.request_open_worktree_here(str(linked))
+
         raised.assert_called_once_with()
         self.assertEqual(window.session.repo.root, self.one.resolve())  # unchanged
         other.close()
@@ -217,8 +234,10 @@ class AppWindowsTests(unittest.TestCase):
     def test_each_window_has_its_own_session_and_shares_the_rest(self):
         a, b = self.open(self.one), self.open(self.two)
         self.assertEqual(self.windows.windows(), (a, b))
+
         for name in ("session", "selection", "actions"):
             self.assertIsNot(getattr(a.ctx, name), getattr(b.ctx, name), name)
+
         self.assertIs(a.ctx.theme, b.ctx.theme)
         self.assertIs(a.ctx.drafts, b.ctx.drafts)
         self.assertIs(a.ctx.columns, b.ctx.columns)
@@ -230,8 +249,10 @@ class AppWindowsTests(unittest.TestCase):
 
     def test_staging_in_one_window_never_touches_another(self):
         a, b = self.open(self.one), self.open(self.two)
+
         for repo in (self.one, self.two):
             (repo / "a.txt").write_text("2\n")
+
         a.session.refresh()
         b.session.refresh()
         wait_idle(a.session)
@@ -249,25 +270,32 @@ class AppWindowsTests(unittest.TestCase):
         a = self.open(self.one)
         (self.tmp / "link").symlink_to(self.one)
         (self.one / "sub").mkdir()
+
         for path in (self.one, self.tmp / "link", self.one / "sub"):
             with mock.patch.object(type(a), "bring_to_front") as front:
                 self.assertIs(self.windows.open(path), a)
+
             front.assert_called_once()
+
         self.assertEqual(self.windows.windows(), (a,))
 
     def test_a_folder_that_isnt_a_repository_opens_no_window(self):
         a = self.open(self.one)
         (self.tmp / "plain").mkdir()
+
         with mock.patch("rzgit.ui.app_windows.QMessageBox") as box:
             self.assertIsNone(self.windows.open(self.tmp / "plain", from_window=a))
+
         box.warning.assert_called_once()
         self.assertIs(box.warning.call_args.args[0], a)
         self.assertEqual(self.windows.windows(), (a,))
 
     def test_file_open_of_a_repository_shown_elsewhere_raises_that_window(self):
         a, b = self.open(self.one), self.open(self.two)
+
         with mock.patch.object(type(a), "bring_to_front", autospec=True) as front:
             self.assertTrue(a.open_repo(self.two))
+
         front.assert_called_once_with(b)
         self.assertEqual(a.session.repo.root, self.one)  # this window is unchanged
         three = self.repo("three")
@@ -308,7 +336,9 @@ class AppWindowsTests(unittest.TestCase):
         with mock.patch("rzgit.ui.main_window.QFileDialog.getExistingDirectory",
                         return_value=str(path)) as dialog:
             window.ctx.actions.open_repo_new_window.trigger()
+
         dialog.assert_called_once()
+
         for w in self.windows.windows():
             wait_idle(w.session)
 
@@ -324,8 +354,10 @@ class AppWindowsTests(unittest.TestCase):
 
     def test_open_in_new_window_raises_the_window_already_showing_it(self):
         a, b = self.open(self.one), self.open(self.two)
+
         with mock.patch.object(type(a), "bring_to_front") as bring:
             self.choose_in_new_window(b, self.one)
+
         bring.assert_called_once_with()
         self.assertEqual(len(self.windows.windows()), 2)
         self.assertEqual(b.session.repo.root, self.two)
@@ -344,8 +376,10 @@ class AppWindowsTests(unittest.TestCase):
         self.assertEqual(len(self.windows.windows()), 1)
         plain = self.tmp / "plain"
         plain.mkdir()
+
         with mock.patch("rzgit.ui.app_windows.QMessageBox.warning") as warning:
             self.choose_in_new_window(a, plain)
+
         warning.assert_called_once()
         self.assertEqual(len(self.windows.windows()), 1)
         self.assertEqual(a.session.repo.root, self.one)
@@ -364,9 +398,11 @@ class AppWindowsTests(unittest.TestCase):
     def test_closing_a_window_closes_only_it_and_stops_its_work(self):
         a, b = self.open(self.one), self.open(self.two)
         session = b.session
+
         with mock.patch.object(type(session), "shutdown", autospec=True,
                                side_effect=type(session).shutdown) as shutdown:
             b.close()
+
         shutdown.assert_called_once_with(session)
         self.assertEqual(self.windows.windows(), (a,))
         self.assertIsNone(self.windows.window_for(self.two))
@@ -379,8 +415,10 @@ class AppWindowsTests(unittest.TestCase):
     def test_a_closed_window_stops_its_watcher(self):
         a = self.open(self.one)
         record = self.windows._open[0]
+
         with mock.patch.object(record.watcher, "shutdown") as shutdown:
             a.close()
+
         shutdown.assert_called_once()
         self.windows.shutdown()  # after the loop: not shut down twice
         shutdown.assert_called_once()
@@ -411,8 +449,10 @@ class AppWindowsTests(unittest.TestCase):
         self.assertEqual(self.settings.last_repo, str(self.one))  # not the worktree
         a.changeEvent(QEvent(QEvent.Type.ActivationChange))  # not active: no change
         self.assertEqual(self.settings.last_repo, str(self.one))
+
         with mock.patch.object(type(a), "isActiveWindow", return_value=True):
             a.changeEvent(QEvent(QEvent.Type.ActivationChange))
+
         self.assertEqual(self.settings.last_repo, str(self.two))  # focused last
 
     # ---- recently used: activation (RZG-50) -----------------------------------
@@ -440,8 +480,10 @@ class AppWindowsTests(unittest.TestCase):
         a.ctx.actions.colour_blind.setChecked(True)
         self.assertEqual(self.theme.mode, ThemeMode.DARK)
         self.assertTrue(self.theme.colour_blind)
+
         with mock.patch.object(type(b), "isActiveWindow", return_value=True):
             b.changeEvent(QEvent(QEvent.Type.ActivationChange))
+
         self.assertTrue(b.ctx.actions.theme_modes[ThemeMode.DARK].isChecked())
         self.assertTrue(b.ctx.actions.colour_blind.isChecked())
         self.theme.set_colour_blind(False)
@@ -455,8 +497,10 @@ class AppWindowsTests(unittest.TestCase):
         first.close()
         again = self.open(self.one)
         self.assertEqual(again.size().toTuple(), (600, 420))
+
         with mock.patch.object(QScreen, "availableGeometry", return_value=WIDE_AREA):
             other = self.open(self.two)
+
         self.assertEqual(other.size().toTuple(), (800, 500))
 
     def test_a_new_window_isnt_maximized_like_the_saved_one(self):
@@ -475,8 +519,10 @@ class AppWindowsTests(unittest.TestCase):
     def test_a_new_window_is_a_quarter_of_the_screen_beside_the_one_it_came_from(self):
         a = self.open(self.one)
         a.move(40, 30)
+
         with mock.patch.object(QScreen, "availableGeometry", return_value=WIDE_AREA):
             b = self.open(self.two, from_window=a)
+
         step = a.style().pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight)
         self.assertEqual(b.size().toTuple(), (800, 500))
         self.assertEqual(b.pos().toTuple(), (a.pos().x() + step, a.pos().y() + step))
@@ -493,9 +539,11 @@ class AppWindowsTests(unittest.TestCase):
     def test_every_watcher_follows_the_app_being_active(self):
         self.open(self.one), self.open(self.two)
         watchers = [w.watcher for w in self.windows._open]
+
         with mock.patch.object(type(watchers[0]), "set_active", autospec=True) as set_active:
             self.windows._on_app_state(Qt.ApplicationState.ApplicationInactive)
             self.windows._on_app_state(Qt.ApplicationState.ApplicationActive)
+
         self.assertEqual(set_active.call_args_list,
                          [mock.call(w, False) for w in watchers]
                          + [mock.call(w, True) for w in watchers])

@@ -84,11 +84,13 @@ class FindBarTests(unittest.TestCase):
 
     def test_the_count(self):
         self.bar.field.setText("x")
+
         for args, text in (((2, 12), "3 of 12"), ((None, 12), "12 matches"),
                            ((None, 1), "1 match"), ((None, 0), find_bar.NO_RESULTS),
                            ((None, 0, True), find_bar.INVALID)):
             self.bar.set_count(*args)
             self.assertEqual(self.bar.count.text(), text)
+
         self.assertFalse(self.bar.next.isEnabled())
         self.bar.set_count(2, 10_000, more=True)
         self.assertEqual(self.bar.count.text(), "3 of 10,000+")

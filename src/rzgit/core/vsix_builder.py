@@ -78,10 +78,13 @@ def manifest(info: ExtensionInfo) -> str:
 def build_vsix(folder: Path, out: Path) -> ExtensionInfo:
     """Write the extension in ``folder`` to ``out`` as a .vsix; its identity."""
     info = extension_info(folder)
+
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as vsix:
         vsix.writestr("[Content_Types].xml", CONTENT_TYPES)
         vsix.writestr("extension.vsixmanifest", manifest(info))
+
         for name in FILES:
             if (folder / name).is_file():
                 vsix.write(folder / name, f"extension/{name}")
+
     return info

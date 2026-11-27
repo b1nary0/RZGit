@@ -33,6 +33,7 @@ def can_patch(diff: FileDiff) -> str | None:
         return "A renamed file is staged and unstaged whole."
     if any(UNREADABLE in line.text for hunk in diff.hunks for line in hunk.lines):
         return "This file has text that isn't UTF-8, so its lines can't be staged one by one."
+
     return None
 
 
@@ -67,25 +68,32 @@ def build_patch(diff: FileDiff, lines: Collection[Line], *, reverse: bool = Fals
     """
     if (reason := can_patch(diff)) is not None:
         raise GitError(reason)
+
     chosen = set(lines)
     hunks: list[str] = []
     delta = 0  # how far the side being changed has moved, from the hunks before
+
     for h, hunk in enumerate(diff.hunks):
         built = _hunk(hunk, {i for hh, i in chosen if hh == h}, reverse, delta, context)
+
         if built is not None:
             texts, hunk_delta = built
             hunks += texts
             delta += hunk_delta
+
     if not hunks:
         return None
+
     name = _quote(diff.path, "a/"), _quote(diff.path, "b/")
     head = [f"diff --git {name[0]} {name[1]}"]
+
     if new_file:
         head += [f"new file mode {mode}", "--- /dev/null", f"+++ {name[1]}"]
     elif deleted_file:
         head += [f"deleted file mode {mode}", f"--- {name[0]}", "+++ /dev/null"]
     else:
         head += [f"--- {name[0]}", f"+++ {name[1]}"]
+
     return "\n".join(head) + "\n" + "".join(hunks)
 
 
@@ -95,30 +103,39 @@ def _hunk(hunk: Hunk, chosen: set[int], reverse: bool, delta: int,
     it), and how far they move the side being changed."""
     if not chosen:
         return None
+
     entries: list[tuple[str, int]] = []  # (mark, index of the line in the hunk)
+
     for block in _blocks(hunk):
         if isinstance(block, int):
             entries.append((" ", block))
             continue
+
         removed, added = block
+
         # Pair the k-th removed line with the k-th added one, so a chosen
         # replacement lands where its old line was ("b, c" → "B, C" with only
         # b → B chosen gives "B, c").
         for k in range(max(len(removed), len(added))):
             if k < len(removed):
                 i = removed[k]
+
                 if i in chosen:
                     entries.append(("-", i))
                 elif not reverse:
                     entries.append((" ", i))  # it stays in the file the patch is applied to
+
             if k < len(added):
                 i = added[k]
+
                 if i in chosen:
                     entries.append(("+", i))
                 elif reverse:
                     entries.append((" ", i))
+
     if all(mark == " " for mark, _ in entries):
         return None
+
     # The side the patch is applied to (the base) is the file as it is: its
     # numbers are git's, and the entries hold every one of the hunk's lines on
     # it. The other side's first line is ``delta`` lines away, plus what this
@@ -129,6 +146,7 @@ def _hunk(hunk: Hunk, chosen: set[int], reverse: bool, delta: int,
     base_first = (hunk.new_start if reverse else hunk.old_start) + (base_total == 0)
     texts: list[str] = []
     moved = 0
+
     for first, end in _pieces(entries, context):
         before = entries[:first]
         old_before = sum(mark != "+" for mark, _ in before)
@@ -138,17 +156,22 @@ def _hunk(hunk: Hunk, chosen: set[int], reverse: bool, delta: int,
         old_first, new_first = (on_base - shift, on_base) if reverse else (on_base, on_base + shift)
         body: list[str] = []
         old_count = new_count = 0
+
         for mark, i in entries[first:end]:
             line = hunk.lines[i]
             body.append(f"{mark}{line.text}\n")
+
             if line.no_newline:
                 body.append(NO_NEWLINE + "\n")
+
             old_count += mark != "+"
             new_count += mark != "-"
+
         old_start = old_first - (old_count == 0)
         new_start = new_first - (new_count == 0)
         texts.append(f"@@ -{old_start},{old_count} +{new_start},{new_count} @@\n" + "".join(body))
         moved += new_count - old_count
+
     return texts, moved
 
 
@@ -157,13 +180,16 @@ def _pieces(entries: list[tuple[str, int]], context: int | None) -> list[tuple[i
     context lines around each change: one range for all when it's None."""
     if context is None:
         return [(0, len(entries))]
+
     changed = [j for j, (mark, _) in enumerate(entries) if mark != " "]
     pieces: list[tuple[int, int]] = []
     first = max(0, changed[0] - context)
+
     for prev, nxt in zip(changed, changed[1:]):
         if nxt - prev - 1 > 2 * context:
             pieces.append((first, prev + context + 1))
             first = nxt - context
+
     pieces.append((first, min(len(entries), changed[-1] + context + 1)))
     return pieces
 
@@ -174,11 +200,13 @@ def _blocks(hunk: Hunk) -> list[int | tuple[list[int], list[int]]]:
     blocks: list[int | tuple[list[int], list[int]]] = []
     removed: list[int] = []
     added: list[int] = []
+
     for i, line in enumerate(hunk.lines):
         if line.kind is LineKind.CONTEXT:
             if removed or added:
                 blocks.append((removed, added))
                 removed, added = [], []
+
             blocks.append(i)
         elif line.kind is LineKind.REMOVED and not added:
             removed.append(i)
@@ -187,8 +215,10 @@ def _blocks(hunk: Hunk) -> list[int | tuple[list[int], list[int]]]:
             removed, added = [i], []
         else:
             added.append(i)
+
     if removed or added:
         blocks.append((removed, added))
+
     return blocks
 
 
@@ -196,8 +226,10 @@ def _quote(path: str, prefix: str) -> str:
     """``prefix + path``, quoted as git does when it holds a quote, backslash or
     control character."""
     name = prefix + path
+
     if not any(c in '"\\' or ord(c) < 0x20 or ord(c) == 0x7F for c in name):
         return name
+
     escapes = {'"': '\\"', "\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r"}
     out = "".join(escapes.get(c) or (f"\\{ord(c):03o}" if ord(c) < 0x20 or ord(c) == 0x7F
                                       else c) for c in name)

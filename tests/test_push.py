@@ -44,6 +44,7 @@ class PushArgsTests(Clones, unittest.TestCase):
 
     def test_no_merge_ref_is_an_error(self):
         command = NetworkCommand(NetworkKind.PUSH, remote="origin", branch="nowhere")
+
         with self.assertRaises(GitError):
             command.git_args(self.repo)
 
@@ -207,10 +208,12 @@ class SessionPushTests(Clones, unittest.TestCase):
         script = self.tmp / "fake-ssh"
         script.write_text("#!/bin/sh\nexec sleep 30\n")
         script.chmod(0o755)
+
         with mock.patch.dict("os.environ", {"GIT_SSH_COMMAND": str(script)}):
             self.assertIsNotNone(self.session.push())
             self.session.cancel_network()
             wait_network(self.session)
+
         self.assertEqual(self.origin(), before)
         self.assertEqual(self.rec.values("error_occurred"), [])
         self.assertEqual(self.finished, [])
@@ -246,6 +249,7 @@ class PushActionTests(unittest.TestCase):
                 mock.patch.object(self.session_type, "repo", object()), \
                 mock.patch.object(self.session_type, "network", network):
             self.session.network_changed.emit(network)
+
         push = self.actions.push
         return push.text(), push.toolTip(), push.isEnabled()
 
@@ -278,12 +282,14 @@ class PushActionTests(unittest.TestCase):
         self.actions.push_requested.connect(lambda: requested.append(True))
         pushing = NetworkCommand(NetworkKind.PUSH, remote="origin", branch="main")
         fetching = NetworkCommand(NetworkKind.FETCH)
+
         with mock.patch.object(self.session_type, "branches", (branch,)), \
                 mock.patch.object(self.session_type, "remotes", ("origin",)), \
                 mock.patch.object(self.session_type, "head", "main"), \
                 mock.patch.object(self.session_type, "repo", object()), \
                 mock.patch.object(self.session, "cancel_network") as cancel:
             push, pull, fetch = self.actions.push, self.actions.pull, self.actions.fetch
+
             with mock.patch.object(self.session_type, "network", pushing):
                 self.session.network_changed.emit(pushing)
                 self.assertEqual((push.text(), push.toolTip(), push.isEnabled()),
@@ -292,13 +298,16 @@ class PushActionTests(unittest.TestCase):
                 self.assertFalse(pull.isEnabled() or fetch.isEnabled())
                 push.trigger()
                 cancel.assert_called_once_with()
+
             with mock.patch.object(self.session_type, "network", fetching):
                 self.session.network_changed.emit(fetching)
                 self.assertEqual((push.text(), push.isEnabled()), ("Pus&h ↑1", False))
+
             with mock.patch.object(self.session_type, "network", None):
                 self.session.network_changed.emit(None)
                 self.assertTrue(push.isEnabled())
                 push.trigger()
+
             self.assertEqual(requested, [True])
             cancel.assert_called_once_with()
 

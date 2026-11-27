@@ -32,8 +32,10 @@ class AppThemeTests(unittest.TestCase):
 
     def test_every_surface_and_role_is_styled(self):
         qss = LIGHT_THEME.stylesheet()
+
         for surface in Surface:
             self.assertIn(f'[surface="{surface}"]', qss)
+
         for role in Role:
             self.assertIn(f'[role="{role}"]', qss)
 
@@ -53,20 +55,25 @@ class AppThemeTests(unittest.TestCase):
     def test_line_buttons_are_green_readable_and_outlined(self):
         for theme in THEMES:
             c = theme.colors
+
             for fill in (c.diff_line_button, c.diff_line_button_hover):
                 colour = QColor(fill)
                 self.assertTrue(colour.green() > colour.red() and colour.green() > colour.blue(),
                                 (theme.name, fill))
+
             self.assertGreaterEqual(contrast(c.diff_line_button_text, c.diff_line_button), 4.5,
                                     theme.name)
+
             for background in (c.content_bg, c.diff_added_bg, c.diff_removed_bg):
                 self.assertGreaterEqual(contrast(c.diff_line_button_border, background), 3,
                                         (theme.name, background))
+
         self.assertEqual(DARK_THEME.colors.diff_line_button_border, "#ffffff")
 
     def test_selected_lines_are_a_stronger_shade_and_readable(self):
         for theme in THEMES:
             c = theme.colors
+
             for plain, selected in ((c.diff_added_bg, c.diff_added_selected_bg),
                                     (c.diff_removed_bg, c.diff_removed_selected_bg)):
                 self.assertGreaterEqual(contrast(plain, selected), 1.1, (theme.name, selected))
@@ -76,6 +83,7 @@ class AppThemeTests(unittest.TestCase):
     def test_every_kind_of_text_is_the_default_size_unless_overridden(self):
         for theme in THEMES + (LIGHT_CB_THEME, DARK_CB_THEME):
             self.assertEqual({theme.fonts.point_size(k) for k in FontKind}, {10}, theme.name)
+
         fonts = dataclasses.replace(LIGHT_THEME.fonts, default_point_size=11, tab_point_size=7)
         self.assertEqual(fonts.point_size(FontKind.TAB), 7)
         self.assertEqual({fonts.point_size(k) for k in FontKind if k is not FontKind.TAB}, {11})
@@ -100,8 +108,10 @@ class AppThemeTests(unittest.TestCase):
             "U": status.conflict,
             "?": status.untracked,
         }
+
         for code, colour in expected.items():
             self.assertEqual(status.for_code(code), colour, code)
+
         self.assertIsNone(status.for_code("X"))
         self.assertIsNone(status.for_code(" "))
 
@@ -118,8 +128,10 @@ class AppThemeTests(unittest.TestCase):
         text readable on it, a visible line under the row."""
         for theme in ALL_THEMES:
             c = theme.colors
+
             for other in (c.sidebar_bg, c.content_bg, c.header_bg):
                 self.assertGreaterEqual(contrast(c.column_header_bg, other), 1.05, (theme.name, other))
+
             self.assertGreaterEqual(contrast(c.column_header_text, c.column_header_bg), 7, theme.name)
             self.assertGreater(contrast(c.column_header_text_hover, c.column_header_bg),
                                contrast(c.column_header_text, c.column_header_bg), theme.name)
@@ -133,8 +145,10 @@ class AppThemeTests(unittest.TestCase):
         """RZG-53: ΔE 3 from both list backgrounds; text at least 7:1 on it."""
         for theme in ALL_THEMES:
             c = theme.colors
+
             for other in (c.sidebar_bg, c.content_bg):
                 self.assertGreaterEqual(delta_e(c.group_header_bg, other), 3, (theme.name, other))
+
             self.assertGreaterEqual(contrast(c.group_header_text, c.group_header_bg), 7, theme.name)
 
     def test_palette_and_mono_font(self):
@@ -154,6 +168,7 @@ class UpstreamCountTests(unittest.TestCase):
     def test_readable_on_the_bar_and_on_a_hovered_or_pressed_button(self):
         for theme in ALL_THEMES:
             c = theme.colors
+
             for name in ("upstream_behind", "upstream_ahead"):
                 for background in ("toolbar_bg", "button_hover", "button_pressed"):
                     self.assertGreaterEqual(contrast(getattr(c, name), getattr(c, background)),
@@ -162,6 +177,7 @@ class UpstreamCountTests(unittest.TestCase):
     def test_a_count_stands_out_from_its_label(self):
         for theme in ALL_THEMES:
             c = theme.colors
+
             for name in ("upstream_behind", "upstream_ahead"):
                 self.assertGreaterEqual(min_delta_e(getattr(c, name), c.text), 12,
                                         (theme.name, name))
@@ -170,6 +186,7 @@ class UpstreamCountTests(unittest.TestCase):
         for theme in THEMES:
             c = theme.colors
             self.assertGreaterEqual(delta_e(c.upstream_behind, c.upstream_ahead), 15, theme.name)
+
         for _base, variant in VARIANTS:  # however the colours are seen
             c = variant.colors
             self.assertGreaterEqual(min_delta_e(c.upstream_behind, c.upstream_ahead), 30,
@@ -199,6 +216,7 @@ class ColourBlindThemeTests(unittest.TestCase):
             changed = {name for name, value in dataclasses.asdict(variant.colors).items()
                        if value != getattr(base.colors, name)}
             self.assertLessEqual(changed, CB_COLOURS, variant.name)
+
             for name in ("added", "deleted", "modified", "conflict"):
                 self.assertNotEqual(getattr(variant.status, name), getattr(base.status, name))
 
@@ -217,45 +235,57 @@ class ColourBlindThemeTests(unittest.TestCase):
     def test_kinds_stay_apart_under_every_kind_of_colour_vision(self):
         for _base, variant in VARIANTS:
             s, c = variant.status, variant.colors
+
             for a, b, minimum in STATUS_PAIRS:
                 for vision in VISIONS:
                     self.assertGreaterEqual(delta_e(getattr(s, a), getattr(s, b), vision),
                                             minimum, (variant.name, a, b, vision))
+
             for a, b in DIFF_PAIRS:
                 self.assertGreaterEqual(min_delta_e(getattr(c, a), getattr(c, b)), 20,
                                         (variant.name, a, b))
+
             for name in ("diff_added_bg", "diff_removed_bg"):  # a changed line vs context
                 self.assertGreaterEqual(min_delta_e(getattr(c, name), c.content_bg), 8,
                                         (variant.name, name))
+
             self.assertGreaterEqual(min_delta_e(c.warning, c.text_muted), 20, variant.name)
+
             for name, colour in dataclasses.asdict(s).items():  # not mistaken for plain text
                 self.assertGreaterEqual(min_delta_e(colour, c.text), 12, (variant.name, name))
 
     def test_contrast_is_at_least_the_base_themes(self):
         for base, variant in VARIANTS:
             s, c, bc = variant.status, variant.colors, base.colors
+
             for background in ("sidebar_bg", "content_bg", "selection"):
                 bg = getattr(c, background)
                 floor = max(3, min(contrast(v, bg) for v in dataclasses.asdict(base.status).values()))
+
                 for name, colour in dataclasses.asdict(s).items():
                     self.assertGreaterEqual(contrast(colour, bg), floor,
                                             (variant.name, name, background))
+
             for kind in ("bg", "word", "selected_bg"):
                 added, removed = f"diff_added_{kind}", f"diff_removed_{kind}"
                 floor = min(contrast(bc.text, getattr(bc, added)),
                             contrast(bc.text, getattr(bc, removed)))
+
                 for name in (added, removed):
                     self.assertGreaterEqual(contrast(c.text, getattr(c, name)), floor,
                                             (variant.name, name))
+
             self.assertGreaterEqual(contrast(c.warning, c.content_bg),
                                     contrast(bc.warning, bc.content_bg), variant.name)
 
     def test_line_buttons_are_readable_and_outlined(self):
         for _base, variant in VARIANTS:
             c = variant.colors
+
             for fill in (c.diff_line_button, c.diff_line_button_hover):
                 self.assertGreaterEqual(contrast(c.diff_line_button_text, fill), 4,
                                         (variant.name, fill))
+
             for background in (c.content_bg, c.diff_added_bg, c.diff_removed_bg):
                 self.assertGreaterEqual(contrast(c.diff_line_button_border, background), 3,
                                         (variant.name, background))
@@ -263,6 +293,7 @@ class ColourBlindThemeTests(unittest.TestCase):
     def test_selected_lines_are_a_stronger_shade_and_readable(self):
         for _base, variant in VARIANTS:
             c = variant.colors
+
             for plain, selected in ((c.diff_added_bg, c.diff_added_selected_bg),
                                     (c.diff_removed_bg, c.diff_removed_selected_bg)):
                 self.assertGreaterEqual(contrast(plain, selected), 1.1, (variant.name, selected))
@@ -277,15 +308,18 @@ class RowStripeTests(unittest.TestCase):
     def test_the_four_row_backgrounds_stay_apart(self):
         for theme in ALL_THEMES:
             c = theme.colors
+
             with self.subTest(theme.name):
                 self.assertGreaterEqual(delta_e(c.row_alt_bg, c.content_bg), 3.5)
                 self.assertGreaterEqual(delta_e(c.row_alt_bg, c.content_selection), 5)
+
                 for row in (c.content_bg, c.row_alt_bg, c.content_selection):
                     self.assertGreaterEqual(delta_e(c.content_hover, row), 3, row)
 
     def test_text_on_a_stripe_keeps_its_contrast(self):
         for theme in ALL_THEMES:
             c = theme.colors
+
             with self.subTest(theme.name):
                 self.assertGreaterEqual(contrast(c.text, c.row_alt_bg), 7)
                 self.assertGreaterEqual(contrast(c.text_muted, c.row_alt_bg), 2.9)
@@ -304,12 +338,14 @@ class GraphLaneTests(unittest.TestCase):
     def test_eight_valid_colours_in_every_theme(self):
         for theme in ALL_THEMES:
             self.assertEqual(len(theme.graph.lanes), 8, theme.name)
+
             for colour in theme.graph.lanes:
                 self.assertRegex(colour, r"^#[0-9a-f]{6}$", theme.name)
 
     def test_a_line_shows_on_every_row_background(self):
         for theme in ALL_THEMES:
             c = theme.colors
+
             for colour in theme.graph.lanes:
                 with self.subTest(theme.name, colour=colour):
                     self.assertGreaterEqual(contrast(colour, c.content_bg), 3)
@@ -320,11 +356,13 @@ class GraphLaneTests(unittest.TestCase):
         for theme in THEMES:
             for a, b in self.neighbours(theme.graph.lanes):
                 self.assertGreaterEqual(delta_e(a, b), 20, (theme.name, a, b))
+
             self.assertEqual(len(set(theme.graph.lanes)), 8, theme.name)
 
     def test_neighbouring_colours_stay_apart_under_every_kind_of_colour_vision(self):
         for base, variant in VARIANTS:
             self.assertNotEqual(variant.graph, base.graph)
+
             for a, b in self.neighbours(variant.graph.lanes):
                 self.assertGreaterEqual(min_delta_e(a, b), 12, (variant.name, a, b))
                 self.assertGreaterEqual(delta_e(a, b), 20, (variant.name, a, b))
@@ -350,13 +388,16 @@ class RefLabelTokenTests(unittest.TestCase):
     def test_valid_colours(self):
         for theme in ALL_THEMES:
             g = theme.graph
+
             for colour in (g.tag_fill, g.tag_border, g.stash_fill, g.stash_border):
                 self.assertRegex(colour, r"^#[0-9a-f]{6}$", theme.name)
+
             self.assertTrue(0 < g.label_fill_alpha < 255, theme.name)
 
     def test_text_is_readable_on_every_label(self):
         for theme in ALL_THEMES:
             c = theme.colors
+
             for under in (c.content_bg, c.row_alt_bg):
                 for fill in self.fills(theme, under):
                     with self.subTest(theme.name, fill=fill):
@@ -365,6 +406,7 @@ class RefLabelTokenTests(unittest.TestCase):
     def test_borders_show(self):
         for theme in ALL_THEMES:
             g, c = theme.graph, theme.colors
+
             for border in (g.tag_border, g.stash_border, c.text_muted):  # text_muted: "+N"
                 for under in (c.content_bg, c.row_alt_bg):
                     with self.subTest(theme.name, border=border, under=under):
@@ -384,6 +426,7 @@ class DarkThemeTests(unittest.TestCase):
 
     def test_backgrounds_are_dark(self):
         c = DARK_THEME.colors
+
         for name in ("menubar_bg", "toolbar_bg", "tab_bg", "header_bg", "sidebar_bg",
                      "content_bg", "button_bg", "tooltip_bg", "diff_added_bg",
                      "diff_removed_bg", "diff_hunk_bg", "diff_filler_bg",
@@ -392,14 +435,18 @@ class DarkThemeTests(unittest.TestCase):
 
     def test_text_is_readable(self):
         c = DARK_THEME.colors
+
         for background in (c.sidebar_bg, c.content_bg, c.header_bg, c.selection):
             self.assertGreaterEqual(contrast(c.text, background), 7, background)
+
         for background in (c.sidebar_bg, c.content_bg, c.header_bg):
             self.assertGreaterEqual(contrast(c.text_muted, background), 4.5, background)
+
         # The image's muted grey on a selected row: a little under 4.5, kept.
         self.assertGreaterEqual(contrast(c.text_muted, c.selection), 4)
         self.assertGreaterEqual(contrast(c.accent_text, c.accent), 4.5)
         self.assertGreaterEqual(contrast(c.diff_hunk_text, c.diff_hunk_bg), 4.5)
+
         for background in (c.diff_added_bg, c.diff_removed_bg, c.diff_added_word,
                            c.diff_removed_word, c.diff_added_selected_bg,
                            c.diff_removed_selected_bg):
@@ -407,9 +454,11 @@ class DarkThemeTests(unittest.TestCase):
 
     def test_status_colours_are_readable_and_distinct(self):
         status, c = DARK_THEME.status, DARK_THEME.colors
+
         for name, colour in dataclasses.asdict(status).items():
             for background in (c.sidebar_bg, c.content_bg, c.selection):
                 self.assertGreaterEqual(contrast(colour, background), 3, (name, background))
+
         main = (status.modified, status.added, status.deleted, status.renamed,
                 status.conflict, status.untracked)
         self.assertEqual(len(set(main)), len(main))
@@ -422,12 +471,16 @@ class FloatingButtonTests(unittest.TestCase):
     def test_it_stands_apart_from_the_rows_and_its_text_reads(self):
         for theme in ALL_THEMES:
             c = theme.colors
+
             with self.subTest(theme.name):
                 for row in (c.content_bg, c.row_alt_bg, c.content_hover):
                     self.assertGreaterEqual(delta_e(c.floating_button_bg, row), 3)
+
                 self.assertGreaterEqual(delta_e(c.floating_button_hover, c.floating_button_bg), 3)
+
                 for fill in (c.floating_button_bg, c.floating_button_hover):
                     self.assertGreaterEqual(contrast(c.floating_button_text, fill), 4.5)
+
                 self.assertGreaterEqual(contrast(c.floating_button_border, c.floating_button_bg), 1.5)
 
 
@@ -441,8 +494,10 @@ class FindMatchColourTests(unittest.TestCase):
     def test_text_reads_on_it_and_it_stands_apart_under_every_vision(self):
         for theme in ALL_THEMES:
             c = theme.colors
+
             with self.subTest(theme.name):
                 self.assertGreaterEqual(contrast(c.text, c.diff_find_match), 4.5)
+
                 for name in self.BACKGROUNDS:
                     self.assertGreaterEqual(min_delta_e(c.diff_find_match, getattr(c, name)), 6,
                                             name)
@@ -451,6 +506,7 @@ class FindMatchColourTests(unittest.TestCase):
         """History's filter fills its matches over the rows too (RZG-88)."""
         for theme in ALL_THEMES:
             c = theme.colors
+
             with self.subTest(theme.name):
                 for name in ("row_alt_bg", "content_hover", "content_selection"):
                     self.assertGreaterEqual(min_delta_e(c.diff_find_match, getattr(c, name)), 6,
@@ -459,6 +515,7 @@ class FindMatchColourTests(unittest.TestCase):
     def test_the_current_matchs_outline_shows_on_everything_under_it(self):
         for theme in ALL_THEMES:
             c = theme.colors
+
             with self.subTest(theme.name):
                 for name in ("diff_find_match", *self.BACKGROUNDS):
                     self.assertGreaterEqual(contrast(c.diff_find_current, getattr(c, name)), 3,
