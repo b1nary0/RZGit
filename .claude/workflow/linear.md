@@ -10,6 +10,7 @@ Per repository, never synced. The shared rules (archiving, the API key, views, e
   - **App Architecture**: architecture work.
   - **UI**: look and feel.
   - **Code Integrity**: enforcing code conventions and correctness checks: lint rules, static checks, and tests that guard the rules in CLAUDE.md and `docs/ARCHITECTURE.md`.
+  - **Performance**: redundant work, memory and responsiveness, measured against ARCHITECTURE §9's targets (design case: 100k commits loaded).
 
 ## Writing an issue
 
