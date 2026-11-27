@@ -9,6 +9,7 @@ Per repository, never synced. The shared rules (archiving, the API key, views, e
   - **Core Workflow**: the everyday features. Its description holds the agreed per-issue workflow (its "Notes" section) and is the source of truth for it.
   - **App Architecture**: architecture work.
   - **UI**: look and feel.
+  - **Code Integrity**: enforcing code conventions and correctness checks: lint rules, static checks, and tests that guard the rules in CLAUDE.md and `docs/ARCHITECTURE.md`.
 
 ## Writing an issue
 
@@ -24,6 +25,15 @@ Per repository, never synced. The shared rules (archiving, the API key, views, e
   6. Detail for agents (plans, file lists, logs) goes last, in a collapsible section named **Notes**: `+++ Notes` … `+++`. Never "Agent notes".
 - **A placeholder** ("we'll discuss it later") says so, and lists what is to be discussed instead of "Done when".
 - **Images** the user shares are never attached to issues. Record what you derive from them as text.
+
+## Priorities
+
+- **A priority pass whenever issues are created or work moves on** (an issue starts, lands, or a wave of the work graph begins). Set a priority on each new issue and re-check its neighbours:
+  - Urgent: issues In Progress
+  - High: the next wave of the work graph, and bugs that lose data or break input
+  - Medium: planned features and fixes with no hard order
+  - Low: held, speculative or cleanup (a held graph node, RZG-81)
+  - An epic takes its highest child's priority. Done and Canceled issues keep what they had.
 
 ## Working an issue
 
