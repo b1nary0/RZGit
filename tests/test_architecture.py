@@ -9,11 +9,21 @@ from pathlib import Path
 
 PACKAGE = "rzgit"
 SRC = Path(__file__).resolve().parent.parent / "src" / PACKAGE
+DOC = SRC.parent.parent / "docs" / "ARCHITECTURE.md"
 
-# Lower layers first; a module may import only its own layer or lower ones.
+# Lower layers first; a module may import only its own layer or lower ones. A tuple is one
+# layer: its modules may import each other. Every module and package directly under ui/
+# must be here (spec §2), and §2's diagram must list the same order.
 TOP_LAYERS = ("git", "core", "ui", "app")
-UI_LAYERS = ("theme", "app_icon", "widgets", "save_dialog", "app_actions", "panels", "layout",
-             "branch_dialogs", "main_window", "app_windows")
+UI_LAYERS: tuple[str | tuple[str, ...], ...] = (
+    "theme", "app_icon", "widgets", "save_dialog", "settings_window",
+    ("vscode_launcher", "vscode_extension_installer", "vscode_definition", "vscode"),
+    "app_actions", "panels", "layout",
+    ("branch_dialogs", "stash_dialogs", "pull_dialogs", "push_dialogs", "worktree_dialogs",
+     "recent_repos_menu"),
+    "commit_window", "main_window", "app_windows",
+)
+UNLISTED = -2  # a ui module with no layer: a violation
 
 
 # ---- collecting imports ------------------------------------------------------
@@ -64,8 +74,20 @@ def _within(name: str, prefix: str) -> bool:
     return name == prefix or name.startswith(prefix + ".")
 
 
+def _ui_layers(layers=UI_LAYERS) -> dict[str, int]:
+    """Each ui module's layer index; a group's modules share one."""
+    return {name: i for i, layer in enumerate(layers)
+            for name in ((layer,) if isinstance(layer, str) else layer)}
+
+
+def _layer_name(index: int) -> str:
+    layer = UI_LAYERS[index]
+    return layer if isinstance(layer, str) else "(" + ", ".join(layer) + ")"
+
+
 def _layer(name: str) -> tuple[int, int] | None:
-    """(top layer, ui layer) of one of our modules; None for anything else."""
+    """(top layer, ui layer) of one of our modules; None for anything else. The ui
+    layer is -1 outside ui/ (and for ui/ itself), UNLISTED for a ui module with none."""
     parts = name.split(".")
 
     if parts[0] != PACKAGE or len(parts) < 2 or parts[1] not in TOP_LAYERS:
@@ -73,10 +95,10 @@ def _layer(name: str) -> tuple[int, int] | None:
 
     top = TOP_LAYERS.index(parts[1])
 
-    if parts[1] == "ui" and len(parts) > 2 and parts[2] in UI_LAYERS:
-        return top, UI_LAYERS.index(parts[2])
+    if parts[1] == "ui" and len(parts) > 2:
+        return top, _ui_layers().get(parts[2], UNLISTED)
 
-    return top, -1  # -1: not inside a ui sub-layer (or not in ui at all)
+    return top, -1
 
 
 def _is_panel_module(name: str) -> bool:
@@ -91,6 +113,9 @@ def violations(modules: dict[str, set[str]]) -> list[str]:
             found.append(f"{module} imports {imported}: {rule}")
 
         here = _layer(module)
+
+        if here is not None and here[1] == UNLISTED:
+            found.append(f"{module}: ui module has no layer in UI_LAYERS (spec §2)")
 
         for name in sorted(imports):
             if _within(module, f"{PACKAGE}.git") and _within(name, "PySide6"):
@@ -115,12 +140,38 @@ def violations(modules: dict[str, set[str]]) -> list[str]:
             if here is None or there is None:
                 continue
 
-            if there[0] > here[0]:
+            if there[1] == UNLISTED:
+                bad("ui module has no layer in UI_LAYERS (spec §2)", name)
+            elif there[0] > here[0]:
                 bad(f"{TOP_LAYERS[there[0]]}/ is above {TOP_LAYERS[here[0]]}/", name)
             elif here[0] == there[0] and here[1] >= 0 and there[1] > here[1]:
-                bad(f"ui {UI_LAYERS[there[1]]} is above ui {UI_LAYERS[here[1]]}", name)
+                bad(f"ui {_layer_name(there[1])} is above ui {_layer_name(here[1])}", name)
 
     return found
+
+
+def doc_ui_layers(doc: str) -> tuple[str | tuple[str, ...], ...]:
+    """The ui order §2's diagram gives: from "ui/    widgets." to the next "↑" line,
+    ``a → b/ → (c, d)``; a trailing "/" (a package) is dropped."""
+    lines = doc.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip().startswith("ui/    widgets."))
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == "↑")
+    text = " ".join(lines[start:end]).split("widgets.", 1)[1]
+    layers: list[str | tuple[str, ...]] = []
+
+    for item in (part.strip() for part in text.split("→")):
+        if item.startswith("("):
+            layers.append(tuple(n.strip() for n in item.strip("()").split(",") if n.strip()))
+        else:
+            layers.append(item.rstrip("/"))
+
+    return tuple(layers)
+
+
+def ui_top_names(root: Path = SRC / "ui") -> set[str]:
+    """The modules and packages directly under ui/."""
+    return {p.stem for p in root.glob("*.py") if p.stem != "__init__"} | {
+        p.name for p in root.iterdir() if p.is_dir() and (p / "__init__.py").exists()}
 
 
 # ---- tests -------------------------------------------------------------------
@@ -131,6 +182,14 @@ def _check(module: str, source: str) -> list[str]:
 
 
 class ArchitectureTests(unittest.TestCase):
+    def test_every_ui_module_has_one_layer(self):
+        names = [n for layer in UI_LAYERS for n in ((layer,) if isinstance(layer, str) else layer)]
+        self.assertEqual(len(names), len(set(names)), "a ui module in two layers")
+        self.assertEqual(set(names), ui_top_names())
+
+    def test_the_spec_diagram_lists_the_same_ui_order(self):
+        self.assertEqual(doc_ui_layers(DOC.read_text(encoding="utf-8")), UI_LAYERS)
+
     def test_codebase_follows_the_rules(self):
         modules = package_imports()
         self.assertIn(f"{PACKAGE}.ui.main_window", modules)  # found the sources
@@ -195,6 +254,36 @@ class RuleTests(unittest.TestCase):
                           "ui main_window is above ui layout")
         self.assertBreaks("rzgit.ui.main_window", "from rzgit.ui.app_windows import AppWindows",
                           "ui app_windows is above ui main_window")
+        # The layers that used to go unchecked (RZG-129).
+        self.assertBreaks("rzgit.ui.panels.diff_panel",
+                          "from rzgit.ui.commit_window import CommitWindow",
+                          "ui commit_window is above ui panels")
+        self.assertBreaks("rzgit.ui.panels.history_panel",
+                          "from rzgit.ui.worktree_dialogs import WorktreeDialogs",
+                          "ui (branch_dialogs, stash_dialogs")
+        self.assertBreaks("rzgit.ui.vscode_launcher", "from rzgit.ui.app_actions import AppActions",
+                          "ui app_actions is above ui (vscode_launcher")
+        self.assertBreaks("rzgit.ui.theme.app_theme",
+                          "from rzgit.ui.settings_window import SettingsWindow",
+                          "ui settings_window is above ui theme")
+
+    def test_a_group_s_modules_may_import_each_other(self):
+        self.assertEqual(_check("rzgit.ui.vscode_definition",
+                                "from rzgit.ui.vscode_launcher import VSCodeLauncher"), [])
+        self.assertEqual(_check("rzgit.ui.vscode_launcher",
+                                "from rzgit.ui.vscode_definition import VSCodeDefinition"), [])
+
+    def test_a_ui_module_with_no_layer_is_a_violation(self):
+        self.assertBreaks("rzgit.ui.new_dialogs", "from rzgit.ui.app_actions import AppActions",
+                          "ui module has no layer")
+        self.assertBreaks("rzgit.ui.panels.panel", "from rzgit.ui.new_dialogs import NewDialogs",
+                          "ui module has no layer")
+        self.assertBreaks("rzgit.ui.new_dialogs", "", "ui module has no layer")  # imports nothing
+
+    def test_the_spec_diagram_is_read_with_its_groups(self):
+        doc = ("```\n ui/    widgets. theme/ → app_icon\n        → (a, b,\n           c) → main\n"
+               "  ↑\n```\n")
+        self.assertEqual(doc_ui_layers(doc), ("theme", "app_icon", ("a", "b", "c"), "main"))
 
     def test_relative_imports_are_resolved(self):
         self.assertEqual(

@@ -37,7 +37,12 @@ one names the sections below that it covers.
   ↑
  core/  application state. QtCore only (QObject, Signal). No widgets.
   ↑
- ui/    widgets. theme/ → app_icon → widgets/ → save_dialog → app_actions → panels/ → layout/ → branch_dialogs → main_window → app_windows
+ ui/    widgets. theme/ → app_icon → widgets/ → save_dialog → settings_window
+        → (vscode_launcher, vscode_extension_installer, vscode_definition, vscode)
+        → app_actions → panels/ → layout/
+        → (branch_dialogs, stash_dialogs, pull_dialogs, push_dialogs, worktree_dialogs,
+           recent_repos_menu)
+        → commit_window → main_window → app_windows
   ↑
  app.py composition root. The only place concrete objects are created and wired together,
         with AppWindows (§8.1), which app.py makes to build each main window's own objects.
@@ -51,7 +56,12 @@ Rules (enforced by `tests/test_architecture.py`, which reads imports with `ast`)
   `git/git_models.py` for types.
 - Imports point down the diagram: `git/` never imports `core/` or `ui/`, and `core/` never
   imports `ui/`. Inside `ui/`, a module imports only from its own or a lower layer, in the
-  order above (`app.py` may import anything).
+  order above (`app.py` may import anything). Names in parentheses are one layer, whose
+  modules may import each other: the VS Code service and its parts, and the window
+  controllers MainWindow builds.
+- Every module and package directly under `ui/` has a layer: one missing from the order is
+  a violation, so a new one has to be placed (RZG-129). `test_architecture.py` holds the
+  order as `UI_LAYERS`, and a test keeps the diagram above equal to it.
 - `ui/layout/layout_model.py` imports no Qt at all (it's plain data).
 
 The rule checker is a function, and its tests feed it small sources that break each rule,
