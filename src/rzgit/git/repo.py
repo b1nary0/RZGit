@@ -7,6 +7,7 @@ credential helpers, SSH keys and hooks all behave exactly as in a terminal.
 from __future__ import annotations
 
 import codecs
+import functools
 import os
 import re
 import subprocess
@@ -51,26 +52,138 @@ class GitError(Exception):
         self.returncode = returncode
 
 
-def _git_env() -> dict[str, str]:
+# The first git with GIT_CONFIG_COUNT, which the overrides below need (spec §4.1).
+MIN_GIT_VERSION = (2, 31)
+
+# Variables that point git at a repository: RZGit started from a hook or an alias
+# would otherwise act on that one, not the one it opened (spec §4.1).
+_REPOSITORY_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                         "GIT_COMMON_DIR", "GIT_NAMESPACE")
+
+# Commands that change the repository: they run its hooks, as in a terminal. Every
+# other command runs with none, so a read never runs one (spec §4.1).
+_HOOK_COMMANDS = frozenset({
+    "add", "apply", "branch", "clean", "commit", "fetch", "merge", "pull", "push", "rebase",
+    "reset", "restore", "rm", "stash", "switch", "worktree",
+})
+
+# Reads under a command that otherwise writes.
+_READ_FORMS = frozenset({("stash", "list"), ("worktree", "list")})
+
+# A config value git reads as a boolean (git-config(1), "boolean").
+_BOOLEAN = re.compile(r"(?i)(?:true|yes|on|false|no|off|-?\d+)")
+
+# Scopes of the user's own config, not the repository's: system, global, and the
+# command line or environment RZGit was started with.
+_USER_SCOPES = frozenset({"system", "global", "command"})
+
+
+def _subcommand(args: Sequence[str]) -> tuple[str, str]:
+    """git's command in ``args`` and the word after it ("" if none), past the
+    options before it (``--literal-pathspecs``, ``--git-dir=…``)."""
+    words = [arg for arg in args if not arg.startswith("-")]
+    return (words[0] if words else "", words[1] if len(words) > 1 else "")
+
+
+def runs_hooks(args: Sequence[str]) -> bool:
+    """Whether git runs the repository's hooks for ``args`` (spec §4.1)."""
+    command = _subcommand(args)
+    return command[0] in _HOOK_COMMANDS and command not in _READ_FORMS
+
+
+def _git_env(args: Sequence[str] = (), fsmonitor: str | None = "false") -> dict[str, str]:
+    """The environment of the git command ``args``. ``fsmonitor`` is the value
+    for ``core.fsmonitor`` (``Repo.fsmonitor``); None leaves it as configured."""
     env = os.environ.copy()
+
+    for name in _REPOSITORY_VARIABLES:
+        env.pop(name, None)
+
     env["LC_ALL"] = "C"  # stable, parseable output
     env["GIT_TERMINAL_PROMPT"] = "0"  # never block on a hidden prompt
     env["GIT_EDITOR"] = "false"  # a command that wants an editor fails instead of waiting
     # Reads write nothing: `git status` would otherwise refresh .git/index, and the
     # repo watcher would see that and refresh again (spec §4.1, §4.3).
     env["GIT_OPTIONAL_LOCKS"] = "0"
+    # The repository's own config names no command that a read runs (spec §4.1).
+    # Command scope beats the local config and whatever it includes.
+    overrides = {"log.showSignature": "false", "safe.bareRepository": "explicit"}
+
+    if fsmonitor is not None:
+        overrides["core.fsmonitor"] = fsmonitor
+
+    if not runs_hooks(args):
+        overrides["core.hooksPath"] = os.devnull
+
+    try:
+        count = int(env.get("GIT_CONFIG_COUNT") or 0)
+    except ValueError:  # git would refuse it anyway
+        count = 0
+
+    for key, value in overrides.items():  # after the environment's own, so they win
+        env[f"GIT_CONFIG_KEY_{count}"] = key
+        env[f"GIT_CONFIG_VALUE_{count}"] = value
+        count += 1
+
+    env["GIT_CONFIG_COUNT"] = str(count)
     return env
 
 
-def network_env() -> dict[str, str]:
+def network_env(args: Sequence[str] = (), fsmonitor: str = "false") -> dict[str, str]:
     """The environment of a git command that talks to a remote (spec §4.1): a
     desktop askpass, if one is set, answers ssh's prompts even without DISPLAY."""
-    env = _git_env()
+    env = _git_env(args, fsmonitor)
 
     if env.get("SSH_ASKPASS") and "SSH_ASKPASS_REQUIRE" not in env:
         env["SSH_ASKPASS_REQUIRE"] = "prefer"
 
     return env
+
+
+@functools.cache
+def git_version() -> tuple[int, int]:
+    """The installed git's (major, minor): ``git --version``, once per run."""
+    try:
+        out = subprocess.run(["git", "--version"], env=_git_env(), capture_output=True,
+                             text=True, stdin=subprocess.DEVNULL, check=True).stdout
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise GitError(f"Can't run git: {exc}") from exc
+
+    match = re.search(r"(\d+)\.(\d+)", out)
+
+    if match is None:
+        raise GitError(f"Can't tell git's version from {out.strip()!r}")
+
+    return int(match[1]), int(match[2])
+
+
+def check_git_version() -> None:
+    """Raise GitError if the installed git is older than ``MIN_GIT_VERSION``:
+    the config overrides would be ignored without a word (spec §4.1)."""
+    found = git_version()
+
+    if found < MIN_GIT_VERSION:
+        need = ".".join(map(str, MIN_GIT_VERSION))
+        raise GitError(f"RZGit needs git {need} or later (found {found[0]}.{found[1]})")
+
+
+def fsmonitor_value(cwd: str | Path) -> str:
+    """The ``core.fsmonitor`` the app runs git with in ``cwd`` (spec §4.1): a
+    boolean as set; a command only from the user's own config; else ``false``."""
+    # fsmonitor=None: read the config as set (git config runs no fsmonitor).
+    out = run_git(cwd, "config", "--show-scope", "--get", "core.fsmonitor", ok_codes=(0, 1),
+                  fsmonitor=None)
+    scope, _, value = out.rstrip("\n").partition("\t")
+
+    if not scope:  # not set
+        return "false"
+    if not value.strip():  # no value is true, an empty one false: git tells them apart
+        return run_git(cwd, "config", "--type=bool", "--get", "core.fsmonitor",
+                       fsmonitor=None).strip()
+    if _BOOLEAN.fullmatch(value.strip()):
+        return value.strip()
+
+    return value if scope in _USER_SCOPES else "false"
 
 
 def _ahead_behind(upstream: str, track: str) -> tuple[int | None, int | None]:
@@ -84,23 +197,24 @@ def _ahead_behind(upstream: str, track: str) -> tuple[int | None, int | None]:
 
 
 def run_git(
-    cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,), input: str | None = None
+    cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,), input: str | None = None,
+    fsmonitor: str | None = "false",
 ) -> str:
     """git's output as text (newlines normalised). Raises GitError for any
     exit code not in ``ok_codes``. ``input`` is written to git's stdin, which
-    is otherwise closed."""
-    return _run(cwd, args, ok_codes, text=True, input=input)
+    is otherwise closed. ``fsmonitor``: as ``_git_env``."""
+    return _run(cwd, args, ok_codes, text=True, input=input, fsmonitor=fsmonitor)
 
 
 def run_git_bytes(cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,),
-                  input: bytes | None = None) -> bytes:
+                  input: bytes | None = None, fsmonitor: str = "false") -> bytes:
     """git's output exactly as written, e.g. a diff whose CRLF line ends matter.
     ``input`` is written to git's stdin as it is."""
-    return _run(cwd, args, ok_codes, text=False, input=input)
+    return _run(cwd, args, ok_codes, text=False, input=input, fsmonitor=fsmonitor)
 
 
 def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *, text: bool,
-         input: str | bytes | None = None):
+         input: str | bytes | None = None, fsmonitor: str | None = "false"):
     # With no input, stdin is closed: git can never wait on the app's terminal.
     stdin = {"input": input} if input is not None else {"stdin": subprocess.DEVNULL}
 
@@ -108,7 +222,7 @@ def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *, t
         proc = subprocess.run(
             ["git", *args],
             cwd=cwd,
-            env=_git_env(),
+            env=_git_env(args, fsmonitor),
             capture_output=True,
             text=text,
             # git writes paths and messages as UTF-8, whatever the platform's locale.
@@ -142,11 +256,16 @@ def _search_record(record: str) -> tuple[Commit, str, str, str]:
 
 
 class Repo:
+    # ``core.fsmonitor`` for this repository's git commands (spec §4.1).
+    fsmonitor = "false"
+
     def __init__(self, path: str | Path):
         path = Path(path).expanduser()
 
         if not path.is_dir():
             raise GitError(f"Not a directory: {path}")
+
+        check_git_version()
 
         # One process: the top level, and the dirs that tell a linked worktree (spec §6.3).
         out = run_git(path, "rev-parse", "--show-toplevel", "--path-format=absolute",
@@ -159,9 +278,17 @@ class Repo:
         self.worktree_name = git_dir.name if linked else self.root.name
         self.main_root = (common_dir.parent if linked and common_dir.name == ".git"
                           else self.root)
+        self.fsmonitor = fsmonitor_value(self.root)
 
-    def git(self, *args: str) -> str:
-        return run_git(self.root, *args)
+    def git(self, *args: str, ok_codes: Collection[int] = (0,), input: str | None = None) -> str:
+        """``run_git`` in this repository, with its ``fsmonitor``."""
+        return run_git(self.root, *args, ok_codes=ok_codes, input=input, fsmonitor=self.fsmonitor)
+
+    def git_bytes(self, *args: str, ok_codes: Collection[int] = (0,),
+                  input: bytes | None = None) -> bytes:
+        """``run_git_bytes`` in this repository, with its ``fsmonitor``."""
+        return run_git_bytes(self.root, *args, ok_codes=ok_codes, input=input,
+                             fsmonitor=self.fsmonitor)
 
     @property
     def name(self) -> str:
@@ -243,7 +370,7 @@ class Repo:
         """
         try:
             return subprocess.Popen(
-                ["git", *args], cwd=self.root, env=network_env(),
+                ["git", *args], cwd=self.root, env=network_env(args, self.fsmonitor),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
@@ -305,8 +432,9 @@ class Repo:
         args = ["git", "log", str(order), f"--format={fmt}"]
 
         try:
-            proc = subprocess.Popen(args, cwd=self.root, env=_git_env(), stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            proc = subprocess.Popen(args, cwd=self.root, env=_git_env(args[1:], self.fsmonitor),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE)
         except OSError as exc:
             raise GitError(f"Can't run git in {self.root}: {exc.strerror or exc}") from exc
 
@@ -459,7 +587,7 @@ class Repo:
         if not paths:
             return set()
 
-        out = run_git(self.root, "check-ignore", "-z", "--stdin", ok_codes=(0, 1),
+        out = self.git("check-ignore", "-z", "--stdin", ok_codes=(0, 1),
                       input="\0".join(paths) + "\0")
         return {p for p in out.split("\0") if p}
 
@@ -501,7 +629,7 @@ class Repo:
         editor opens. Hooks run; one that fails raises GitError with its output.
         Only surrounding blank lines and trailing spaces are cleaned up, so a
         line starting with "#" is kept."""
-        run_git(self.root, "commit", "-q", "--cleanup=whitespace", "-F", "-", input=message)
+        self.git("commit", "-q", "--cleanup=whitespace", "-F", "-", input=message)
 
     # Branches (spec §4.1, "Branch commands"). Names are git's to check.
 
@@ -621,7 +749,7 @@ class Repo:
 
     def config_value(self, key: str) -> str | None:
         """``key``'s value in git's config, or None if it isn't set."""
-        out = run_git(self.root, "config", "--get", key, ok_codes=(0, 1))
+        out = self.git("config", "--get", key, ok_codes=(0, 1))
         return out.rstrip("\n") if out else None
 
     def pull_rebases(self, branch: str) -> bool:
@@ -663,7 +791,7 @@ class Repo:
     def amend(self, message: str) -> None:
         """Replace HEAD's commit with the staged changes (if any) and ``message``,
         cleaned up as by ``commit``. git keeps the author and author date."""
-        run_git(self.root, "commit", "-q", "--amend", "--cleanup=whitespace", "-F", "-",
+        self.git("commit", "-q", "--amend", "--cleanup=whitespace", "-F", "-",
                 input=message)
 
     def apply(self, patch: str, *, cached: bool = False, reverse: bool = False) -> None:
@@ -678,7 +806,7 @@ class Repo:
         if reverse:
             args.append("--reverse")
 
-        run_git_bytes(self.root, *args, "-", input=patch.encode("utf-8"))
+        self.git_bytes(*args, "-", input=patch.encode("utf-8"))
 
     def staged_as_empty_new_file(self, path: str) -> bool:
         """The index holds ``path`` as a new file (not in HEAD) with nothing in it."""
@@ -734,7 +862,7 @@ class Repo:
             case _:
                 raise ValueError(f"not a diff source: {source!r}")
 
-        raw = run_git_bytes(self.root, *args, ok_codes=ok_codes)
+        raw = self.git_bytes(*args, ok_codes=ok_codes)
 
         if source is DiffSource.UNTRACKED and not raw:
             # Exit code 1 also means "can't read it"; a readable file always has a header.
@@ -744,14 +872,17 @@ class Repo:
 
 
 # Plain output whatever the user's config says; -M: show renames as renames.
-_DIFF_OPTIONS = ("--no-color", "--no-ext-diff", "-M")
+# --no-textconv: a diff driver the repository's config names doesn't run (spec §4.1).
+_DIFF_OPTIONS = ("--no-color", "--no-ext-diff", "--no-textconv", "-M")
 _HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def list_worktrees(common_dir: str | Path) -> list[Worktree]:
     """The worktrees of the repository whose common dir is ``common_dir``. Run
     there, so it works whichever worktree is gone (spec §4.4)."""
-    return parse_worktrees(run_git(common_dir, "worktree", "list", "--porcelain", "-z"))
+    # --git-dir: safe.bareRepository=explicit refuses a bare common dir found from cwd.
+    return parse_worktrees(run_git(common_dir, f"--git-dir={common_dir}", "worktree", "list",
+                                   "--porcelain", "-z"))
 
 
 def parse_worktrees(out: str) -> list[Worktree]:

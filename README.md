@@ -20,6 +20,8 @@ so your existing config, credential helpers, SSH keys and hooks just work.
 
 ## Setup
 
+RZGit needs git 2.31 or later.
+
 PySide6 comes from the system (`dnf install python3-pyside6`). The virtualenv
 shares it via `--system-site-packages` and installs this project in editable
 mode:

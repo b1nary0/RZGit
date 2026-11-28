@@ -614,6 +614,34 @@ class RepoSession(QObject):
 - **Reads write nothing.** Git runs with `GIT_OPTIONAL_LOCKS=0`, so `git status` doesn't
   refresh `.git/index` behind the app's back. **Why:** the watcher (§4.3) would see that
   write and refresh again, for ever.
+- **A repository's own config runs nothing on reads** (RZG-119). A downloaded folder is
+  the user's own, so git trusts its `.git/config`, which can name commands that git
+  runs on `status`, `log` or `diff`. Every git process (`_git_env()`) carries
+  command-scope overrides (`GIT_CONFIG_COUNT`, added after any the environment already
+  has), which beat the local config and whatever it includes:
+  - `core.fsmonitor`: read once at open (`git config --show-scope --get`). A boolean
+    is kept, whatever set it; a command is kept only from the global or system config
+    (the user's own, e.g. Watchman); a command from the repository's config becomes
+    `false`. Calls not made through a `Repo` (another worktree's status) use `false`.
+  - `log.showSignature=false`: the app never shows signatures, so `gpg.program` never
+    runs.
+  - `safe.bareRepository=explicit`: a bare-layout folder inside a clone can't be
+    opened as a repository. `list_worktrees` passes `--git-dir` for a bare main
+    repository.
+  - `core.hooksPath=/dev/null` unless the command is one that writes
+    (`_HOOK_COMMANDS`: commit, merge, rebase, switch, push, pull, add, reset, stash,
+    `worktree add`, …). Hooks run as in a terminal on what the user does, never on a
+    read (a worktree `git diff` refreshes the index and would run `post-index-change`).
+  - Diffs pass `--no-textconv`, so a `diff.<driver>.textconv` doesn't run (until a
+    trusted-repository check, RZG-122, can allow it).
+
+  The repository variables of the app's own environment (`GIT_DIR`, `GIT_WORK_TREE`,
+  `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`) are
+  dropped, so RZGit started from a hook acts on the repository it opened. A filter
+  (`filter.<driver>.clean`) can't be turned off by name: that needs RZG-122.
+  **git 2.31 or later** (the first with `GIT_CONFIG_COUNT`): `Repo()` checks
+  `git --version` once per run and refuses an older git ("RZGit needs git 2.31 or
+  later (found X)"), since the overrides would be ignored silently.
 - **Worktrees** aren't a session part: each window's `WorktreeReader` reads them (§4.4).
 - **Remotes** (RZG-62) are a part, `Refresh.REMOTES`, in `Refresh.ALL`, after the count:
   `Repo.remotes()` (`git remote`) gives their names, in git's order, as
