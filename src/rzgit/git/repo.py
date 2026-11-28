@@ -215,44 +215,72 @@ def run_git_bytes(cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,),
 
 def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *, text: bool,
          input: str | bytes | None = None, fsmonitor: str | None = "false"):
+    if isinstance(input, str):  # a path or message from git goes back as it came
+        input = input.encode("utf-8", "surrogateescape")
+
     # With no input, stdin is closed: git can never wait on the app's terminal.
     stdin = {"input": input} if input is not None else {"stdin": subprocess.DEVNULL}
 
     try:
-        proc = subprocess.run(
-            ["git", *args],
-            cwd=cwd,
-            env=_git_env(args, fsmonitor),
-            capture_output=True,
-            text=text,
-            # git writes paths and messages as UTF-8, whatever the platform's locale.
-            encoding="utf-8" if text else None,
-            **stdin,
-        )
+        proc = subprocess.run(["git", *args], cwd=cwd, env=_git_env(args, fsmonitor),
+                              capture_output=True, **stdin)
     except OSError as exc:  # missing cwd, git not installed, …
         raise GitError(f"Can't run git in {cwd}: {exc.strerror or exc}") from exc
 
     if proc.returncode not in ok_codes:
-        out, err = (proc.stdout, proc.stderr) if text else (
-            proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace"))
+        out, err = display_text(_decode(proc.stdout)), display_text(_decode(proc.stderr))
         # Some failures (a hook, "nothing to commit") explain themselves on stdout.
         raise GitError(
             err.strip() or out.strip() or f"git {' '.join(args)} failed",
             proc.returncode,
         )
 
-    return proc.stdout
+    return _decode(proc.stdout) if text else proc.stdout
+
+
+def _decode(raw: bytes) -> str:
+    """git's output as text (spec §4.1, "Output decoding"). git writes UTF-8
+    whatever the locale; a byte that isn't is kept as a lone surrogate
+    (``surrogateescape``), so a path or ref name goes back to git exactly.
+    Newlines are normalised, as in text mode."""
+    return raw.decode("utf-8", "surrogateescape").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def display_text(text: str) -> str:
+    """``text`` from ``_decode`` for reading only (a message, an author): each
+    byte that isn't UTF-8 becomes U+FFFD, as git's own ``log`` shows it."""
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+def _records(out: str, size: int) -> Iterator[list[str]]:
+    """The records of ``-z`` output whose fields are joined by ``%x00``: every
+    ``size`` fields. NUL can't be in a field (git cuts a message at one)."""
+    fields = out.split("\0")
+
+    if fields and fields[-1] == "":  # -z ends each record with a NUL
+        fields.pop()
+
+    if len(fields) % size:
+        raise GitError(f"Unexpected git output: {len(fields)} fields, not a multiple of {size}")
+
+    for start in range(0, len(fields), size):
+        yield fields[start:start + size]
 
 
 
-def _search_record(record: str) -> tuple[Commit, str, str, str]:
+# ``Repo.search_log``'s fields, each record ended by a NUL (-z).
+_SEARCH_FORMAT = "%x00".join(("%H", "%P", "%an", "%ae", "%aI", "%D", "%B"))
+_SEARCH_FIELDS = 7
+
+
+def _search_record(fields: list[str]) -> tuple[Commit, str, str, str]:
     """One ``Repo.search_log`` record: ``%H %P %an %ae %aI %D %B``."""
-    sha, parents, author, email, date, refs, message = record.lstrip("\n").split("\x1f", 6)
-    message = message.strip("\n")
+    sha, parents, author, email, date, refs, message = fields
+    message = display_text(message.strip("\n"))
     subject = " ".join(message.split("\n\n", 1)[0].split("\n"))  # as %s: the first paragraph
-    commit = Commit(sha, author, datetime.fromisoformat(date), subject,
+    commit = Commit(sha, display_text(author), datetime.fromisoformat(date), subject,
                     parents=tuple(parents.split()))
-    return commit, email, refs, message
+    return commit, display_text(email), refs, message
 
 
 class Repo:
@@ -385,7 +413,7 @@ class Repo:
         if sha is None:
             return None
 
-        message = self.git("log", "-1", "--format=%B", sha).rstrip("\n")
+        message = display_text(self.git("log", "-1", "--format=%B", sha).rstrip("\n"))
         pushed = self.git("for-each-ref", "--count=1", "--contains", sha,
                           "--format=%(refname)", "refs/remotes").strip()
         return LastCommit(sha, message, bool(pushed))
@@ -404,21 +432,11 @@ class Repo:
         if not self.has_commits():
             return []
 
-        fmt = "%H%x1f%P%x1f%an%x1f%aI%x1f%s%x1e"
-        out = self.git("log", str(order), f"--format={fmt}", f"-n{limit}", f"--skip={skip}")
-        commits = []
-
-        for record in out.split("\x1e"):
-            record = record.strip("\n")
-
-            if not record:
-                continue
-
-            sha, parents, author, date, subject = record.split("\x1f", 4)
-            commits.append(Commit(sha, author, datetime.fromisoformat(date), subject,
-                                  parents=tuple(parents.split())))
-
-        return commits
+        fmt = "%x00".join(("%H", "%P", "%an", "%aI", "%s"))
+        out = self.git("log", "-z", str(order), f"--format={fmt}", f"-n{limit}", f"--skip={skip}")
+        return [Commit(sha, display_text(author), datetime.fromisoformat(date),
+                       display_text(subject), parents=tuple(parents.split()))
+                for sha, parents, author, date, subject in _records(out, 5)]
 
     def search_log(self, order: HistoryOrder = HistoryOrder.DATE,
                    ) -> Iterator[tuple[Commit, str, str, str]]:
@@ -428,8 +446,7 @@ class Repo:
         if not self.has_commits():
             return
 
-        fmt = "%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%B%x1e"
-        args = ["git", "log", str(order), f"--format={fmt}"]
+        args = ["git", "log", "-z", str(order), f"--format={_SEARCH_FORMAT}"]
 
         try:
             proc = subprocess.Popen(args, cwd=self.root, env=_git_env(args[1:], self.fsmonitor),
@@ -439,25 +456,26 @@ class Repo:
             raise GitError(f"Can't run git in {self.root}: {exc.strerror or exc}") from exc
 
         assert proc.stdout is not None and proc.stderr is not None
-        decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        decoder = codecs.getincrementaldecoder("utf-8")("surrogateescape")
+        fields: list[str] = []
         rest = ""
 
         try:
             while chunk := proc.stdout.read1(1 << 16):
-                *records, rest = (rest + decoder.decode(chunk)).split("\x1e")
+                *done, rest = (rest + decoder.decode(chunk)).split("\0")
+                fields += done
 
-                for record in records:
-                    yield _search_record(record)
+                while len(fields) >= _SEARCH_FIELDS:
+                    yield _search_record(fields[:_SEARCH_FIELDS])
+                    del fields[:_SEARCH_FIELDS]
 
             rest += decoder.decode(b"", final=True)
-
-            if rest.strip("\n"):
-                yield _search_record(rest)
-
             err = proc.stderr.read().decode("utf-8", "replace")
 
             if proc.wait() != 0:
                 raise GitError(err.strip() or "git log failed", proc.returncode)
+            if rest or fields:  # -z ends the last record with a NUL too
+                raise GitError("Unexpected git log output: a record cut short")
         finally:
             if proc.poll() is None:  # stopped early
                 proc.kill()
@@ -527,9 +545,10 @@ class Repo:
                        f"--format={fmt}", sha, "--")
         full, parents, an, ae, ad, cn, ce, cd, refs, message = out.split("\0", 9)
         return CommitDetails(
-            full, tuple(parents.split()), an, ae, datetime.fromisoformat(ad),
-            cn, ce, datetime.fromisoformat(cd),
-            tuple(r for r in refs.split(", ") if r), message.rstrip("\n"))
+            full, tuple(parents.split()), display_text(an), display_text(ae),
+            datetime.fromisoformat(ad), display_text(cn), display_text(ce),
+            datetime.fromisoformat(cd), tuple(r for r in refs.split(", ") if r),
+            display_text(message.rstrip("\n")))
 
     # ---- for the repo watcher (spec §4.3) ----------------------------------
 
@@ -667,12 +686,13 @@ class Repo:
 
     def stashes(self) -> list[Stash]:
         """The stashes, newest first (spec §4.1)."""
-        out = self.git("stash", "list", "-z", "--format=%H%x1f%P%x1f%an%x1f%cI%x1f%gs")
+        fmt = "%x00".join(("%H", "%P", "%an", "%cI", "%gs"))
+        out = self.git("stash", "list", "-z", f"--format={fmt}")
         result = []
 
-        for index, record in enumerate(r for r in out.split("\0") if r):
-            sha, parents, author, date, subject = record.split("\x1f", 4)
+        for index, (sha, parents, author, date, subject) in enumerate(_records(out, 5)):
             branch, message = _stash_subject(subject)
+            author, message = display_text(author), display_text(message)
             shas = tuple(parents.split())  # its base commit first (History's labels, RZG-77)
             result.append(Stash(sha, author, datetime.fromisoformat(date), message,
                                 index, branch, message, len(shas) > 2, parents=shas))

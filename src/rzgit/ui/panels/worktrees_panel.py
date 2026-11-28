@@ -32,6 +32,7 @@ from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.column_header import ColumnHeader
+from rzgit.ui.widgets.exact_text import ExactText
 from rzgit.ui.widgets.sort_menu import SortMenu
 
 NO_WORKTREES = "No worktrees"
@@ -262,7 +263,7 @@ class WorktreesPanel(Panel):
             for worktree in self.sort.apply(worktrees):
                 item = QTreeWidgetItem(
                     [worktree.name, branch_text(worktree), "", "", short_path(worktree.path)])
-                item.setData(NAME, _PATH_ROLE, worktree.path)
+                item.setData(NAME, _PATH_ROLE, ExactText(worktree.path))
 
                 if worktree.path == owner:
                     font = item.font(NAME)
@@ -332,7 +333,7 @@ class WorktreesPanel(Panel):
         for row in range(self._tree.topLevelItemCount()):
             item = self._tree.topLevelItem(row)
 
-            if item.data(NAME, _PATH_ROLE) == path and (worktree := self.worktree_at(item)):
+            if ExactText.of(item.data(NAME, _PATH_ROLE)) == path and (worktree := self.worktree_at(item)):
                 self._fill_state(item, worktree)
                 self._labels.fit(STATE)
                 self._labels.fit(SYNC)
@@ -372,13 +373,13 @@ class WorktreesPanel(Panel):
 
     def selected_path(self) -> str | None:
         item = self._selected_item()
-        return item.data(NAME, _PATH_ROLE) if item is not None else None
+        return ExactText.of(item.data(NAME, _PATH_ROLE)) if item is not None else None
 
     def worktree_at(self, item: QTreeWidgetItem | None) -> Worktree | None:
         if item is None:
             return None
 
-        path = item.data(NAME, _PATH_ROLE)
+        path = ExactText.of(item.data(NAME, _PATH_ROLE))
         return next((w for w in self.worktrees if w.path == path), None)
 
     def _update_actions(self) -> None:

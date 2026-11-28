@@ -75,7 +75,9 @@ class CommitDrafts:
 
     def _file(self, key: str) -> Path:
         assert self._folder is not None
-        return self._folder / (hashlib.sha1(key.encode("utf-8")).hexdigest() + ".json")
+        # surrogateescape: a folder name that isn't UTF-8 (spec §4.1, "Output decoding")
+        raw = key.encode("utf-8", "surrogateescape")
+        return self._folder / (hashlib.sha1(raw).hexdigest() + ".json")
 
     def get(self, root: str | Path) -> str:
         """The draft for the repository at ``root`` ("" if none)."""

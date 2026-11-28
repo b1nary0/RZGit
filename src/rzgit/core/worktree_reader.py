@@ -8,6 +8,7 @@ dirs (not their files) and reads again what a change affects. QtCore only.
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import Worktree, WorktreeState
 from rzgit.git.repo import GitError, Repo, canonical_path, list_worktrees, worktree_state
 
+log = logging.getLogger(__name__)
 # The files of a git dir whose change can change a worktree's list entry or state.
 _STATE_FILES = frozenset({"HEAD", "index", "locked", "gitdir"})
 ALL = None  # every worktree: the paths of a request that reads them all
@@ -40,7 +42,7 @@ class _Relay(QObject):
 
 class WorktreeReader(QObject):
     worktrees_changed = Signal(object)  # tuple[Worktree, ...], the main worktree first
-    state_changed = Signal(str, object)  # path, WorktreeState | None
+    state_changed = Signal(object, object)  # path (exact: §4.1), WorktreeState | None
     error_occurred = Signal(str)  # listing failed (once per new error); the list is empty
 
     def __init__(self, session: RepoSession, parent: QObject | None = None, *,
@@ -317,12 +319,19 @@ def _run_job(repo: Repo, common: str, paths: set[str] | None, known: frozenset[s
     """The worker side: list, then read the states asked for, one at a time.
     Yields ``(kind, payload)``; always ends with ``("done", None)``."""
     try:
-        worktrees = tuple(list_worktrees(common))
+        yield from _read_worktrees(common, paths, known)
     except GitError as exc:
         yield "error", str(exc)
-        yield "done", None
-        return
+    except Exception as exc:  # a bug must not leave the reader busy for good (spec §4.4)
+        log.exception("Reading the worktrees failed", exc_info=exc)
+        yield "error", f"Unexpected error: {exc}"
 
+    yield "done", None
+
+
+def _read_worktrees(common: str, paths: set[str] | None, known: frozenset[str]):
+    """``_run_job``'s work: the listing, then each state asked for."""
+    worktrees = tuple(list_worktrees(common))
     yield "list", _Listing(worktrees, _watch_folders(common), _admin_dirs(common))
 
     for worktree in worktrees:
@@ -337,8 +346,6 @@ def _run_job(repo: Repo, common: str, paths: set[str] | None, known: frozenset[s
             state = None  # gone meanwhile: the next listing says so
 
         yield "state", (worktree.path, state)
-
-    yield "done", None
 
 
 def _watch_folders(common: str) -> tuple[str, ...]:

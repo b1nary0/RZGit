@@ -644,6 +644,21 @@ class RepoSession(QObject):
   **git 2.31 or later** (the first with `GIT_CONFIG_COUNT`): `Repo()` checks
   `git --version` once per run and refuses an older git ("RZGit needs git 2.31 or
   later (found X)"), since the overrides would be ignored silently.
+- **Output decoding** (RZG-120). git writes UTF-8 whatever the locale, but a cloned
+  repository can hold any bytes in a file name, ref name, author or message. `_run`
+  reads bytes and decodes them in one place, `_decode()`: UTF-8 with
+  `surrogateescape`, so a byte that isn't UTF-8 becomes a lone surrogate and goes back
+  to git exactly (a path to stage, a branch to switch to). Fields only read
+  (authors, emails, subjects, messages, stash messages, error text) go through
+  `display_text()`, which shows such a byte as U+FFFD, as git's `log` does. Diff
+  content keeps its own `replace` decoding (§5.4). PySide drops a lone surrogate when
+  a str becomes a QString, so a panel keeps a path or ref name in a Qt role as an
+  `ExactText` (`ui/widgets/exact_text.py`), a Python object Qt stores as it is, and a
+  signal that carries one is typed `object`, not `str`.
+  - **Records:** `log`, `search_log` and `stash list` run with `-z` and `%x00` between
+    fields, and are cut every N fields (`_records`). A NUL can't be in a field (git
+    cuts a message at one), so a message holding any other byte, `\x1e` and `\x1f`
+    included, is just text.
 - **Worktrees** aren't a session part: each window's `WorktreeReader` reads them (§4.4).
 - **Remotes** (RZG-62) are a part, `Refresh.REMOTES`, in `Refresh.ALL`, after the count:
   `Repo.remotes()` (`git remote`) gives their names, in git's order, as
@@ -719,6 +734,9 @@ class RepoSession(QObject):
   - **Errors:** a failed command's error is its output without the progress lines,
     through `error_occurred`. **Results:** `network_finished(command, ok)`, after the
     error; nothing for a cancelled command, or one of a repository closed meanwhile.
+    Anything that fails before git starts (reading the branch's upstream), a bug
+    included, is an error too ("Unexpected error: …", logged; RZG-120), so Fetch, Pull
+    and Push are never left blocked.
   - **Authentication** works as in a terminal for an SSH agent and HTTPS credential
     helpers. **No prompt can hang:** the new session has no terminal, so ssh can't open
     `/dev/tty`, and `GIT_TERMINAL_PROMPT=0` stops git's own prompt. A desktop askpass
@@ -820,7 +838,9 @@ class RepoWatcher(QObject):
   everything refreshed.
 - Its own git (listing folders, `check-ignore`) runs on a background thread of its own:
   it only reads, so it can't clash with the session's worker. Results from a repository
-  since closed are dropped (a generation counter).
+  since closed are dropped (a generation counter). **A task always reports back**
+  (RZG-120): one that raises anything, a bug included (logged with its traceback), is
+  treated as a git error, so everything is refreshed and the watcher never stays busy.
 
 ### 4.2 Selection
 
@@ -958,6 +978,9 @@ class WorktreeReader(QObject):
   Without inotify, only opening and activation read anything.
 - **Shutdown** (the window closing) drops queued work and waits for the running git
   command; results that arrive after it are dropped.
+- **A job always ends** (RZG-120): one that raises anything, a bug included (logged with
+  its traceback, "Unexpected error: …"), reports it as the listing's error and still
+  ends, so the reader is never left busy.
 - **After a worktree command** (§4.1, RZG-49) `WorktreeDialogs` calls `refresh()`, so
   this window's list follows even without inotify. Other windows' readers follow
   through their watches.

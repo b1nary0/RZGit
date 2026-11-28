@@ -33,7 +33,8 @@ def socket_folder(env: Mapping[str, str] | None = None) -> Path:
 
 def socket_path(target: Path | str, env: Mapping[str, str] | None = None) -> Path:
     """The socket of the VS Code window whose workspace is ``target``."""
-    digest = hashlib.sha256(str(target).encode("utf-8")).hexdigest()[:16]
+    raw = str(target).encode("utf-8", "surrogateescape")  # a folder name that isn't UTF-8
+    digest = hashlib.sha256(raw).hexdigest()[:16]
     return socket_folder(env) / f"vscode-{digest}.sock"
 
 

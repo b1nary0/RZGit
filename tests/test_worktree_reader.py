@@ -30,6 +30,19 @@ def wait_until(condition, timeout: float = 10.0) -> None:
 class WorktreeReaderTests(unittest.TestCase):
     """The Worktrees window's reader (RZG-48, spec §4.4)."""
 
+    def test_a_job_that_raises_reports_and_ends(self):
+        """Any exception, a bug included, is the listing's error, and the reader
+        is free again (RZG-120)."""
+        with mock.patch.object(worktree_reader, "_watch_folders", side_effect=RuntimeError("boom")), \
+                self.assertLogs("rzgit.core.worktree_reader", "ERROR"):
+            self.reader.refresh()
+            wait_until(lambda: not self.reader.busy)
+
+        self.assertEqual(self.errors, ["Unexpected error: boom"])
+        self.reader.refresh()
+        wait_until(lambda: not self.reader.busy)
+        self.assertEqual(len(self.reader.worktrees), 2)
+
     @classmethod
     def setUpClass(cls):
         qt_app()

@@ -3,6 +3,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from rzgit.core.repo_session import Refresh, RepoSession
 from rzgit.core import repo_watcher
@@ -140,6 +141,20 @@ class RepoWatcherTests(unittest.TestCase):
 
         self.settle()
         self.assertIn(len(self.calls), (2, 3, 4))
+
+    def test_a_task_that_raises_is_reported_and_the_watch_goes_on(self):
+        """Any exception, a bug included, refreshes everything and frees the
+        watcher, so later changes still show (RZG-120)."""
+        with mock.patch.object(repo_watcher, "_check", side_effect=RuntimeError("boom")):
+            with self.assertLogs("rzgit.core.repo_watcher", "ERROR"):
+                (self.path / "n").mkdir()
+                self.settle()
+
+        self.assertIn(Refresh.ALL, self.calls)
+        self.assertEqual(self.watcher._tasks, 0)
+        (self.path / "src" / "new.txt").write_text("n")
+        self.settle()
+        self.assertEqual(self.status_paths(), ["src/new.txt"])
 
     def test_new_folders_are_watched(self):
         (self.path / "n" / "m").mkdir(parents=True)

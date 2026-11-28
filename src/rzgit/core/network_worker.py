@@ -200,6 +200,9 @@ def _run(repo: Repo, command: NetworkCommand, process: _Process,
         popen = repo.start_network_git(*command.git_args(repo))
     except GitError as exc:
         return NetworkResult(command, False, error=str(exc))
+    except Exception as exc:  # a bug must not leave Fetch, Pull and Push blocked (spec §4.1)
+        log.exception("Starting %s failed", command.kind, exc_info=exc)
+        return NetworkResult(command, False, error=f"Unexpected error: {exc}")
 
     process.attach(popen)
 

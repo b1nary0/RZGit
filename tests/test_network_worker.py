@@ -13,6 +13,7 @@ from PySide6.QtCore import QCoreApplication, QThread
 from rzgit.core import network_worker
 from rzgit.core.network_worker import (
     CREDENTIALS_HINT,
+    NetworkCommand,
     NetworkKind,
     error_message,
     progress_text,
@@ -186,6 +187,23 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(self.session.remotes, ("origin",))
         main = next(b for b in self.session.branches if b.name == "main")
         self.assertEqual((main.upstream, main.ahead, main.behind), ("origin/main", 0, 0))
+
+    def test_a_failure_before_git_starts_is_reported(self):
+        """Any exception, a bug included, is an error, and Fetch is free again (RZG-120)."""
+        self.open()
+        finished = []
+        self.session.network_finished.connect(lambda command, ok: finished.append(ok))
+
+        with mock.patch.object(NetworkCommand, "git_args", side_effect=RuntimeError("boom")), \
+                self.assertLogs("rzgit.core.network_worker", "ERROR"):
+            self.session.fetch()
+            wait_network(self.session)
+
+        self.assertEqual(finished, [False])
+        self.assertEqual(self.rec.values("error_occurred"), ["Unexpected error: boom"])
+        self.assertIsNone(self.session.network)
+        self.assertIsNotNone(self.session.fetch())
+        wait_network(self.session)
 
     def test_fetch_brings_the_remotes_commits_and_the_counts_follow(self):
         self.open()

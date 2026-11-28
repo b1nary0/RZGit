@@ -14,6 +14,7 @@ from rzgit.ui.panels.files_panel import FilesPanel
 from rzgit.ui.panels.staged_panel import StagedPanel
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.widgets.column_header import ColumnHeader
+from rzgit.ui.widgets.exact_text import ExactText
 from tests.support import (click_column_label, commit_file, drag_column_edge, git,
                            make_panel_context, make_repo, qt_app, record_vscode, wait_idle)
 
@@ -86,7 +87,7 @@ class FilesPanelTests(unittest.TestCase):
 
     def folder(self, path, source):
         for item in self.all_items(source):
-            if item.data(0, Qt.ItemDataRole.UserRole + 1) == path:
+            if ExactText.of(item.data(0, Qt.ItemDataRole.UserRole + 1)) == path:
                 return item
 
         self.fail(f"no folder {path!r} in {source}")

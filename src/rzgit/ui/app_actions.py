@@ -128,18 +128,20 @@ class AppActions(QObject):
     # The Diff panel asks to discard lines; MainWindow confirms, then discards (spec §8).
     discard_lines_requested = Signal(object, object)  # FileDiff, frozenset[(hunk, line)]
     # The Branches panel asks for a branch operation; BranchDialogs asks, then runs it.
-    branch_requested = Signal(object, str)  # BranchOp, branch name
+    # object, not str, for names and paths: a str signal drops a byte that isn't UTF-8
+    # (spec §4.1, "Output decoding").
+    branch_requested = Signal(object, object)  # BranchOp, branch name
     # The Stash panel asks for a stash operation; StashDialogs asks if need be, then runs it.
     stash_requested = Signal(object, object)  # StashOp, Stash
     # The Worktrees panel asks to open a worktree; MainWindow opens it in a window (§8.1),
     # a window of its own or this one.
-    open_worktree_requested = Signal(str)  # the worktree's path
-    open_worktree_here_requested = Signal(str)
+    open_worktree_requested = Signal(object)  # the worktree's path
+    open_worktree_here_requested = Signal(object)
     # History or Stashes asks to show a commit in a window of its own; MainWindow shows it
     # in a commit window (spec §8.1, RZG-84).
     open_commit_requested = Signal(object)  # Commit or Stash
     # A worktree operation; WorktreeDialogs asks if need be, then runs it (spec §8).
-    worktree_requested = Signal(object, str)  # WorktreeOp, path or branch ("" for none)
+    worktree_requested = Signal(object, object)  # WorktreeOp, path or branch ("" for none)
     # Pull, when not cancelling one; PullDialogs asks about changes, then pulls (spec §8).
     pull_requested = Signal()
     # Push, when not cancelling one; PushDialogs asks where if need be, then pushes (spec §8).

@@ -17,6 +17,7 @@ from rzgit.git.git_models import Branch
 from rzgit.ui.app_actions import BranchOp, WorktreeOp
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
+from rzgit.ui.widgets.exact_text import ExactText
 from rzgit.ui.widgets.grouped_tree import GroupedTree
 from rzgit.ui.widgets.sort_menu import SortMenu
 
@@ -89,7 +90,7 @@ class BranchesPanel(Panel):
         # Depends on both the branches and HEAD, so it reads the session.
         branches, head = self.ctx.session.branches, self.ctx.session.head
         current = self._list.currentItem()
-        keep = current.data(0, _NAME) if current else None
+        keep = ExactText.of(current.data(0, _NAME)) if current else None
 
         def bold(item: QTreeWidgetItem) -> QTreeWidgetItem:
             font = item.font(0)
@@ -99,7 +100,7 @@ class BranchesPanel(Panel):
 
         def item_of(b: Branch) -> QTreeWidgetItem:
             item = QTreeWidgetItem([b.name])
-            item.setData(0, _NAME, b.name)
+            item.setData(0, _NAME, ExactText(b.name))
             return bold(item) if b.is_current else item
 
         # Pinned first (RZG-99): a detached HEAD, else the current branch (in `top`).
@@ -131,7 +132,7 @@ class BranchesPanel(Panel):
             self._list.fold_headings()
 
             for item in self._list.rows():
-                if keep is not None and item.data(0, _NAME) == keep:
+                if keep is not None and ExactText.of(item.data(0, _NAME)) == keep:
                     self._list.setCurrentItem(item)
         finally:
             self._list.blockSignals(blocked)
@@ -155,14 +156,14 @@ class BranchesPanel(Panel):
         self._list.set_theme(theme)
 
     def _on_double_click(self, item: QTreeWidgetItem, _column: int = 0) -> None:
-        name = item.data(0, _NAME)
+        name = ExactText.of(item.data(0, _NAME))
 
         if name is not None and not self._is_current(name):
             self.ctx.actions.request_branch(BranchOp.SWITCH, name)
 
     def _show_menu(self, pos: QPoint) -> None:
         item = self._list.itemAt(pos)
-        name = item.data(0, _NAME) if item is not None else None
+        name = ExactText.of(item.data(0, _NAME)) if item is not None else None
 
         if name is not None:
             self.menu_for(name).exec(self._list.viewport().mapToGlobal(pos))

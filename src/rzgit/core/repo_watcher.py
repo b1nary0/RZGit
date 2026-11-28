@@ -390,6 +390,9 @@ class RepoWatcher(QObject):
                 result, error = work(), None
             except (GitError, OSError) as exc:
                 result, error = None, exc
+            except Exception as exc:  # a bug must not stop live updates for good (spec §4.3)
+                log.exception("repo watcher task failed", exc_info=exc)
+                result, error = None, exc
 
             relay.done.emit((generation, done, result, error))
 

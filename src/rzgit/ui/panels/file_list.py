@@ -35,6 +35,7 @@ from rzgit.ui.panels.file_tree import FolderNode, build_tree, file_label, sort_t
 from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.column_header import ColumnHeader
+from rzgit.ui.widgets.exact_text import ExactText
 from rzgit.ui.widgets.grouped_tree import GroupedTree, heading_key
 from rzgit.ui.widgets.sort_menu import SortMenu
 
@@ -294,7 +295,7 @@ class FileList(QWidget):
 
         for sub in folder.folders:
             item = QTreeWidgetItem([sub.name, ""])
-            item.setData(0, _FOLDER, sub.path)
+            item.setData(0, _FOLDER, ExactText(sub.path))
             item.setForeground(0, muted)
             item.setToolTip(0, sub.path)
             item.addChildren(FileList._tree_items(sub, file_item, muted))
@@ -395,7 +396,7 @@ class FileList(QWidget):
     @staticmethod
     def _folder_key(item: QTreeWidgetItem) -> tuple[str | None, str] | None:
         """A folder row's (heading's group name, or None, path); None for other rows."""
-        path = item.data(0, _FOLDER)
+        path = ExactText.of(item.data(0, _FOLDER))
 
         if path is None:
             return None
@@ -453,7 +454,7 @@ class FileList(QWidget):
         return [i for i in self._all_items() if i.data(0, _ROW)]
 
     def _folder_items(self) -> list[QTreeWidgetItem]:
-        return [i for i in self._all_items() if i.data(0, _FOLDER) is not None]
+        return [i for i in self._all_items() if ExactText.of(i.data(0, _FOLDER)) is not None]
 
     @staticmethod
     def _with_files_under(items: Iterable[QTreeWidgetItem]) -> list[QTreeWidgetItem]:
