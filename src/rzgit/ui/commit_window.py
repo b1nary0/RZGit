@@ -5,7 +5,8 @@ and owned by the main window it came from (``MainWindow.open_commit_window``):
 it closes when that window closes or changes repository. It has its own
 RepoSession, which reads only what its panels ask for, its own Selection, set to
 the commit once, and its own AppActions, so choosing a file here never reaches
-the main window. Commit Files above Commit Details, and Diff, in a fixed layout.
+the main window. The rest of its context is the main window's, its VS Code service
+too. Commit Files above Commit Details, and Diff, in a fixed layout.
 """
 
 from __future__ import annotations
@@ -18,9 +19,9 @@ from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.repo_session import Refresh, RepoSession
-from rzgit.core.selection import Selection
+from rzgit.core.selection import CommitPresence, Selection
 from rzgit.git.git_models import Commit, Stash
-from rzgit.ui.app_actions import AppActions
+from rzgit.ui.app_actions import AppActions, ViewToggles
 from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_model import Area, Arrangement, LayoutState, Orientation, PanelNode, SplitNode
 from rzgit.ui.panels.panel import PanelContext
@@ -53,6 +54,7 @@ class CommitWindow(QWidget):
         self.settings = settings
         self._main = main
         self._repo_name = repo.worktree_name
+        self._presence = CommitPresence(commit, main.session.history)
         self._gone = False
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
@@ -61,12 +63,7 @@ class CommitWindow(QWidget):
         self.actions = actions = AppActions(session, selection)
 
         # The view toggles start from the main window's, then stay this window's.
-        for name in ("side_by_side_diff", "whole_file_diff", "file_tree"):
-            getattr(actions, name).setChecked(getattr(main.actions, name).isChecked())
-
-        actions.hunk_headers[main.actions.hunk_headers_mode()].setChecked(True)
-        # VS Code opens through the main window's launcher (spec §8, RZG-96).
-        actions.open_in_vscode_requested.connect(main.actions.open_in_vscode_requested)
+        ViewToggles.of(main.actions).apply(actions)
         session.error_occurred.connect(self._show_error)
         self.ctx = dataclasses.replace(main, session=session, selection=selection,
                                        actions=actions, worktrees=None)
@@ -110,7 +107,7 @@ class CommitWindow(QWidget):
                 self.commit = same
                 self._update_title()
         else:
-            gone = not any(c.sha == sha for c in main.history)
+            gone = self._presence.gone(main.history)
 
         if gone != self._gone:
             self._gone = gone

@@ -843,6 +843,7 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         self.session.error_occurred.connect(self.errors.append)
         self.assertTrue(self.session.open(self.path))
         wait_idle(self.session)
+        self.commits = {c.sha: c for c in self.session.history}
         self.first, self.second = (c.sha for c in reversed(self.session.history))
 
     def tearDown(self):
@@ -850,7 +851,7 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_request_reads_them_off_the_ui_thread(self):
-        self.session.request_commit_files(self.second)
+        self.session.request_commit_files(self.commits[self.second])
         self.assertEqual(self.events, [])  # not yet: it runs on the worker
         wait_idle(self.session)
         files = (FileStatus("A", " ", "b.txt"),)
@@ -859,19 +860,19 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
                          (self.second, files))
 
     def test_a_newer_request_drops_the_older_result(self):
-        self.session.request_commit_files(self.second)
-        self.session.request_commit_files(self.first)
+        self.session.request_commit_files(self.commits[self.second])
+        self.session.request_commit_files(self.commits[self.first])
         wait_idle(self.session)
         self.assertEqual(self.events, [(self.first, (FileStatus("A", " ", "a.txt"),))])
 
     def test_the_same_target_again_reads_nothing(self):
-        self.session.request_commit_files(self.second)
+        self.session.request_commit_files(self.commits[self.second])
         wait_idle(self.session)
-        self.session.request_commit_files(self.second)
+        self.session.request_commit_files(self.commits[self.second])
         self.assertFalse(self.session.busy)
 
     def test_none_clears_the_target_at_once_and_refreshes_leave_it(self):
-        self.session.request_commit_files(self.second)
+        self.session.request_commit_files(self.commits[self.second])
         wait_idle(self.session)
         self.session.request_commit_files(None)
         self.assertEqual(self.events[-1], (None, None))
@@ -882,18 +883,18 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
 
     def test_a_failure_is_an_error_and_none(self):
         with mock.patch.object(Repo, "commit_files", side_effect=GitError("bad commit")):
-            self.session.request_commit_files(self.second)
+            self.session.request_commit_files(self.commits[self.second])
             wait_idle(self.session)
 
         self.assertEqual(self.errors, ["bad commit"])
         self.assertEqual(self.events, [(self.second, None)])
 
     def test_open_and_close_forget_them(self):
-        self.session.request_commit_files(self.second)
+        self.session.request_commit_files(self.commits[self.second])
         wait_idle(self.session)
         self.session.close()
         self.assertEqual(self.events[-1], (None, None))
-        self.session.request_commit_files(self.first)  # no repo
+        self.session.request_commit_files(self.commits[self.first])  # no repo
         self.assertFalse(self.session.busy)
 
 
@@ -916,6 +917,7 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
         self.session.error_occurred.connect(self.errors.append)
         self.assertTrue(self.session.open(self.path))
         wait_idle(self.session)
+        self.commits = {c.sha: c for c in self.session.history}
         self.first, self.second = (c.sha for c in reversed(self.session.history))
 
     def tearDown(self):
@@ -936,7 +938,7 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
     def test_with_the_commit_files_in_one_job(self):
         files = []
         self.session.commit_files_changed.connect(lambda sha, f: files.append(sha))
-        self.session.request_commit_files(self.first)
+        self.session.request_commit_files(self.commits[self.first])
         self.session.request_commit_details(self.first)
         wait_idle(self.session)
         self.assertEqual(files, [self.first])
@@ -1452,7 +1454,7 @@ class RepoSessionStashTests(unittest.TestCase):
         self.session.stash_changes("saved")
         wait_idle(self.session)
         [stash] = self.session.stashes
-        self.session.request_commit_files(stash.sha)
+        self.session.request_commit_files(stash)
         wait_idle(self.session)
         self.assertEqual([(f.index, f.path) for f in self.session.commit_files],
                          [("M", "a.txt"), ("?", "new.txt")])

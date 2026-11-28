@@ -6,12 +6,14 @@ objects, so text, icon, shortcut and enabled state are set in one place.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from enum import StrEnum
 
 from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 
+from rzgit.core.app_settings import AppSettings
 from rzgit.core.network_worker import NetworkKind, pushes_to_upstream
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import FileSource, Selection
@@ -26,12 +28,7 @@ PULLING_TEXT = "Pulling…"
 PUSH_TEXT = "Pus&h"  # P, u and s are taken in the Repository menu; Stas&h shares h
 PUSHING_TEXT = "Pushing…"
 COUNT_PROPERTY = "upstreamCount"  # the ↓n or ↑n on Pull or Push (spec §8, RZG-94)
-OPEN_IN_VSCODE_TEXT = "Open with &VS Code"  # a context menu entry (spec §8, RZG-96)
 OPEN_COMMIT_TEXT = "Open in &New Window"  # History's and Stashes' menus (spec §5.4, RZG-84)
-NO_FILE_TO_OPEN = "Select a file to open, not a folder."
-NO_VSCODE_CHECK = "VS Code isn't set up."  # before MainWindow's VSCodeLauncher sets the check
-GO_TO_DEFINITION_TEXT = "Go to &Definition in VS Code"  # the Diff panel's (spec §8, RZG-75)
-NO_SYMBOL = "No symbol here."
 
 
 def upstream_count(action: QAction) -> str:
@@ -77,6 +74,41 @@ class HunkHeaders(StrEnum):
     OFF = "off"  # none
 
 
+@dataclass(frozen=True)
+class ViewToggles:
+    """The diff and file view toggles of a window (spec §8.1): Side by Side Diff,
+    Show Whole File, Hunk Headers, Show Files as Tree. Topological Order isn't one:
+    it is the main window's alone, as only History uses it."""
+
+    side_by_side: bool = False
+    whole_file: bool = False
+    hunk_headers: HunkHeaders = HunkHeaders.SLIM
+    file_tree: bool = True
+
+    @classmethod
+    def of(cls, actions: AppActions) -> ViewToggles:
+        """The toggles ``actions`` has checked."""
+        return cls(actions.side_by_side_diff.isChecked(), actions.whole_file_diff.isChecked(),
+                   actions.hunk_headers_mode(), actions.file_tree.isChecked())
+
+    def apply(self, actions: AppActions) -> None:
+        actions.side_by_side_diff.setChecked(self.side_by_side)
+        actions.whole_file_diff.setChecked(self.whole_file)
+        actions.hunk_headers[self.hunk_headers].setChecked(True)
+        actions.file_tree.setChecked(self.file_tree)
+
+    @classmethod
+    def load(cls, settings: AppSettings) -> ViewToggles:
+        return cls(settings.side_by_side_diff, settings.whole_file_diff,
+                   HunkHeaders(settings.hunk_headers), settings.file_tree)
+
+    def save(self, settings: AppSettings) -> None:
+        settings.side_by_side_diff = self.side_by_side
+        settings.whole_file_diff = self.whole_file
+        settings.hunk_headers = self.hunk_headers.value
+        settings.file_tree = self.file_tree
+
+
 class WorktreeOp(StrEnum):
     """A worktree operation the Worktrees or Branches panel asks for (spec §8)."""
 
@@ -112,10 +144,6 @@ class AppActions(QObject):
     pull_requested = Signal()
     # Push, when not cancelling one; PushDialogs asks where if need be, then pushes (spec §8).
     push_requested = Signal()
-    # Open with VS Code; VSCodeLauncher starts it (spec §8, RZG-96).
-    open_in_vscode_requested = Signal(object, object)  # tuple[str, ...] paths, int | None line
-    # Go to Definition in VS Code; VSCodeDefinition does it (spec §8, RZG-75).
-    definition_requested = Signal(str, object, object)  # symbol, path | None, line | None
 
     def __init__(self, session: RepoSession, selection: Selection,
                  parent: QObject | None = None):
@@ -188,9 +216,6 @@ class AppActions(QObject):
         self.amend.toggled.connect(self._on_amend_toggled)
         self._amend_sha: str | None = None
         self._confirm_amend: Callable[[LastCommit], bool] = lambda _last: True
-        self._vscode_check: Callable[[tuple[str, ...]], str | None] = (
-            lambda _paths: NO_VSCODE_CHECK)
-        self._definition_check: Callable[[], str | None] = lambda: NO_VSCODE_CHECK
         # Stash Changes… (spec §8): connected by StashDialogs, which asks for the message.
         self.stash_changes = self._action("document-save", "Stas&h Changes…")
         # Show Worktrees (spec §8): MainWindow shows the Worktrees panel and raises it.
@@ -287,60 +312,6 @@ class AppActions(QObject):
             self._session.stage(paths)
         else:
             self._session.unstage(paths)
-
-    def set_vscode_check(self, check: Callable[[tuple[str, ...]], str | None]) -> None:
-        """Why Open with VS Code can't open paths (relative to the root), or None
-        if it can: VSCodeLauncher's."""
-        self._vscode_check = check
-
-    def open_in_vscode(self, paths: Sequence[str], parent: QObject,
-                       line: int | None = None) -> QAction:
-        """A context menu's Open with VS Code entry for ``paths`` (relative to the
-        root): one per menu, as its files are the menu's. With ``line``, the first
-        opens there. Disabled with no paths, or when the check says why, in its tooltip."""
-        paths = tuple(paths)
-        action = QAction(QIcon.fromTheme("vscode", QIcon.fromTheme("document-edit")),
-                         OPEN_IN_VSCODE_TEXT, parent)
-        why = self._vscode_check(paths) if paths else NO_FILE_TO_OPEN
-        action.setEnabled(why is None)
-
-        if why is not None:
-            action.setToolTip(why)
-
-        action.triggered.connect(lambda: self.open_in_vscode_requested.emit(paths, line))
-        return action
-
-    def set_definition_check(self, check: Callable[[], str | None]) -> None:
-        """Why Go to Definition in VS Code can't run, or None if it can:
-        VSCodeDefinition's (RZG-75)."""
-        self._definition_check = check
-
-    def definition_problem(self, symbol: str) -> str | None:
-        return self._definition_check() if symbol else NO_SYMBOL
-
-    def go_to_definition(self, symbol: str, path: str | None, line: int | None,
-                         parent: QObject) -> QAction:
-        """The Diff panel's Go to Definition in VS Code entry, for ``symbol`` seen
-        in ``path`` (relative to the root) at its new-side ``line``. Disabled with
-        no symbol, or when the check says why, in its tooltip."""
-        action = QAction(QIcon.fromTheme("vscode", QIcon.fromTheme("go-jump")),
-                         GO_TO_DEFINITION_TEXT + "\tF12", parent)  # the panel's QShortcut
-        why = self.definition_problem(symbol)
-        action.setEnabled(why is None)
-
-        if why is not None:
-            action.setToolTip(why)
-
-        action.triggered.connect(lambda: self.request_definition(symbol, path, line))
-        return action
-
-    def request_definition(self, symbol: str, path: str | None, line: int | None) -> bool:
-        """F12's: ask for ``symbol``'s definition, unless the check says no."""
-        if self.definition_problem(symbol) is not None:
-            return False
-
-        self.definition_requested.emit(symbol, path, line)
-        return True
 
     def request_discard_lines(self, diff: FileDiff, lines: Iterable[tuple[int, int]]) -> None:
         """Ask for the chosen lines of ``diff`` to be discarded, once confirmed."""

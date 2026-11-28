@@ -50,6 +50,32 @@ def file_rows(status: Iterable[FileStatus]) -> list[FileSelection]:
     return unstaged + staged
 
 
+class CommitPresence:
+    """Whether a selected commit is still in the history (spec §4.2, §8.1).
+
+    A commit the history had and no longer has is gone (amend, reset, rebase). One
+    selected in History's filter (RZG-88) may be older than the loaded pages: it
+    isn't gone until it has been loaded once. Selection and the commit window's
+    title use it. A stash isn't in the history: its owner checks the stashes."""
+
+    def __init__(self, commit: Commit, history: Iterable[Commit] = ()):
+        """``history``: the one shown when ``commit`` was selected."""
+        self.commit = commit
+        self._loaded = _has(history, commit.sha)
+
+    def gone(self, history: Iterable[Commit]) -> bool:
+        """Whether the commit is gone, now that the history is ``history``."""
+        if _has(history, self.commit.sha):
+            self._loaded = True
+            return False
+
+        return self._loaded
+
+
+def _has(history: Iterable[Commit], sha: str) -> bool:
+    return any(c.sha == sha for c in history)
+
+
 def other_source(source: FileSource) -> FileSource:
     """Staged for unstaged and back (a commit's files have no other side)."""
     return {FileSource.WORKTREE: FileSource.INDEX,
@@ -64,10 +90,7 @@ class Selection(QObject):
     def __init__(self, session: RepoSession, parent: QObject | None = None):
         super().__init__(parent)
         self._commit: Commit | None = None
-        # Whether the selected commit was in the history: None until the next
-        # history_changed checks it against the last one (RZG-88: History's filter
-        # can select a commit that isn't loaded yet).
-        self._commit_loaded: bool | None = None
+        self._presence: CommitPresence | None = None  # the selected commit's, not a stash's
         self._history: tuple[Commit, ...] = ()  # the last history_changed's
         self._file: FileSelection | None = None
         self._files: tuple[FileSelection, ...] = ()
@@ -98,7 +121,8 @@ class Selection(QObject):
             return f is not None and f.commit == sha
 
         self._commit = commit
-        self._commit_loaded = None
+        plain = commit is not None and not isinstance(commit, Stash)
+        self._presence = CommitPresence(commit, self._history) if plain else None
         self.files = tuple(f for f in self._files if kept(f))
 
         if self._file is not None and not kept(self._file):
@@ -158,18 +182,9 @@ class Selection(QObject):
         """A selected commit the history had and no longer has is gone (amend,
         reset, rebase): back to Uncommitted changes. One that was never loaded (from
         History's filter) stays. A stash isn't in the history."""
-        old, self._history = self._history, history
-        commit = self._commit
+        self._history = history
 
-        if commit is None or isinstance(commit, Stash):
-            return
-
-        if self._commit_loaded is None:
-            self._commit_loaded = any(c.sha == commit.sha for c in old)
-
-        if any(c.sha == commit.sha for c in history):
-            self._commit_loaded = True
-        elif self._commit_loaded:
+        if self._presence is not None and self._presence.gone(history):
             self.commit = None
 
     def _on_stashes(self, stashes: tuple[Stash, ...]) -> None:

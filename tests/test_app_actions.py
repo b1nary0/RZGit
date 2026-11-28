@@ -9,7 +9,8 @@ from rzgit.core.network_worker import NetworkCommand, NetworkKind
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import FileSelection, FileSource, Selection
 from rzgit.git.git_models import HistoryOrder
-from rzgit.ui.app_actions import AppActions, BranchOp, WorktreeOp
+from rzgit.core.app_settings import AppSettings
+from rzgit.ui.app_actions import AppActions, BranchOp, HunkHeaders, ViewToggles, WorktreeOp
 from rzgit.ui.theme.theme_manager import ThemeMode
 from tests.support import commit_file, git, make_repo, qt_app, wait_idle
 
@@ -291,6 +292,32 @@ class AppActionsTests(unittest.TestCase):
         self.actions.set_amend_confirmer(lambda l: seen.append(l) or False)
         self.assertFalse(self.actions.confirm_amend(last))
         self.assertEqual(seen, [last])
+
+
+class ViewTogglesTests(unittest.TestCase):
+    """The diff and file view toggles as one value (spec §8.1, RZG-128)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def test_read_from_and_applied_to_actions(self):
+        session = RepoSession()
+        self.addCleanup(session.shutdown)
+        actions = AppActions(session, Selection(session))
+        self.assertEqual(ViewToggles.of(actions), ViewToggles())  # the defaults
+        toggles = ViewToggles(True, True, HunkHeaders.FULL, False)
+        toggles.apply(actions)
+        self.assertEqual(ViewToggles.of(actions), toggles)
+        self.assertIs(actions.hunk_headers_mode(), HunkHeaders.FULL)
+
+    def test_loaded_and_saved_with_the_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = AppSettings(Path(tmp) / "settings.ini")
+            self.assertEqual(ViewToggles.load(settings), ViewToggles())
+            toggles = ViewToggles(True, False, HunkHeaders.OFF, False)
+            toggles.save(settings)
+            self.assertEqual(ViewToggles.load(AppSettings(Path(tmp) / "settings.ini")), toggles)
 
 
 if __name__ == "__main__":

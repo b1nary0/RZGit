@@ -1,11 +1,11 @@
 """Go to Definition in VS Code, through the RZGit extension's socket (spec §8, RZG-75).
 
-The Diff panel asks with ``actions.go_to_definition`` / ``request_definition``;
-this does it: ``code <target>`` raises or opens this worktree's window, then the
+The Diff panel asks with ``ctx.vscode.definition_action`` / ``go_to_definition``
+(``ui/vscode.py``); this does it: ``code <target>`` raises or opens this worktree's window, then the
 request goes to that window's extension (``core/vscode_socket.py``), which looks
 the symbol up with VS Code's language support. Without the extension, the file
 opens at the symbol instead, and the first time a box offers to install it.
-MainWindow makes it, with its VSCodeLauncher. It runs no git.
+The window's ``VSCode`` makes it, with its VSCodeLauncher. It runs no git.
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ from rzgit.core.vscode_socket import (
     parse_reply,
     socket_path,
 )
-from rzgit.ui.app_actions import AppActions
 from rzgit.ui.vscode_extension_installer import VSCodeExtensionInstaller
 from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCodeLauncher
 
@@ -70,16 +69,15 @@ def read_lines(file: Path) -> list[str]:
 class VSCodeDefinition(QObject):
     finished = Signal(object)  # Reply | None: the extension's, or None (it opened the file)
 
-    def __init__(self, window: QWidget, launcher: VSCodeLauncher, actions: AppActions,
-                 env: Mapping[str, str] | None = None):
+    def __init__(self, launcher: VSCodeLauncher, env: Mapping[str, str] | None = None,
+                 parent: QObject | None = None):
         """``env``: where the sockets are (``$XDG_RUNTIME_DIR``); os.environ if None."""
-        super().__init__(window)
-        self._window, self._launcher, self._env = window, launcher, env
+        super().__init__(parent)
+        self._launcher, self._env = launcher, env
+        self._window: QWidget | None = None  # the last caller's, for the install box
         self._installed = False  # found once: not asked again
         self._offered = False  # the install box, once per session
         self._installer: VSCodeExtensionInstaller | None = None
-        actions.set_definition_check(self.problem)
-        actions.definition_requested.connect(self.go)
 
     def problem(self) -> str | None:
         """Why Go to Definition in VS Code can't run, or None."""
@@ -104,9 +102,14 @@ class VSCodeDefinition(QObject):
 
         return DefinitionRequest(symbol, file, *found)
 
-    def go(self, symbol: str, path: str | None, line: int | None) -> None:
+    def go(self, symbol: str, path: str | None, line: int | None,
+           parent: QWidget | None = None) -> None:
+        """Go to ``symbol``'s definition; the install box, if it comes, is over
+        ``parent``'s window."""
         if self.problem() is not None:
             return
+
+        self._window = parent.window() if parent is not None else None
 
         request = self.request(symbol, path, line)
 

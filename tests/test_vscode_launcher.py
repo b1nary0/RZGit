@@ -7,14 +7,12 @@ from PySide6.QtWidgets import QWidget
 
 from rzgit.core.preferences import Preferences
 from rzgit.core.repo_session import RepoSession
-from rzgit.core.selection import Selection
-from rzgit.ui.app_actions import NO_FILE_TO_OPEN, NO_VSCODE_CHECK, AppActions
+from rzgit.ui.vscode import NO_FILE_TO_OPEN, VSCode
 from rzgit.ui.vscode_launcher import (
     NO_COMMAND,
     NO_REPO,
     NOT_PRESENT,
     VSCODE_COMMAND,
-    VSCodeLauncher,
     find_vscode,
 )
 from tests.support import commit_file, git, make_repo, qt_app, wait_idle
@@ -54,11 +52,11 @@ class VSCodeLauncherTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "a", "first")
         (self.path / "b.txt").write_text("b")
         self.session = RepoSession()
-        self.actions = AppActions(self.session, Selection(self.session))
         self.window = QWidget()
         self.addCleanup(self.window.deleteLater)
         self.prefs = Preferences()
-        self.launcher = VSCodeLauncher(self.window, self.session, self.actions, self.prefs)
+        self.vscode = VSCode(self.session, self.prefs)
+        self.launcher = self.vscode.launcher
         self.started = []
         self.launcher.start_detached = lambda argv, folder: self.started.append((argv, folder)) or True
         self.which = mock.patch("rzgit.ui.vscode_launcher.shutil.which",
@@ -76,7 +74,7 @@ class VSCodeLauncherTests(unittest.TestCase):
         self.root = self.session.repo.root
 
     def entry(self, *paths, line=None):
-        action = self.actions.open_in_vscode(paths, self.window, line)
+        action = self.vscode.open_action(paths, self.window, line)
         self.addCleanup(action.deleteLater)
         return action
 
@@ -110,15 +108,10 @@ class VSCodeLauncherTests(unittest.TestCase):
         self.launcher.start_detached = lambda argv, folder: False
 
         with mock.patch.object(self.launcher, "warn") as warn:
-            self.launcher.open(("a.txt",))
+            self.entry("a.txt").trigger()
 
         warn.assert_called_once()
-
-    def test_without_a_launcher_the_entry_is_disabled(self):
-        actions = AppActions(self.session, Selection(self.session))
-        action = actions.open_in_vscode(("a.txt",), self.window)
-        self.addCleanup(action.deleteLater)
-        self.assertEqual((action.isEnabled(), action.toolTip()), (False, NO_VSCODE_CHECK))
+        self.assertIs(warn.call_args.args[-1], self.window)  # over the asking window
 
 
 if __name__ == "__main__":

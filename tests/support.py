@@ -153,9 +153,11 @@ class SignalRecorder:
 
 def make_panel_context() -> PanelContext:
     """A PanelContext with a fresh session (no repo open), the light theme and
-    commit drafts, column choices and sort orders kept in memory."""
+    commit drafts, column choices, sort orders and settings kept in memory, and
+    the window's VS Code service on that session."""
     from rzgit.core.column_prefs import ColumnPrefs
     from rzgit.core.commit_drafts import CommitDrafts
+    from rzgit.core.preferences import Preferences
     from rzgit.core.repo_session import RepoSession
     from rzgit.core.selection import Selection
     from rzgit.core.sort_prefs import SortPrefs
@@ -163,9 +165,11 @@ def make_panel_context() -> PanelContext:
     from rzgit.ui.panels.panel import PanelContext
     from rzgit.ui.theme.app_theme import LIGHT_THEME
     from rzgit.ui.theme.theme_manager import ThemeManager
+    from rzgit.ui.vscode import VSCode
 
     session = RepoSession()
     selection = Selection(session)
+    prefs = Preferences()
     return PanelContext(
         session=session,
         selection=selection,
@@ -174,7 +178,31 @@ def make_panel_context() -> PanelContext:
         drafts=CommitDrafts(),
         columns=ColumnPrefs(),
         sorts=SortPrefs(),
+        vscode=VSCode(session, prefs),
+        prefs=prefs,
     )
+
+
+def record_vscode(test, vscode, *, problem: str | None = None,
+                  definition_problem: str | None = None) -> tuple[list, list]:
+    """For ``test``, ``vscode``'s (a ``VSCode``) checks give ``problem`` (for paths)
+    and ``definition_problem``, and what it would open or look up is recorded
+    instead: returns ``(opened, looked_up)``, lists of ``(paths, line)`` and
+    ``(symbol, path, line)``."""
+    from unittest import mock
+
+    opened: list = []
+    looked_up: list = []
+    test.enterContext(mock.patch.object(vscode.launcher, "problem", return_value=problem))
+    test.enterContext(mock.patch.object(
+        vscode.launcher, "open", side_effect=lambda paths, line=None, parent=None:
+        opened.append((paths, line))))
+    test.enterContext(mock.patch.object(vscode.definition, "problem",
+                                        return_value=definition_problem))
+    test.enterContext(mock.patch.object(
+        vscode.definition, "go", side_effect=lambda symbol, path, line, parent=None:
+        looked_up.append((symbol, path, line))))
+    return opened, looked_up
 
 
 def drag_column_edge(header, logical: int, by: int) -> None:

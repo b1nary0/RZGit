@@ -427,7 +427,7 @@ class FileList(QWidget):
         menu.addSeparator()
         menu.addActions(rest)
         menu.addSeparator()
-        menu.addAction(self.ctx.actions.open_in_vscode(self.selected_file_paths(), menu))
+        menu.addAction(self.ctx.vscode.open_action(self.selected_file_paths(), menu))
         return menu
 
     def selected_file_paths(self) -> tuple[str, ...]:

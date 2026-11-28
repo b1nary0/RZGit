@@ -6,9 +6,10 @@ from unittest import mock
 from PySide6.QtCore import QCoreApplication, QEvent
 
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.ui.app_actions import OPEN_IN_VSCODE_TEXT
+from rzgit.ui.vscode import OPEN_IN_VSCODE_TEXT
 from rzgit.ui.panels.commit_files_panel import CommitFilesPanel
-from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
+from tests.support import (commit_file, git, make_panel_context, make_repo, qt_app,
+                           record_vscode, wait_idle)
 
 
 class CommitFilesPanelTests(unittest.TestCase):
@@ -110,9 +111,7 @@ class CommitFilesPanelTests(unittest.TestCase):
         tree = self.panel._list._tree
         item = next(tree.topLevelItem(i) for i in range(2) if tree.topLevelItem(i).text(0) == "a.txt")
         tree.setCurrentItem(item)
-        self.ctx.actions.set_vscode_check(lambda paths: None)
-        asked = []
-        self.ctx.actions.open_in_vscode_requested.connect(lambda p, l: asked.append((p, l)))
+        asked, _ = record_vscode(self, self.ctx.vscode)
         menu = self.panel._list._menu()
         self.addCleanup(menu.deleteLater)
         menu.actions()[-1].trigger()

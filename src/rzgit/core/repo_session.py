@@ -139,6 +139,7 @@ class RepoSession(QObject):
             None, None, False, None)
         # The commit files target, the same way (spec §4.1).
         self._files_sha: str | None = None
+        self._files_stash: Stash | None = None  # the target, when it is a stash
         self._files_generation = 0
         self._files_pending = False
         self._commit_files: tuple[str | None, tuple[FileStatus, ...] | None] = (None, None)
@@ -556,15 +557,19 @@ class RepoSession(QObject):
         elif self._diff_pending and not self._running:
             self._start_next()
 
-    def request_commit_files(self, sha: str | None) -> None:
-        """Make ``sha`` the commit files target and read the files it changed in
-        the background. The result comes as ``commit_files_changed``; results of
-        older requests are dropped. ``None`` clears the target."""
-        if sha == self._files_sha:
+    def request_commit_files(self, commit: Commit | None) -> None:
+        """Make ``commit`` the commit files target and read the files it changed in
+        the background; a ``Stash``'s include its untracked part (spec §4.1). The
+        result comes as ``commit_files_changed(sha, files)``; results of older
+        requests are dropped. ``None`` clears the target."""
+        sha = commit.sha if commit is not None else None
+        stash = commit if isinstance(commit, Stash) else None
+
+        if sha == self._files_sha and (stash is None) == (self._files_stash is None):
             return
 
         self._files_generation += 1
-        self._files_sha = sha
+        self._files_sha, self._files_stash = sha, stash
         self._files_pending = sha is not None and self._repo is not None
 
         if sha is None:
@@ -727,6 +732,7 @@ class RepoSession(QObject):
     def _drop_commit_files(self) -> None:
         self._files_generation += 1
         self._files_sha = None
+        self._files_stash = None
         self._files_pending = False
         self._store_commit_files(None, None)
 
@@ -746,7 +752,7 @@ class RepoSession(QObject):
 
         self._diff_pending = False
         files_sha = self._files_sha if self._files_pending else None
-        files_stash = next((s for s in self.stashes if s.sha == files_sha), None)
+        files_stash = self._files_stash if files_sha is not None else None
         self._files_pending = False
         refs_may_change = bool(parts & (Refresh.BRANCHES | Refresh.HISTORY))
 

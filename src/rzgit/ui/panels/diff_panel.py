@@ -616,9 +616,9 @@ class DiffPanel(Panel):
         if self._shown is not None:  # RZG-96: the working-tree file, at the line under the pointer
             menu.addSeparator()
             line = new_line_at(view.rows, view.cursorForPosition(pos).blockNumber())
-            menu.addAction(self.ctx.actions.open_in_vscode((self._shown.path,), menu, line))
+            menu.addAction(self.ctx.vscode.open_action((self._shown.path,), menu, line))
             symbol, line = symbol_line_at(view.rows, view.text_pos_at(pos))  # RZG-75
-            menu.addAction(self.ctx.actions.go_to_definition(
+            menu.addAction(self.ctx.vscode.definition_action(
                 symbol, self._shown.path, line, menu))
 
         return menu
@@ -670,7 +670,7 @@ class DiffPanel(Panel):
 
         view = next((v for v in views if v.hasFocus()), views[-1])
         symbol, line = symbol_line_at(view.rows, view.text_cursor())
-        return self.ctx.actions.request_definition(symbol, self._shown.path, line)
+        return self.ctx.vscode.go_to_definition(symbol, self._shown.path, line, self)
 
     def _show_message(self, text: str, show_anyway: bool = False,
                       changes_only: bool = False) -> None:

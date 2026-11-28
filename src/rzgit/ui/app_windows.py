@@ -32,6 +32,7 @@ from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.settings_window import SettingsWindow, show_window
 from rzgit.ui.theme.theme_manager import ThemeManager
+from rzgit.ui.vscode import VSCode
 
 
 @dataclass(eq=False)
@@ -125,16 +126,17 @@ class AppWindows(QObject):
         worktrees = WorktreeReader(session)
         selection = Selection(session)
         actions = AppActions(session, selection)
+        vscode = VSCode(session, self._prefs)  # shared by its commit windows (spec §8)
         ctx = PanelContext(session=session, selection=selection, theme=self._theme,
                            actions=actions, drafts=self._drafts, columns=self._columns,
-                           sorts=self._sorts, worktrees=worktrees, prefs=self._prefs,
-                           recent=self._recent, saver=self._saver)
+                           sorts=self._sorts, vscode=vscode, worktrees=worktrees,
+                           prefs=self._prefs, recent=self._recent, saver=self._saver)
         window = MainWindow(ctx, self._settings, self, restore_geometry=anchor is None)
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         # Its own objects are deleted with it (after its panels, which are connected
         # to them), the session last.
-        for owned in (watcher, worktrees, actions, selection, session):
+        for owned in (vscode, watcher, worktrees, actions, selection, session):
             owned.setParent(window)
 
         if anchor is not None:

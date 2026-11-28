@@ -9,13 +9,13 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QTreeWidgetItemIterator
 
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.ui.app_actions import NO_FILE_TO_OPEN, OPEN_IN_VSCODE_TEXT
+from rzgit.ui.vscode import NO_FILE_TO_OPEN, OPEN_IN_VSCODE_TEXT
 from rzgit.ui.panels.files_panel import FilesPanel
 from rzgit.ui.panels.staged_panel import StagedPanel
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.widgets.column_header import ColumnHeader
 from tests.support import (click_column_label, commit_file, drag_column_edge, git,
-                           make_panel_context, make_repo, qt_app, wait_idle)
+                           make_panel_context, make_repo, qt_app, record_vscode, wait_idle)
 
 W, I = FileSource.WORKTREE, FileSource.INDEX
 
@@ -456,9 +456,7 @@ class FilesPanelTests(unittest.TestCase):
     def test_open_with_vs_code_opens_the_selected_files_not_a_folders(self):
         self.make_nested_changes()
         self.open()
-        self.ctx.actions.set_vscode_check(lambda paths: None)
-        asked = []
-        self.ctx.actions.open_in_vscode_requested.connect(lambda p, l: asked.append((p, l)))
+        asked, _ = record_vscode(self, self.ctx.vscode)
         tree = self.tree(W)
         tree.selectionModel().setCurrentIndex(tree.indexFromItem(self.folder("src/app", W)),
                                               QItemSelectionModel.SelectionFlag.ClearAndSelect)
@@ -478,9 +476,9 @@ class FilesPanelTests(unittest.TestCase):
         (self.repo / "a.txt").write_text("changed")
         self.open()
         self.select(W, "a.txt")
-        self.ctx.actions.set_vscode_check(lambda paths: f"no {paths}")
+        record_vscode(self, self.ctx.vscode, problem="not here")
         entry = self.vscode_entry(W)
-        self.assertEqual((entry.isEnabled(), entry.toolTip()), (False, "no ('a.txt',)"))
+        self.assertEqual((entry.isEnabled(), entry.toolTip()), (False, "not here"))
 
     def test_staging_a_folder_stages_its_files_and_the_selection_follows(self):
         self.make_nested_changes()

@@ -23,6 +23,7 @@ from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Surface, set_surface
 from rzgit.ui.theme.theme_manager import ThemeManager
+from rzgit.ui.vscode import VSCode
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class PanelContext:
     drafts: CommitDrafts  # the Commit panel's unfinished messages
     columns: ColumnPrefs  # each panel's column choices (ColumnHeader, spec §5.2)
     sorts: SortPrefs  # each panel's sort order (SortMenu, spec §5.1)
+    vscode: VSCode  # the window's VS Code service (spec §8); a commit window shares it
     worktrees: WorktreeReader | None = None  # the Worktrees window's (spec §4.4)
     prefs: Preferences = field(default_factory=Preferences)  # the app's settings (§8.2)
     recent: RecentRepos = field(default_factory=RecentRepos)  # opened recently (§6.3)

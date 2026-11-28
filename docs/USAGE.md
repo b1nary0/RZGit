@@ -459,6 +459,9 @@ and the changes of the selected file beside them.
   window, and the main window can move on to other commits.
 - It starts with the main window's diff view, such as side by side or whole file, and
   the buttons above its diff change it for that window only.
+- **Open with VS Code** and **Go to Definition in VS Code** (F12) work there as in the
+  main window, in VS Code's window of the main window's worktree.
+- A stash shows all its files there, the untracked ones too.
 - Opening a commit that already has a window brings that window to the front.
 - The title is the commit's short hash and subject, or the stash's name and message,
   then the repository's name. If the commit leaves the history, for example after an

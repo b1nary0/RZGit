@@ -9,8 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from rzgit.core.diff_patch import all_lines, copy_patch, hunk_lines
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.ui.app_actions import GO_TO_DEFINITION_TEXT, NO_SYMBOL, HunkHeaders
-from rzgit.ui.app_actions import OPEN_IN_VSCODE_TEXT as VSCODE
+from rzgit.ui.app_actions import HunkHeaders
 from rzgit.ui.panels import diff_panel
 from rzgit.ui.panels.diff_panel import DiffPanel
 from rzgit.ui.panels.diff_rows import (
@@ -20,7 +19,11 @@ from rzgit.ui.panels.diff_rows import (
     unified_rows,
 )
 from rzgit.ui.theme.app_theme import LIGHT_THEME
-from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
+from rzgit.ui.vscode import GO_TO_DEFINITION_TEXT, NO_SYMBOL
+from rzgit.ui.vscode import OPEN_IN_VSCODE_TEXT as VSCODE
+from rzgit.ui.vscode_launcher import NO_COMMAND
+from tests.support import (commit_file, git, make_panel_context, make_repo, qt_app,
+                           record_vscode, wait_idle)
 
 DEFINITION = GO_TO_DEFINITION_TEXT + "\tF12"  # the Diff panel's entry (RZG-75)
 A = FileSelection("a.txt", FileSource.WORKTREE)
@@ -321,6 +324,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         self.assertEqual(bar.value(), 20)
 
     def test_the_menu_of_a_tracked_files_unstaged_diff(self):
+        record_vscode(self, self.ctx.vscode, problem=NO_COMMAND, definition_problem=NO_COMMAND)
         self.select("a.txt")
         menu = self.menu(self.panel._unified, 4)  # a changed line of the first hunk
         self.assertEqual(self.entries(menu), [
@@ -388,6 +392,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         self.assertTrue(any("renamed" in text for text, _ in entries))
 
     def test_a_commits_diff_has_no_hunk_commands(self):
+        record_vscode(self, self.ctx.vscode, problem=NO_COMMAND, definition_problem=NO_COMMAND)
         sha = git(self.repo, "rev-parse", "HEAD").strip()
         self.ctx.selection.file = FileSelection("a.txt", FileSource.COMMIT, sha)
         wait_idle(self.session)
@@ -399,9 +404,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_open_with_vs_code_opens_the_shown_file_at_the_line_under_the_pointer(self):
         self.select("a.txt")
-        self.ctx.actions.set_vscode_check(lambda paths: None)
-        asked = []
-        self.ctx.actions.open_in_vscode_requested.connect(lambda p, l: asked.append((p, l)))
+        asked, _ = record_vscode(self, self.ctx.vscode)
         view = self.panel._unified
         n = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.ADDED)
         menu = self.menu(view, n)
@@ -417,9 +420,7 @@ class DiffPanelHunkTests(unittest.TestCase):
     def test_go_to_definition_asks_for_the_symbol_under_the_pointer(self):
         # RZG-75: below Open with VS Code, for the word under the pointer (x=30: "line").
         self.select("a.txt")
-        self.ctx.actions.set_definition_check(lambda: None)
-        asked = []
-        self.ctx.actions.definition_requested.connect(lambda *a: asked.append(a))
+        _, asked = record_vscode(self, self.ctx.vscode)
         view = self.panel._unified
         n = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.REMOVED)
         menu = self.menu(view, n)
@@ -430,7 +431,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_go_to_definition_is_disabled_off_a_symbol(self):
         self.select("a.txt")
-        self.ctx.actions.set_definition_check(lambda: None)
+        record_vscode(self, self.ctx.vscode)
         view = self.panel._unified
         self.assertEqual(view.rows[0].kind, RowKind.HUNK)
         menu = self.menu(view, 0)  # a hunk header isn't code
@@ -440,9 +441,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_f12_asks_for_the_symbol_at_the_text_cursor(self):
         self.select("a.txt")
-        self.ctx.actions.set_definition_check(lambda: None)
-        asked = []
-        self.ctx.actions.definition_requested.connect(lambda *a: asked.append(a))
+        _, asked = record_vscode(self, self.ctx.vscode)
         view = self.panel._unified
         n = next(n for n, r in enumerate(view.rows) if r.text == "LINE 7")
         self.cursor_at(view, n, 6)  # on "7": digits alone aren't a symbol
@@ -453,10 +452,9 @@ class DiffPanelHunkTests(unittest.TestCase):
         QTest.keyClick(view, Qt.Key.Key_F12)
         self.assertEqual(asked, [("LINE", "a.txt", view.rows[n].new_no)])
 
-    def test_f12_does_nothing_when_vs_code_isnt_set_up(self):
-        self.select("a.txt")  # the check is AppActions' own: VS Code isn't set up
-        asked = []
-        self.ctx.actions.definition_requested.connect(lambda *a: asked.append(a))
+    def test_f12_does_nothing_when_vs_code_isnt_found(self):
+        self.select("a.txt")
+        _, asked = record_vscode(self, self.ctx.vscode, definition_problem=NO_COMMAND)
         view = self.panel._unified
         self.cursor_at(view, 1, 1)
         self.assertFalse(self.panel.go_to_definition())

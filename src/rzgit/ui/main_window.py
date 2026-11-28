@@ -19,7 +19,7 @@ from rzgit.core.network_worker import NetworkKind
 from rzgit.core.selection import FileSource
 from rzgit.git.git_models import Commit, FileDiff, LastCommit
 from rzgit.git.repo import GitError, Repo
-from rzgit.ui.app_actions import HunkHeaders
+from rzgit.ui.app_actions import ViewToggles
 from rzgit.ui.branch_dialogs import BranchDialogs
 from rzgit.ui.commit_window import CommitWindow
 from rzgit.ui.layout.layout_host import LayoutHost
@@ -35,8 +35,6 @@ from rzgit.ui.push_dialogs import PushDialogs
 from rzgit.ui.recent_repos_menu import RecentReposMenu
 from rzgit.ui.settings_window import SettingsWindow, show_window
 from rzgit.ui.stash_dialogs import StashDialogs
-from rzgit.ui.vscode_definition import VSCodeDefinition
-from rzgit.ui.vscode_launcher import VSCodeLauncher
 from rzgit.ui.worktree_dialogs import WorktreeDialogs
 
 
@@ -73,10 +71,7 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(geometry)
 
         # Before the panels are built, so the Diff panel starts in the saved view.
-        ctx.actions.side_by_side_diff.setChecked(settings.side_by_side_diff)
-        ctx.actions.whole_file_diff.setChecked(settings.whole_file_diff)
-        ctx.actions.hunk_headers[HunkHeaders(settings.hunk_headers)].setChecked(True)
-        ctx.actions.file_tree.setChecked(settings.file_tree)
+        ViewToggles.load(settings).apply(ctx.actions)
         ctx.actions.topo_order.setChecked(settings.topo_order)
         self._check_theme_actions()
         self._build_ui()
@@ -143,8 +138,6 @@ class MainWindow(QMainWindow):
             open_in_window=self.open_in_window,
             window_for=lambda root: self.windows.window_for(root) if self.windows else None,
             prefs=self.ctx.prefs)
-        self.vscode = VSCodeLauncher(self, self.session, actions, prefs=self.ctx.prefs)
-        self.vscode_definition = VSCodeDefinition(self, self.vscode, actions)  # RZG-75
         actions.set_amend_confirmer(self.confirm_amend)
 
         actions.reset_layout.triggered.connect(self.reset_layout)
@@ -210,10 +203,7 @@ class MainWindow(QMainWindow):
         self.settings.layout = to_dict(state)
         self.settings.layout_preset = matching_preset(state)
         self.settings.window_geometry = self.saveGeometry()
-        self.settings.side_by_side_diff = self.ctx.actions.side_by_side_diff.isChecked()
-        self.settings.whole_file_diff = self.ctx.actions.whole_file_diff.isChecked()
-        self.settings.hunk_headers = self.ctx.actions.hunk_headers_mode().value
-        self.settings.file_tree = self.ctx.actions.file_tree.isChecked()
+        ViewToggles.of(self.ctx.actions).save(self.settings)
         self.settings.topo_order = self.ctx.actions.topo_order.isChecked()
         self.settings.theme_mode = self.ctx.theme.mode.value
         self.settings.colour_blind = self.ctx.theme.colour_blind

@@ -1,9 +1,10 @@
 """Open with VS Code: the command setting, and starting it (spec §8, §8.2, RZG-96).
 
-Context menus make the entry with ``actions.open_in_vscode(paths, menu)``;
-VSCodeLauncher sets the check that enables it, and starts the command when it is
-triggered, in the window of this worktree (``VSCodeTarget``). MainWindow makes
-it. It runs no git: the workspace files are the session's.
+Context menus make the entry with ``ctx.vscode.open_action(paths, menu)``
+(``ui/vscode.py``); VSCodeLauncher says what stops it (``problem``) and starts the
+command when it is triggered, in the window of this worktree (``VSCodeTarget``).
+The window's ``VSCode`` makes it. It runs no git: the workspace files are the
+session's.
 """
 
 from __future__ import annotations
@@ -18,7 +19,6 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from rzgit.core.preferences import Preferences, Setting, declare
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.vscode_target import VSCodeTarget
-from rzgit.ui.app_actions import AppActions
 
 DEFAULT_COMMAND = "code"
 NO_COMMAND = "No VS Code command found. Set it in Settings (Tools)."
@@ -45,13 +45,11 @@ def find_vscode(command: str = "",
 
 
 class VSCodeLauncher(QObject):
-    def __init__(self, window: QWidget, session: RepoSession, actions: AppActions,
-                 prefs: Preferences | None = None):
+    def __init__(self, session: RepoSession, prefs: Preferences | None = None,
+                 parent: QObject | None = None):
         """``prefs``: the VS Code command setting's (§8.2)."""
-        super().__init__(window)
-        self._window, self._session, self._prefs = window, session, prefs
-        actions.set_vscode_check(self.problem)
-        actions.open_in_vscode_requested.connect(self.open)
+        super().__init__(parent)
+        self._session, self._prefs = session, prefs
 
     def command(self) -> list[str] | None:
         setting = self._prefs.value(VSCODE_COMMAND) if self._prefs is not None else ""
@@ -72,9 +70,11 @@ class VSCodeLauncher(QObject):
 
         return None if target.present(paths) else NOT_PRESENT
 
-    def open(self, paths: tuple[str, ...], line: int | None = None) -> None:
+    def open(self, paths: tuple[str, ...], line: int | None = None,
+             parent: QWidget | None = None) -> None:
         """Open those of ``paths`` that are in the working tree, in one call; with
-        ``line`` (the Diff panel's, with its one file), at that line."""
+        ``line`` (the Diff panel's, with its one file), at that line. A warning, if
+        it can't start, is over ``parent``."""
         target, argv = self.target(), self.command()
 
         if target is None or argv is None:
@@ -87,13 +87,13 @@ class VSCodeLauncher(QObject):
 
         if not self.start_detached(target.argv(argv, present, line), str(target.root)):
             self.warn("Open with VS Code", f"Couldn't start {argv[0]}.",
-                      "Check the VS Code command in Settings (Tools).")
+                      "Check the VS Code command in Settings (Tools).", parent)
 
     def start_detached(self, argv: list[str], folder: str) -> bool:
         started = QProcess.startDetached(argv[0], argv[1:], folder)
         return started[0] if isinstance(started, tuple) else bool(started)
 
-    def warn(self, title: str, text: str, info: str) -> None:
-        box = QMessageBox(QMessageBox.Icon.Warning, title, text, parent=self._window)
+    def warn(self, title: str, text: str, info: str, parent: QWidget | None = None) -> None:
+        box = QMessageBox(QMessageBox.Icon.Warning, title, text, parent=parent)
         box.setInformativeText(info)
         box.exec()

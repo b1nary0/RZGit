@@ -39,7 +39,7 @@ class CommitFilesPanel(Panel):
         self._on_commit(self.ctx.selection.commit)
 
     def _on_commit(self, commit: Commit | None) -> None:
-        self.ctx.session.request_commit_files(commit.sha if commit is not None else None)
+        self.ctx.session.request_commit_files(commit)
 
         if commit is not None and self._list is None:
             self._list = FileList(self.ctx, FileSource.COMMIT, ([], []), self.panel_id,

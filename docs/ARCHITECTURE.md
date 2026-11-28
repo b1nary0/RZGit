@@ -108,6 +108,7 @@ src/rzgit/
     pull_dialogs.py             PullDialogs: Pull's boxes (changes, diverged)
     push_dialogs.py             PushDialogs: Push's box (push and track)
     worktree_dialogs.py         WorktreeDialogs, NewWorktreeDialog: New Worktree…, Remove, Prune; folder, terminal
+    vscode.py                   VSCode: the window's VS Code service, in PanelContext: Open with VS Code, Go to Definition (§8)
     vscode_launcher.py          VSCodeLauncher: Open with VS Code (the command setting, starting it)
     save_dialog.py              SaveDialog: asks where to save, saves with FileSaver, says if it failed (§8.3)
     vscode_definition.py        VSCodeDefinition: Go to Definition in VS Code, through the extension's socket (§8)
@@ -228,7 +229,7 @@ class RepoSession(QObject):
     def set_history_order(self, order: HistoryOrder) -> None   # DATE or TOPO; reloads history
     def request_diff(self, file: FileSelection | None, full: bool = False,
                      whole: bool = False) -> None
-    def request_commit_files(self, sha: str | None) -> None   # the files a commit changed
+    def request_commit_files(self, commit: Commit | None) -> None   # the files a commit (or Stash) changed
     def request_commit_details(self, sha: str | None) -> None # its message, people, parents, refs
 
     # Commands: they change the repository (§4.1, "Commands").
@@ -358,7 +359,8 @@ class RepoSession(QObject):
   a third parent). Its `subject` is its message, its `date` when it was made. A `Stash`
   never equals a `Commit` with the same sha (dataclass equality compares the class).
   - **A stash's files** come from the commit files target like a commit's: when the
-    target is the sha of a stash in `stashes`, the job reads `Repo.stash_files(stash)`:
+    target is a `Stash` (the caller passes the stash itself, so a session that never read
+    `stashes`, like a commit window's, gets it right), the job reads `Repo.stash_files(stash)`:
     its tracked changes against its base commit (its first parent, as for a commit), then
     the files of its untracked part (`git ls-tree -r <sha>^3`), each a `FileStatus` with
     `index` `"?"`. A stash's untracked file is diffed from that part (`<sha>^3`, a commit
@@ -414,9 +416,9 @@ class RepoSession(QObject):
     whole-file output as to any other. The target keeps `whole` across refreshes, and
     `diff_whole` says whether the latest `diff_changed` was read whole; it is part of what
     makes a result differ, so toggling always emits.
-- **A commit's files are asked for** too, like a diff: `request_commit_files(sha)` makes
-  `sha` the **commit files target**, and the result arrives as `commit_files_changed(sha,
-  files)`, after the parts of its job. A newer request, `open()` and `close()` make older
+- **A commit's files are asked for** too, like a diff: `request_commit_files(commit)` makes
+  the commit (or `Stash`) the **commit files target**, and the result arrives as
+  `commit_files_changed(sha, files)`, after the parts of its job. A newer request, `open()` and `close()` make older
   results stale (their own counter); `None` clears the target. A commit never changes,
   so refreshes don't read them again.
   - `Repo.commit_files(sha)` runs `git diff-tree -r -M --root --first-parent
@@ -883,7 +885,8 @@ Files row is `FileSelection(path, COMMIT, sha)`.
   commit down to the oldest loaded (§4.1), so a loaded commit missing from it is gone. A
   commit selected in History's filter (RZG-88) may be older than the loaded pages: it
   stays selected until it has been loaded once (`Selection` remembers the last history
-  it saw, and checks a new commit against it at the next `history_changed`).
+  it saw, and checks a new commit against it at the next `history_changed`). The rule is
+  `CommitPresence` (`core/selection.py`), which a commit window's title uses too (§8.1).
 
 ### 4.4 WorktreeReader
 
@@ -973,6 +976,7 @@ class PanelContext:
     drafts: CommitDrafts                           # the Commit panel's unfinished messages
     columns: ColumnPrefs                           # each panel's column choices (ColumnHeader)
     sorts: SortPrefs                               # each panel's sort order (SortMenu)
+    vscode: VSCode                                 # the window's VS Code service (§8); a commit window shares it
     worktrees: WorktreeReader | None = None        # the window's worktree reader (§4.4)
     prefs: Preferences = Preferences()             # the app's settings (§8.2); in memory by default
     saver: SaveDialog = SaveDialog()               # saving files (§8.3); remembers nothing by default
@@ -2685,13 +2689,19 @@ Per-widget sheets are slow to apply and scatter the rules.
   moved rows are selected in the other panel (§4.2). Discard is connected by MainWindow, which asks for
   confirmation first (listing the files, and that untracked ones go to the trash).
 - **Open with VS Code** (RZG-96) opens files in VS Code, in the window of this worktree:
-  - **The entry:** context menus make it with `actions.open_in_vscode(paths, parent,
+  - **The service:** `VSCode` (`ui/vscode.py`), one per main window, made by `AppWindows`
+    with the window's session and the prefs, and passed in `PanelContext.vscode`. It owns
+    the window's `VSCodeLauncher` and `VSCodeDefinition`. It shows boxes, so it takes the
+    parent widget per call, as `SaveDialog` does (the context is made before the window).
+    A commit window's context is its main window's with its own session, selection and
+    actions (§8.1), so it shares the service: VS Code opens the main window's worktree.
+    `AppActions` has no part in it.
+  - **The entry:** context menus make it with `ctx.vscode.open_action(paths, parent,
     line=None)`, a new `QAction` per menu, as its files are the menu's. It is enabled
-    when `paths` isn't empty and the check MainWindow's `VSCodeLauncher` set
-    (`set_vscode_check`) finds no problem. Disabled, its tooltip says why: "Select a file
+    when `paths` isn't empty and `ctx.vscode.problem(paths)` finds none. Disabled, its tooltip says why: "Select a file
     to open, not a folder.", "No VS Code command found. Set it in Settings (Tools).", or
     "Not in the working tree." (none of the files is there: deleted, or only in a
-    commit). No shortcut. Triggered, it sends `open_in_vscode_requested(paths, line)`.
+    commit). No shortcut. Triggered, it opens them (`ctx.vscode.open(paths, line, parent)`).
   - **The window:** `code <file>` alone opens the file in a window whose folder holds it,
     else the last active one: a lane's worktree is outside the main checkout, so its files
     would land in the main checkout's window. So the command names the worktree's own
@@ -2706,18 +2716,18 @@ Per-widget sheets are slow to apply and scatter the rules.
   - **The files:** `present(paths)` keeps those that are files in the working tree, in
     one `code` call, so they open in the same window; the rest are skipped. Paths are
     absolute, so none starts with `-`.
-  - **`VSCodeLauncher`** (`ui/vscode_launcher.py`, made by MainWindow) holds the command
-    setting (§8.2), sets the check, and starts the command with `QProcess.startDetached`
+  - **`VSCodeLauncher`** (`ui/vscode_launcher.py`, made by `VSCode`) holds the command
+    setting (§8.2), says what stops a file opening (`problem`), and starts the command with `QProcess.startDetached`
     in the worktree's folder, as Open Terminal does. If it can't be started, a warning
     says so. It runs no git.
 - **Go to Definition in VS Code** (RZG-75) opens the definition of a symbol in the
   diff, in this worktree's VS Code window, with VS Code's own language support:
-  - **The entry:** `actions.go_to_definition(symbol, path, line, parent)` makes the Diff
-    panel's menu entry; `actions.request_definition(symbol, path, line)` is F12's. Both
-    check with the check `VSCodeDefinition` set (`set_definition_check`): "No repository
-    is open." or "No VS Code command found. Set it in Settings (Tools)."; an empty symbol
-    is "No symbol here.". The file need not be in the working tree: then only the name
-    is searched. Triggered, they send `definition_requested(symbol, path, line)`.
+  - **The entry:** `ctx.vscode.definition_action(symbol, path, line, parent)` makes the
+    Diff panel's menu entry; `ctx.vscode.go_to_definition(symbol, path, line, parent)` is
+    F12's. Both check with `ctx.vscode.definition_problem(symbol)`: "No repository is
+    open." or "No VS Code command found. Set it in Settings (Tools)."; an empty symbol is
+    "No symbol here.". The file need not be in the working tree: then only the name is
+    searched. Triggered, they run `VSCodeDefinition.go`.
   - **The extension** (`ui/assets/vscode/`, id `rzgit.rzgit-vscode`, plain JavaScript, no
     build step, no npm dependencies) runs in every VS Code window, from start-up. Each
     window listens on a Unix socket named after its workspace: `<base>/vscode-<h>.sock`,
@@ -2751,7 +2761,7 @@ Per-widget sheets are slow to apply and scatter the rules.
     working-tree file: the line itself, else the nearest line within 20 that has the
     symbol as a whole word (the file may have moved on since the diff's commit). Not
     found, the line and no column, so the extension searches by name.
-  - **`VSCodeDefinition`** (`ui/vscode_definition.py`, made by MainWindow, with the
+  - **`VSCodeDefinition`** (`ui/vscode_definition.py`, made by `VSCode`, with the
     launcher's command and target) first runs `code <target>`, which raises the window
     or opens it, then connects with `QLocalSocket`, every 250 ms for up to 10 s (a
     window that is opening), and sends the request. Whether the extension is installed
@@ -2987,7 +2997,10 @@ The app can have several main windows open, each on its own repository or worktr
   app place windows (Wayland), only the size applies.
 - **The layout:** every window starts from the one saved layout, view toggles (Side by
   Side Diff, Show Files as Tree) and theme. Each window saves them as it closes, so the
-  last one closed wins. The toggles are per window while it's open.
+  last one closed wins. The toggles are per window while it's open. The diff and file
+  toggles (Side by Side Diff, Show Whole File, Hunk Headers, Show Files as Tree) are one
+  `ViewToggles` value (`ui/app_actions.py`): read from and applied to an `AppActions`,
+  loaded and saved with `AppSettings`. Topological Order is the main window's alone.
 - **The theme is app-wide:** a window checks its Theme and Colour-blind actions from
   `ctx.theme` whenever it becomes active, so a change made in another window shows in
   its menu (menus are only opened in the active window).
@@ -3014,9 +3027,10 @@ The app can have several main windows open, each on its own repository or worktr
   - **Its own objects:** a `RepoSession` opened on the main window's `Repo` with
     `load=Refresh(0)`, so it reads nothing but what its panels ask for (the commit's
     files, details and diffs) and has no watcher. Its own `Selection`, set to the commit
-    once, and `AppActions`, whose view toggles (Side by Side Diff, Show Whole File, Hunk
-    Headers, Show Files as Tree) start from the main window's and then stay its own. The
-    shared objects (theme, settings, columns, sorts, prefs) are the main window's. With no
+    once, and `AppActions`, whose view toggles (`ViewToggles`: Side by Side Diff, Show
+    Whole File, Hunk Headers, Show Files as Tree) start from the main window's and then
+    stay its own. The shared objects (theme, settings, columns, sorts, prefs, and the VS
+    Code service, §8) are the main window's. With no
     history loaded, Commit Details shows parents as plain SHAs, so the commit never
     changes. Choosing a file there never reaches the main window.
   - **Owned by its main window:** `MainWindow.open_commit_window(commit)` makes one, or
@@ -3027,7 +3041,10 @@ The app can have several main windows open, each on its own repository or worktr
   - **Title:** `<short sha> <subject> — <worktree>`, or `stash@{n} <message> — <worktree>`.
     When the main window's history no longer has the commit, or its stashes
     no longer have the stash, the window keeps showing it (git still has the objects) and
-    the title ends with "(no longer in history)".
+    the title ends with "(no longer in history)". A commit is checked against the main
+    session's history with `CommitPresence`, Selection's rule (§4.2), so one opened from
+    History's filter that is older than the loaded pages isn't gone until it has been
+    loaded once.
   - **Size:** each opens at `commit_window_geometry` (AppSettings), else 900×600, and
     saves its geometry there as it closes.
 - Not yet: a Window menu, and a fuller rule for which main window owns child windows

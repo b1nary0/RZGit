@@ -12,14 +12,14 @@ from PySide6.QtWidgets import QWidget
 
 from rzgit.core.preferences import Preferences
 from rzgit.core.repo_session import RepoSession
-from rzgit.core.selection import Selection
 from rzgit.core.vscode_socket import Reply, socket_path
 from rzgit.ui import vscode_definition
-from rzgit.ui.app_actions import NO_SYMBOL, NO_VSCODE_CHECK, AppActions
+
 from rzgit.ui.settings_window import SettingsWindow
+from rzgit.ui.vscode import NO_SYMBOL, VSCode
 from rzgit.ui.vscode_definition import DefinitionRequest, VSCodeDefinition
 from rzgit.ui.vscode_extension_installer import INSTALLED, VSCodeExtensionInstaller
-from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCODE_COMMAND, VSCodeLauncher
+from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCODE_COMMAND
 from tests.support import commit_file, make_repo, pump, qt_app, wait_idle
 
 
@@ -96,15 +96,15 @@ class VSCodeDefinitionTests(unittest.TestCase):
         commit_file(self.path, "a.py", SOURCE, "first")
         self.env = {"XDG_RUNTIME_DIR": str(tmp / "run")}
         self.session = RepoSession()
-        self.actions = AppActions(self.session, Selection(self.session))
         self.window = QWidget()
         self.addCleanup(self.window.deleteLater)
         self.prefs = Preferences()
         self.prefs.set(VSCODE_COMMAND, sys.executable)  # found: an absolute path
-        self.launcher = VSCodeLauncher(self.window, self.session, self.actions, self.prefs)
+        self.vscode = VSCode(self.session, self.prefs, self.env)
+        self.launcher = self.vscode.launcher
         self.started = []
         self.launcher.start_detached = lambda argv, folder: self.started.append(argv) or True
-        self.definition = VSCodeDefinition(self.window, self.launcher, self.actions, self.env)
+        self.definition = self.vscode.definition
         self.installed = True  # what --list-extensions says (None: it couldn't run)
         self.definition.list_extensions = lambda done: done(self.installed)
         self.asked = []
@@ -140,15 +140,10 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.assertEqual(self.definition.problem(), NO_REPO)
         self.open_repo()
         self.assertIsNone(self.definition.problem())
-        self.assertIsNone(self.actions.definition_problem("helper"))
-        self.assertEqual(self.actions.definition_problem(""), NO_SYMBOL)
+        self.assertIsNone(self.vscode.definition_problem("helper"))
+        self.assertEqual(self.vscode.definition_problem(""), NO_SYMBOL)
         self.prefs.set(VSCODE_COMMAND, "/no/such/code")
-        self.assertEqual(self.actions.definition_problem("helper"), NO_COMMAND)
-
-    def test_before_it_is_made_the_check_says_vs_code_isnt_set_up(self):
-        actions = AppActions(self.session, Selection(self.session))
-        self.assertEqual(actions.definition_problem("helper"), NO_VSCODE_CHECK)
-        self.assertFalse(actions.request_definition("helper", "a.py", 1))
+        self.assertEqual(self.vscode.definition_problem("helper"), NO_COMMAND)
 
     def test_the_request_finds_the_symbol_near_the_diffs_line(self):
         self.open_repo()
@@ -167,7 +162,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.open_repo()
         fake = self.extension()
         fake.listen()
-        self.assertTrue(self.actions.request_definition("helper", "a.py", 8))
+        self.assertTrue(self.vscode.go_to_definition("helper", "a.py", 8))
         self.assertEqual(self.wait_reply(), Reply(True, "definition", ""))
         self.assertEqual(self.started, [[sys.executable, str(self.root)]])  # no --goto
         self.assertEqual(fake.requests, [{"cmd": "definition", "symbol": "helper",
@@ -177,7 +172,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
     def test_a_window_that_is_opening_is_waited_for(self):
         self.open_repo()
         fake = self.extension()
-        self.actions.request_definition("helper", "a.py", 8)
+        self.vscode.go_to_definition("helper", "a.py", 8)
         pump(300)  # a few failed tries
         self.assertEqual(self.replies, [])
         fake.listen()
@@ -186,7 +181,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
 
     def test_no_window_listens_the_file_opens_at_the_symbol(self):
         self.open_repo()
-        self.actions.request_definition("helper", "a.py", 8)
+        self.vscode.go_to_definition("helper", "a.py", 8)
         self.assertIsNone(self.wait_reply())
         self.assertEqual(self.started, [
             [sys.executable, str(self.root)],
@@ -196,20 +191,20 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.open_repo()
         fake = self.extension(reply=b"")
         fake.listen()
-        self.actions.request_definition("helper", "a.py", 8)
+        self.vscode.go_to_definition("helper", "a.py", 8)
         self.assertIsNone(self.wait_reply())
         self.assertEqual(self.started[-1][-1], f"{self.file}:8:9")
 
     def test_without_the_extension_the_file_opens_and_installing_is_offered_once(self):
         self.open_repo()
         self.installed = False
-        self.actions.request_definition("helper", "a.py", 8)
+        self.vscode.go_to_definition("helper", "a.py", 8)
         self.assertEqual(self.replies, [None])
         self.assertEqual(self.started, [[sys.executable, str(self.root), "--goto",
                                          f"{self.file}:8:9"]])
-        self.actions.request_definition("missing", "a.py", 6)
+        self.vscode.go_to_definition("missing", "a.py", 6)
         self.assertEqual(self.started[-1][-1], f"{self.file}:6")  # no column
-        self.actions.request_definition("helper", "gone.py", 6)
+        self.vscode.go_to_definition("helper", "gone.py", 6)
         self.assertEqual(self.started[-1], [sys.executable, str(self.root)])  # the window only
         self.assertEqual(self.asked, [True])
 
@@ -219,7 +214,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.definition.ask_install = lambda: True
 
         with mock.patch.object(VSCodeExtensionInstaller, "install") as install:
-            self.actions.request_definition("helper", "a.py", 8)
+            self.vscode.go_to_definition("helper", "a.py", 8)
 
         install.assert_called_once()
         self.definition._installer.finished.emit(True)
@@ -228,7 +223,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         fake = self.extension()
         fake.listen()
         self.replies.clear()
-        self.actions.request_definition("helper", "a.py", 8)
+        self.vscode.go_to_definition("helper", "a.py", 8)
         self.assertEqual(self.wait_reply().how, "definition")
 
     def test_list_extensions_runs_the_command(self):
@@ -236,7 +231,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         script = Path(self._tmp.name) / "fake_code.py"
         script.write_text(FAKE_CODE)
         self.prefs.set(VSCODE_COMMAND, f"{sys.executable} {script}")
-        definition = VSCodeDefinition(self.window, self.launcher, self.actions, self.env)
+        definition = VSCodeDefinition(self.launcher, self.env)
 
         for listed, expected in (("ms-python.python\nRZGit.rzgit-vscode", True),
                                  ("ms-python.python", False)):

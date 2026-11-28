@@ -3,15 +3,17 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.ui.app_actions import HunkHeaders
+from rzgit.ui.app_actions import HunkHeaders, ViewToggles
 from rzgit.ui.commit_window import DEFAULT_SIZE, GONE, CommitWindow, commit_window_title
 from rzgit.ui.layout.layout_model import Area
 from rzgit.ui.main_window import MainWindow
+from rzgit.ui.panels.diff_rows import TextPos
 from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
 
 
@@ -143,21 +145,100 @@ class CommitWindowTests(unittest.TestCase):
 
     def test_view_toggles_start_from_the_main_windows_and_stay_its_own(self):
         main = self.main.ctx.actions
-        main.side_by_side_diff.setChecked(True)
-        main.hunk_headers[HunkHeaders.OFF].setChecked(True)
+        toggles = ViewToggles(side_by_side=True, whole_file=True,
+                              hunk_headers=HunkHeaders.OFF, file_tree=False)
+        toggles.apply(main)
         window = self.open(self.second)
-        self.assertTrue(window.actions.side_by_side_diff.isChecked())
-        self.assertIs(window.actions.hunk_headers_mode(), HunkHeaders.OFF)
+        self.assertEqual(ViewToggles.of(window.actions), toggles)
         window.actions.side_by_side_diff.setChecked(False)
         self.assertTrue(main.side_by_side_diff.isChecked())
 
-    def test_open_with_vs_code_goes_to_the_main_windows_launcher(self):
+    def vscode_found(self):
+        """VS Code is found, and what it would start is recorded."""
+        launcher = self.main.ctx.vscode.launcher
+        started = []
+        self.enterContext(mock.patch("rzgit.ui.vscode_launcher.shutil.which",
+                                     return_value="/usr/bin/code"))
+        self.enterContext(mock.patch.object(
+            launcher, "start_detached", side_effect=lambda argv, folder: started.append(argv) or True))
+        return started
+
+    def test_open_with_vs_code_works_in_it(self):
+        """RZG-128: its context shares the main window's VS Code service."""
         window = self.open(self.second)
-        asked = []
-        self.main.ctx.actions.open_in_vscode_requested.connect(
-            lambda paths, line: asked.append((paths, line)))
-        window.actions.open_in_vscode_requested.emit(("b.txt",), 3)
-        self.assertEqual(asked, [(("b.txt",), 3)])
+        self.assertIs(window.ctx.vscode, self.main.ctx.vscode)
+        started = self.vscode_found()
+        files = window.layout_host.panels["commit_files"]._list
+        files._tree.setCurrentItem(files._tree.topLevelItem(0))  # b.txt
+        menu = files._menu()
+        self.addCleanup(menu.deleteLater)
+        entry = menu.actions()[-1]
+        self.assertTrue(entry.isEnabled(), entry.toolTip())
+        entry.trigger()
+        self.assertEqual(started[-1][-1], str(self.main.session.repo.root / "b.txt"))
+
+    def test_f12_works_in_it(self):
+        commit_file(self.repo, "c.py", "def helper():\n    pass\n", "third")
+        self.main.session.refresh()
+        wait_idle(self.main.session)
+        window = self.open(self.main.session.history[0])
+        looked_up = []
+        self.vscode_found()
+        self.enterContext(mock.patch.object(
+            self.main.ctx.vscode.definition, "go",
+            side_effect=lambda symbol, path, line, parent=None: looked_up.append((symbol, path, line))))
+        file = FileSelection("c.py", FileSource.COMMIT, window.commit.sha)
+        window.selection.select((file,), file)
+        wait_idle(window.session)
+        diff = window.layout_host.panels["diff"]
+        view = diff._unified
+        n = next(n for n, r in enumerate(view.rows) if r.text == "def helper():")
+        view.select_text(TextPos(n, 5), TextPos(n, 5))  # in "helper"
+        self.assertTrue(diff.go_to_definition())
+        self.assertEqual(looked_up, [("helper", "c.py", 1)])
+
+    def test_a_stash_shows_its_untracked_files_and_diffs_them(self):
+        """RZG-128: the request carries the Stash; its window's session has no stashes."""
+        (self.repo / "b.txt").write_text("changed\n")
+        (self.repo / "new.txt").write_text("new\n")
+        git(self.repo, "stash", "push", "-q", "--include-untracked", "-m", "work")
+        self.main.session.refresh()
+        wait_idle(self.main.session)
+        (stash,) = self.main.session.stashes
+        window = self.open(stash)
+        self.assertEqual(window.session.stashes, ())
+        self.assertEqual(sorted((f.path, f.index) for f in window.session.commit_files),
+                         [("b.txt", "M"), ("new.txt", "?")])
+        file = FileSelection("new.txt", FileSource.COMMIT, stash.sha)
+        window.selection.select((file,), file)
+        wait_idle(window.session)
+        diff = window.session.diff
+        self.assertIsNotNone(diff)
+        self.assertEqual([line.text for hunk in diff.hunks for line in hunk.lines], ["new"])
+
+    def test_a_commit_not_loaded_yet_isnt_gone(self):
+        """RZG-88, RZG-128: one opened from History's filter may be older than the
+        loaded pages; it isn't gone until it has been loaded once."""
+        self.enterContext(mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 1))
+        self.main.session.open(self.repo)  # one commit a page: only `second`
+        wait_idle(self.main.session)
+        self.assertEqual(self.main.session.history, (self.second,))
+        window = self.open(self.first)
+        commit_file(self.repo, "c.txt", "3\n", "third")  # the history changes
+        self.main.session.refresh()
+        wait_idle(self.main.session)
+        self.assertNotIn(self.first, self.main.session.history)
+        self.assertFalse(window.gone)
+        self.assertFalse(window.windowTitle().endswith(GONE))
+        self.main.session.load_more_history()  # loaded once, then really gone
+        wait_idle(self.main.session)
+        self.assertIn(self.first, self.main.session.history)
+        git(self.repo, "reset", "-q", "--hard", self.first.sha)
+        git(self.repo, "commit", "-q", "--amend", "-m", "first, amended")
+        self.main.session.refresh()
+        wait_idle(self.main.session)
+        self.assertNotIn(self.first.sha, [c.sha for c in self.main.session.history])
+        self.assertTrue(window.gone)
 
     def test_history_and_stashes_open_it_through_the_actions(self):
         self.main.ctx.actions.request_open_commit(self.first)
