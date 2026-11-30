@@ -17,7 +17,10 @@ from rzgit.core.sort_prefs import SortPrefs
 from rzgit.ui.app_actions import WorktreeOp
 from rzgit.ui.app_windows import AppWindows
 from rzgit.ui.layout.layout_model import Area, to_dict
+from rzgit.ui.layout.layout_menu import LayoutMenu
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT
+from rzgit.ui.layout.manage_layouts_dialog import ManageLayoutsDialog
+from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.worktree_dialogs import REMOVE, NewWorktree
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
@@ -44,8 +47,10 @@ class AppWindowsTests(unittest.TestCase):
         self.drafts = CommitDrafts(self.tmp / "drafts")
         self.columns = ColumnPrefs()
         self.recent = RecentRepos(clock=itertools.count(1).__next__)
+        self.layouts = SavedLayouts(self.settings)
         self.windows = AppWindows(self.app, self.settings, self.theme, self.drafts,
-                                  self.columns, SortPrefs(), recent=self.recent)
+                                  self.columns, SortPrefs(), recent=self.recent,
+                                  layouts=self.layouts)
         self.addCleanup(self.close_all)
         self.one = self.repo("one")
         self.two = self.repo("two")
@@ -311,6 +316,24 @@ class AppWindowsTests(unittest.TestCase):
         self.assertIsNot(a, b)
         self.assertEqual(b.session.repo.root, self.two)
         self.assertIs(b.open_in_window(self.one), a)
+
+    # ---- saved layouts (spec §6.3, RZG-130) ----------------------------------
+
+    def test_a_layout_saved_in_one_window_shows_in_every_other(self):
+        a, b = self.open(self.one), self.open(self.two)
+        self.assertIs(a.layouts, self.layouts)
+        self.assertIs(b.layouts, self.layouts)
+        menu_a, menu_b = (w.findChild(LayoutMenu) for w in (a, b))
+        manage_b = ManageLayoutsDialog(b.layouts, b)  # open in window B meanwhile
+        a.layout_host.hide_panel("branches")
+        self.assertTrue(menu_a.save("Review"))
+        self.assertIn("Review", [x.text() for x in menu_b.actions()])
+        self.assertEqual(manage_b.names(), ["Review"])
+        self.assertEqual(self.settings.saved_layouts[0][0], "Review")
+        next(x for x in menu_b.actions() if x.text() == "Review").trigger()
+        self.assertIn("branches", b.layout_host.hidden)
+        manage_b.delete("Review")
+        self.assertNotIn("Review", [x.text() for x in menu_a.actions()])
 
     # ---- windows open on History (RZG-55) ------------------------------------
 

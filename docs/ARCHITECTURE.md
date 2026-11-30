@@ -176,6 +176,7 @@ src/rzgit/
       layout_host.py            LayoutHost, AreaPane (one per area)
       panel_frame.py            PanelFrame: section header + panel
       drop_indicator.py         DropIndicator: where a dragged panel will land
+      saved_layouts.py          SavedLayouts: the user's named layouts, one for the app (§6.3)
       layout_menu.py            LayoutMenu: View → Layout (presets, saved layouts)
       manage_layouts_dialog.py  ManageLayoutsDialog: rename and delete saved layouts
       panels_menu.py            PanelsMenu: View → Panels (show and hide)
@@ -2441,6 +2442,15 @@ panels are kept). Entries that aren't a name and an object are dropped with a lo
 warning. Opening a saved layout goes through `restore_layout`, exactly like a start: panels
 this version no longer has are dropped, new ones go to their default place, and the
 panels it hid stay hidden. Each change is written at once, not on close.
+- **`SavedLayouts`** (`ui/layout/saved_layouts.py`, RZG-130) owns the list: one for the
+  app, made by app.py and passed through `AppWindows` to every `MainWindow` (it is in
+  `ui/layout/`, above `PanelContext`, so not in the context). It loads the list once,
+  writes each change, and emits `changed`; every window's View → Layout and an open
+  Manage Layouts dialog follow it, so a layout saved in one window shows in all.
+  `names()` and `get(name)` read it; `save(name, layout)`, `rename(old, new)` and
+  `delete(name)` change it, finding a layout by name, ignoring case. The name rules are
+  its `save_problem(name)` and `rename_problem(old, new)`; `existing(name)` is the
+  saved spelling a new save would replace.
 - **Names** are trimmed. Empty names and the names of the built-in presets are refused,
   ignoring case (`layout_name_problem` in `layout_presets.py`); presets can't be
   overwritten, renamed or deleted.
@@ -2451,7 +2461,8 @@ panels it hid stay hidden. Each change is written at once, not on close.
   its place in the list.
 - **Manage Layouts…** opens `ManageLayoutsDialog`: the saved layouts in a list, with
   **Rename…** (the same name rules; a name another saved layout has is refused, not
-  replaced) and **Delete** (asks first). The menu is rebuilt when the dialog closes.
+  replaced) and **Delete** (asks first). It works by name, and refills when the list
+  changes (another window saved), keeping the selected layout while it exists.
 
 ### 6.4 Customisation levels
 
@@ -3024,8 +3035,8 @@ The app can have several main windows open, each on its own repository or worktr
 (RZG-47). **`AppWindows`** (`ui/app_windows.py`), made once by app.py, holds them.
 
 - **Shared by every window:** `AppSettings`, `ThemeManager`, `CommitDrafts` (§5.4),
-  `ColumnPrefs` (§6.3), `RecentRepos` (§6.3) and `Preferences` (§8.2): one of each, made by app.py and passed to
-  `AppWindows`, which also holds the one `SettingsWindow`.
+  `ColumnPrefs` (§6.3), `RecentRepos` (§6.3), `SavedLayouts` (§6.3) and `Preferences` (§8.2): one of each,
+  made by app.py and passed to `AppWindows`, which also holds the one `SettingsWindow`.
   **Each window's own:** `RepoSession`, `RepoWatcher`, `WorktreeReader`, `Selection`,
   `AppActions`, its `PanelContext` and its `MainWindow`. Staging, committing and switching in one window
   never touch another, and each follows its own repository on disk (§4.3).

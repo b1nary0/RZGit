@@ -15,17 +15,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from rzgit.core.app_settings import AppSettings
-from rzgit.ui.layout.layout_presets import layout_name_problem
+from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.widgets.message_box import MessageBox
 
 
 class ManageLayoutsDialog(QDialog):
-    """Each change is written to ``settings`` at once."""
+    """Each change is saved at once. The list follows ``layouts``, so a layout another
+    window saves while this is open shows here too."""
 
-    def __init__(self, settings: AppSettings, parent: QWidget | None = None):
+    def __init__(self, layouts: SavedLayouts, parent: QWidget | None = None):
         super().__init__(parent)
-        self._settings = settings
+        self._layouts = layouts
         self.setWindowTitle("Manage Layouts")
 
         self.list = QListWidget()
@@ -50,6 +50,7 @@ class ManageLayoutsDialog(QDialog):
         layout.addWidget(close)
 
         self._fill(0)
+        layouts.changed.connect(self._refill)
 
     def names(self) -> list[str]:
         return [self.list.item(i).text() for i in range(self.list.count())]
@@ -58,42 +59,36 @@ class ManageLayoutsDialog(QDialog):
         row = self.list.currentRow()
 
         if row >= 0 and (name := self.ask_name(self.names()[row])) is not None:
-            self.rename(row, name)
+            self.rename(self.names()[row], name)
 
-    def rename(self, row: int, name: str) -> bool:
-        """Rename the saved layout at ``row``; ``False`` if the name is refused."""
-        name = name.strip()
-        saved = self._settings.saved_layouts
-
-        if name == saved[row][0]:
-            return True
-
-        others = [n for i, (n, _) in enumerate(saved) if i != row]
-
-        if problem := layout_name_problem(name, others):
+    def rename(self, old: str, new: str) -> bool:
+        """Rename the saved layout ``old``; ``False`` if the name is refused."""
+        if problem := self._layouts.rename_problem(old, new):
             self.show_problem(problem)
             return False
 
-        saved[row] = (name, saved[row][1])
-        self._settings.saved_layouts = saved
-        self._fill(row)
+        self._layouts.rename(old, new)  # refills the list, the layout in its place
         return True
 
     def delete_selected(self) -> None:
         row = self.list.currentRow()
 
-        if row >= 0 and self.confirm_delete(self.names()[row]):
-            self.delete(row)
+        if row >= 0 and self.confirm_delete(name := self.names()[row]):
+            self.delete(name)
 
-    def delete(self, row: int) -> None:
-        saved = self._settings.saved_layouts
-        del saved[row]
-        self._settings.saved_layouts = saved
-        self._fill(min(row, len(saved) - 1))
+    def delete(self, name: str) -> None:
+        self._layouts.delete(name)
+
+    def _refill(self) -> None:
+        """The list changed: keep the selected layout while it exists, else its row."""
+        row = self.list.currentRow()
+        current = self.names()[row].casefold() if row >= 0 else None
+        names = [n.casefold() for n in self._layouts.names()]
+        self._fill(names.index(current) if current in names else min(max(row, 0), len(names) - 1))
 
     def _fill(self, current: int) -> None:
         self.list.clear()
-        self.list.addItems([name for name, _ in self._settings.saved_layouts])
+        self.list.addItems(list(self._layouts.names()))
         self.list.setCurrentRow(current)
         self._update_buttons()
 

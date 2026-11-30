@@ -16,6 +16,7 @@ from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.sort_prefs import SortPrefs
 from rzgit.ui.app_icon import app_icon
 from rzgit.ui.app_windows import AppWindows
+from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
 
@@ -39,7 +40,8 @@ def main(argv: list[str] | None = None) -> int:
     drafts = CommitDrafts(drafts_folder(), legacy=settings)
     windows = AppWindows(app, settings, theme, drafts, ColumnPrefs(settings),
                          SortPrefs(settings), prefs=prefs, recent=RecentRepos(settings),
-                         saver=SaveDialog(FileSaver(settings)))  # every save (spec §8.3)
+                         saver=SaveDialog(FileSaver(settings)),  # every save (spec §8.3)
+                         layouts=SavedLayouts(settings))  # every window's (spec §6.3)
 
     window = windows.new_window()
     window.show()

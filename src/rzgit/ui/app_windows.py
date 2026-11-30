@@ -27,6 +27,7 @@ from rzgit.core.sort_prefs import SortPrefs
 from rzgit.core.worktree_reader import WorktreeReader
 from rzgit.git.repo import GitError, Repo, canonical_path
 from rzgit.ui.app_actions import AppActions
+from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.main_window import MainWindow
 from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.save_dialog import SaveDialog
@@ -61,14 +62,16 @@ class AppWindows(QObject):
     def __init__(self, app: QApplication, settings: AppSettings, theme: ThemeManager,
                  drafts: CommitDrafts, columns: ColumnPrefs, sorts: SortPrefs,
                  parent: QObject | None = None, *, prefs: Preferences | None = None,
-                 recent: RecentRepos | None = None, saver: SaveDialog | None = None):
+                 recent: RecentRepos | None = None, saver: SaveDialog | None = None,
+                 layouts: SavedLayouts | None = None):
         """``prefs``: the app's settings (§8.2); ``recent``: the repositories opened
-        recently (§6.3); ``saver``: saving files (§8.3). Each is in memory if not given
-        (tests)."""
+        recently (§6.3); ``saver``: saving files (§8.3); ``layouts``: the saved layouts
+        (§6.3). Each is in memory if not given (tests)."""
         super().__init__(parent)
         self._prefs = prefs if prefs is not None else Preferences(parent=self)
         self._recent = recent if recent is not None else RecentRepos(parent=self)
         self._saver = saver if saver is not None else SaveDialog(FileSaver(parent=self))
+        self._layouts = layouts if layouts is not None else SavedLayouts(parent=self)
         self._settings_window: SettingsWindow | None = None
         self._app = app
         self._settings = settings
@@ -132,7 +135,8 @@ class AppWindows(QObject):
                            actions=actions, drafts=self._drafts, columns=self._columns,
                            sorts=self._sorts, vscode=vscode, worktrees=worktrees,
                            prefs=self._prefs, recent=self._recent, saver=self._saver)
-        window = MainWindow(ctx, self._settings, self, restore_geometry=anchor is None)
+        window = MainWindow(ctx, self._settings, self, restore_geometry=anchor is None,
+                            layouts=self._layouts)
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         # Its own objects are deleted with it (after its panels, which are connected

@@ -117,7 +117,7 @@ working in.
 In each of them, Commit is the bottom panel of the Sidebar, directly below Staged Files.
 
 **Save Layout As…** saves the current arrangement under a name of your choice, and that
-name then appears in the Layout menu. **Manage Layouts…** renames and deletes the layouts
+name then appears in the Layout menu of every open window. **Manage Layouts…** renames and deletes the layouts
 you have saved. **View → Reset Layout** goes back to the Standard layout. The layout
 and the window's size are saved when you close the window, and they come back the next
 time you start RZGit.

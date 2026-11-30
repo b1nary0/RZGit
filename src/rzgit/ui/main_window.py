@@ -24,6 +24,7 @@ from rzgit.ui.branch_dialogs import BranchDialogs
 from rzgit.ui.commit_window import CommitWindow
 from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_menu import LayoutMenu
+from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.layout.layout_model import Area, to_dict
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT, matching_preset, restore_layout
 from rzgit.ui.layout.panels_menu import PanelsMenu
@@ -55,14 +56,18 @@ class MainWindow(QMainWindow):
     closed = Signal()  # after it saved, on a close that was accepted
 
     def __init__(self, ctx: PanelContext, settings: AppSettings,
-                 windows: WindowDirectory | None = None, *, restore_geometry: bool = True):
+                 windows: WindowDirectory | None = None, *, restore_geometry: bool = True,
+                 layouts: SavedLayouts | None = None):
         """``windows``: the other main windows (§8.1); without it, everything opens
-        here. ``restore_geometry``: start at the saved size (the first window)."""
+        here. ``restore_geometry``: start at the saved size (the first window).
+        ``layouts``: the app's saved layouts (§6.3); a window alone (tests) keeps its
+        own in ``settings``."""
         super().__init__()
         self.ctx = ctx
         self.session = session = ctx.session
         self.settings = settings
         self.windows = windows
+        self.layouts = layouts if layouts is not None else SavedLayouts(settings, self)
         self._settings_window: SettingsWindow | None = None  # without ``windows`` only
         self._commit_windows: dict[str, CommitWindow] = {}  # by sha (spec §8.1, RZG-84)
 
@@ -144,7 +149,7 @@ class MainWindow(QMainWindow):
 
         actions.reset_layout.triggered.connect(self.reset_layout)
         view_menu = self.menuBar().addMenu("&View")
-        view_menu.addMenu(LayoutMenu(self.layout_host, self.settings, view_menu))
+        view_menu.addMenu(LayoutMenu(self.layout_host, self.layouts, view_menu))
         view_menu.addMenu(PanelsMenu(self.layout_host, view_menu))
         view_menu.addSeparator()
         view_menu.addActions([actions.file_tree, actions.side_by_side_diff,

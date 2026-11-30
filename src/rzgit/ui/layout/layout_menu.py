@@ -1,29 +1,26 @@
-"""View → Layout: the built-in presets and the user's saved layouts (spec §6.1, §6.3, §6.4)."""
+"""View → Layout: the built-in presets and the user's saved layouts (spec §6.1, §6.3, §6.4).
+
+It follows ``SavedLayouts.changed``, so a layout saved in another window is listed here too.
+"""
 
 from __future__ import annotations
 
-from typing import Any
-
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QMenu, QMessageBox, QWidget
 
-from rzgit.core.app_settings import AppSettings
 from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_model import to_dict
-from rzgit.ui.layout.layout_presets import (
-    PRESETS,
-    Preset,
-    layout_name_problem,
-    restore_layout,
-)
+from rzgit.ui.layout.layout_presets import PRESETS, Preset, restore_layout
 from rzgit.ui.layout.manage_layouts_dialog import ManageLayoutsDialog
+from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.widgets.message_box import MessageBox
 
 
 class LayoutMenu(QMenu):
-    def __init__(self, host: LayoutHost, settings: AppSettings, parent: QWidget | None = None):
+    def __init__(self, host: LayoutHost, layouts: SavedLayouts, parent: QWidget | None = None):
         super().__init__("&Layout", parent)
         self._host = host
-        self._settings = settings
+        self._layouts = layouts
+        layouts.changed.connect(self.rebuild)
         self.rebuild()
 
     def rebuild(self) -> None:
@@ -34,14 +31,14 @@ class LayoutMenu(QMenu):
             action = self.addAction(preset.title)
             action.triggered.connect(lambda _checked=False, p=preset: self.apply(p))
 
-        saved = self._settings.saved_layouts
+        saved = self._layouts.names()
 
         if saved:
             self.addSeparator()
 
-        for name, data in saved:
+        for name in saved:
             action = self.addAction(name)
-            action.triggered.connect(lambda _checked=False, d=data: self.open_saved(d))
+            action.triggered.connect(lambda _checked=False, n=name: self.open_saved(n))
 
         self.addSeparator()
         self.addAction("&Save Layout As…").triggered.connect(self.save_as)
@@ -53,10 +50,11 @@ class LayoutMenu(QMenu):
         """Show ``preset``. Presets show every panel, so nothing stays hidden."""
         self._host.apply(preset.state)
 
-    def open_saved(self, data: dict[str, Any]) -> None:
-        """Show a saved layout, normalised like the layout at startup (its hidden
-        panels stay hidden)."""
-        self._host.apply(restore_layout(data))
+    def open_saved(self, name: str) -> None:
+        """Show the saved layout ``name``, normalised like the layout at startup (its
+        hidden panels stay hidden)."""
+        if (data := self._layouts.get(name)) is not None:
+            self._host.apply(restore_layout(data))
 
     def save_as(self) -> None:
         name = self.ask_name()
@@ -66,32 +64,22 @@ class LayoutMenu(QMenu):
 
     def save(self, name: str) -> bool:
         """Save the current layout as ``name``; ``False`` if refused or not confirmed."""
-        name = name.strip()
         state = self._host.state()
 
-        if problem := layout_name_problem(name):
+        if problem := self._layouts.save_problem(name):
             self.show_problem(problem)
             return False
 
-        saved = self._settings.saved_layouts
-        entry = (name, to_dict(state))
-        same = [i for i, (n, _) in enumerate(saved) if n.casefold() == name.casefold()]
+        if (old := self._layouts.existing(name)) is not None and not self.confirm_replace(old):
+            return False
 
-        if same:
-            if not self.confirm_replace(saved[same[0]][0]):
-                return False
-
-            saved[same[0]] = entry
-        else:
-            saved.append(entry)
-
-        self._settings.saved_layouts = saved
-        self.rebuild()
+        self._layouts.save(name, to_dict(state))
         return True
 
     def manage(self) -> None:
-        ManageLayoutsDialog(self._settings, self._host.window()).exec()
-        self.rebuild()
+        dialog = ManageLayoutsDialog(self._layouts, self._host.window())
+        dialog.exec()
+        dialog.deleteLater()  # else it stays, following every change, until the window goes
 
     # ---- prompts (replaced in tests) ----------------------------------
 
