@@ -15,7 +15,7 @@ PYTHONPATH=src /home/JPOD/dev/RZGit/.venv/bin/python /home/JPOD/dev/RZGit/.claud
 ```
 
 Add `-v` to name each test. N is:
-- **5** for a full check;
+- **3** for a full check;
 - **2** for a small issue;
 - **1** for the rerun after rebasing, before landing.
 

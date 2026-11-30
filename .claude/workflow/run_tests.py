@@ -2,7 +2,7 @@
 """Run RZGit's unittest suite N times, reporting progress for the lane's tab.
 
 From the worktree root, with the lane's own src first:
-    PYTHONPATH=src /home/JPOD/dev/RZGit/.venv/bin/python /home/JPOD/dev/RZGit/.claude/workflow/run_tests.py --runs 5 [-v] [TEST ...]
+    PYTHONPATH=src /home/JPOD/dev/RZGit/.venv/bin/python /home/JPOD/dev/RZGit/.claude/workflow/run_tests.py --runs 3 [-v] [TEST ...]
 
 Each run loads the tests afresh and runs them: the whole suite (`-s tests -t .`), or only the
 TESTs named, as unittest names them (`tests.test_diff_panel`, `tests.test_diff_panel.DiffPanelTest`,
