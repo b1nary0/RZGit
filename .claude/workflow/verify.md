@@ -11,13 +11,18 @@ none: Python, nothing to compile. The tests import every module.
 The runner, which runs the suite N times and shows the count on a lane's tab:
 
 ```
-PYTHONPATH=src /home/JPOD/dev/RZGit/.venv/bin/python /home/JPOD/dev/RZGit/.claude/workflow/run_tests.py --runs N
+PYTHONPATH=src timeout $((N * 900)) systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=0 /home/JPOD/dev/RZGit/.venv/bin/python /home/JPOD/dev/RZGit/.claude/workflow/run_tests.py --runs N
 ```
 
 Add `-v` to name each test. N is:
 - **3** for a full check;
 - **2** for a small issue;
 - **1** for the rerun after rebasing, before landing.
+
+**The guard:** every test run, whole suite or named tests, runs under `timeout` and a memory cap, so a runaway or hung run fails and doesn't stall the lanes.
+- **The time limit:** 15 minutes per run (`$((N * 900))` seconds). Exit code 124 means it hung; find the test with `-v`.
+- **The memory cap:** a cgroup (`systemd-run --scope`, `MemoryMax=6G`, no swap). Exit code 137 means the run went over; look for the leak.
+- **Never cap with `prlimit --as` / `RLIMIT_AS`.** Each thread reserves address space, so the cap stops Qt from starting threads. A `QThreadPool` job then never runs, and `waitForDone()` hangs (RZG-123's suite, 2026-11-30).
 
 Check once that `rzgit.__file__` resolves into your worktree.
 
@@ -39,7 +44,7 @@ A real Wayland launch (`QT_QPA_PLATFORM=wayland`) against the test repository, w
 Break each key piece of the change and confirm a test fails. Run each check through the runner, naming only the tests it concerns, so the lane's tab shows the count:
 
 ```
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src /home/JPOD/dev/RZGit/.venv/bin/python /home/JPOD/dev/RZGit/.claude/workflow/run_tests.py tests.test_<module>
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src timeout 900 systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=0 /home/JPOD/dev/RZGit/.venv/bin/python /home/JPOD/dev/RZGit/.claude/workflow/run_tests.py tests.test_<module>
 ```
 
 Expect it to fail (exit code 1). Run every test run made while a file is mutated with `PYTHONDONTWRITEBYTECODE=1`: a same-size restore within the same second otherwise leaves a stale `.pyc` that still holds the mutation (RZG-66). If one is suspected, delete that one file by its literal path.
