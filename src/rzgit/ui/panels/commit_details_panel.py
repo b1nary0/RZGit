@@ -32,6 +32,7 @@ from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.panel_segment import PanelSegment, PanelSegments
+from rzgit.ui.widgets.plain_text import plain_tip
 
 NO_COMMIT = "No commit selected"
 DETAILS = "Details"
@@ -295,11 +296,11 @@ class CommitDetailsPanel(Panel):
             self._body.setText("")
             self._body_segment.hide()
             self._sha.setText(commit.sha)
-            self._sha.setToolTip(commit.sha)
+            self._sha.setToolTip(plain_tip(commit.sha))
             self._set_parents(())
             self._set_row(self._refs_name, self._refs, "")
             self._author.setText(f"{commit.author}\n{format_date(commit.date)}")
-            self._author.setToolTip(full_date(commit.date))
+            self._author.setToolTip(plain_tip(full_date(commit.date)))
             self._set_row(self._committer_name, self._committer, "")
             return
 
@@ -307,17 +308,17 @@ class CommitDetailsPanel(Panel):
         self._body.setText(reflow(details.body))  # the label wraps it to the panel
         self._body_segment.setVisible(bool(details.body))
         self._sha.setText(details.sha)
-        self._sha.setToolTip(details.sha)
+        self._sha.setToolTip(plain_tip(details.sha))
         self._set_parents(details.parents[:1] if stash else details.parents)
         self._set_row(self._refs_name, self._refs, ", ".join(details.refs))
         self._author.setText(person(details.author, details.author_email, details.author_date))
-        self._author.setToolTip(full_date(details.author_date))
+        self._author.setToolTip(plain_tip(full_date(details.author_date)))
         same = ((details.committer, details.committer_email, details.committer_date)
                 == (details.author, details.author_email, details.author_date))
         committer = "" if same else person(details.committer, details.committer_email,
                                            details.committer_date)
         self._set_row(self._committer_name, self._committer, committer)
-        self._committer.setToolTip("" if same else full_date(details.committer_date))
+        self._committer.setToolTip(plain_tip("" if same else full_date(details.committer_date)))
 
     def _set_row(self, name: QLabel, value: QLabel, text: str) -> None:
         """A grid row that is left out when it has nothing to say."""
@@ -336,7 +337,7 @@ class CommitDetailsPanel(Panel):
             label = QLabel()
             label.setFont(self.ctx.theme.current.mono_font())
             label.setProperty("sha", sha)
-            label.setToolTip(sha)
+            label.setToolTip(plain_tip(sha))
             short = escape(sha[:_SHORT])
 
             if self._loaded(sha) is not None:

@@ -648,7 +648,7 @@ class DiffPanelHunkTests(unittest.TestCase):
     def test_a_failed_save_says_why(self):
         self.select("a.txt")
 
-        with mock.patch("rzgit.ui.save_dialog.QMessageBox.warning") as warning:
+        with mock.patch("rzgit.ui.save_dialog.MessageBox.warning") as warning:
             self.save_from_menu("File…", Path(self._tmp.name) / "no such folder" / "x.patch")
 
         self.assertEqual(warning.call_count, 1)

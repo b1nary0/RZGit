@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from rzgit.core.vsix_builder import build_vsix
 from rzgit.ui.settings_window import PageButton, SettingsWindow, declare_page_button
 from rzgit.ui.vscode_launcher import NO_COMMAND, VSCODE_COMMAND, find_vscode
+from rzgit.ui.widgets.message_box import MessageBox
 
 EXTENSION_FOLDER = Path(__file__).resolve().parent / "assets" / "vscode"
 TITLE = "Install VS Code Extension"
@@ -102,7 +103,7 @@ class VSCodeExtensionInstaller(QObject):
         self._box(QMessageBox.Icon.Warning, text, info)
 
     def _box(self, icon: QMessageBox.Icon, text: str, info: str) -> None:
-        box = QMessageBox(icon, TITLE, text, parent=self._window)
+        box = MessageBox(icon, TITLE, text, parent=self._window)
         box.setInformativeText(info)
         box.exec()
 

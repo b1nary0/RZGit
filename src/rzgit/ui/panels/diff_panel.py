@@ -51,6 +51,7 @@ from rzgit.ui.panels.find_query import MAX_MATCHES, FindMatch, find_matches, wor
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
+from rzgit.ui.widgets.plain_text import plain_label, plain_tip
 
 LOADING_DELAY_MS = 150  # a diff that takes longer shows "Loading…"
 
@@ -184,7 +185,7 @@ class DiffPanel(Panel):
     def _build_bar(self) -> QHBoxLayout:
         bar = QHBoxLayout()
         bar.setContentsMargins(8, 2, 4, 2)
-        self._path = QLabel()
+        self._path = plain_label()  # a file name can be anything (spec §8)
         self._path.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         bar.addWidget(self._path, 1)
@@ -215,7 +216,7 @@ class DiffPanel(Panel):
         page = QWidget()
         box = QVBoxLayout(page)
         box.addStretch(1)
-        self._message = QLabel()
+        self._message = plain_label()
         self._message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._message.setWordWrap(True)
         set_role(self._message, Role.PLACEHOLDER)
@@ -568,7 +569,7 @@ class DiffPanel(Panel):
                 action.setEnabled(bool(lines) and why is None)
 
                 if why:
-                    action.setToolTip(why)
+                    action.setToolTip(plain_tip(why))
 
                 action.triggered.connect(lambda _=False, run=run, lines=lines: run(lines))
 
@@ -601,7 +602,7 @@ class DiffPanel(Panel):
                 submenu.menuAction().setEnabled(reason is None)
 
                 if reason:
-                    submenu.menuAction().setToolTip(reason)
+                    submenu.menuAction().setToolTip(plain_tip(reason))
 
                 for name, lines in scopes:
                     text = name + suffix

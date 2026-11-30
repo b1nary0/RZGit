@@ -37,6 +37,7 @@ from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.column_header import ColumnHeader
 from rzgit.ui.widgets.exact_text import ExactText
 from rzgit.ui.widgets.grouped_tree import GroupedTree, heading_key
+from rzgit.ui.widgets.plain_text import plain_tip
 from rzgit.ui.widgets.sort_menu import SortMenu
 
 STATUS_LABELS = {
@@ -226,7 +227,7 @@ class FileList(QWidget):
             tip = f"{f.path} · {STATUS_LABELS.get(code, code)}"
 
             for column in (0, _STATUS_COLUMN):
-                item.setToolTip(column, tip)
+                item.setToolTip(column, plain_tip(tip))
 
             item.setTextAlignment(_STATUS_COLUMN, Qt.AlignmentFlag.AlignCenter)
             return item
@@ -297,7 +298,7 @@ class FileList(QWidget):
             item = QTreeWidgetItem([sub.name, ""])
             item.setData(0, _FOLDER, ExactText(sub.path))
             item.setForeground(0, muted)
-            item.setToolTip(0, sub.path)
+            item.setToolTip(0, plain_tip(sub.path))
             item.addChildren(FileList._tree_items(sub, file_item, muted))
             items.append(item)
 

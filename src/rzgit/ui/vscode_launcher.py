@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from rzgit.core.preferences import Preferences, Setting, declare
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.vscode_target import VSCodeTarget
+from rzgit.ui.widgets.message_box import MessageBox
 
 DEFAULT_COMMAND = "code"
 NO_COMMAND = "No VS Code command found. Set it in Settings (Tools)."
@@ -94,6 +95,6 @@ class VSCodeLauncher(QObject):
         return started[0] if isinstance(started, tuple) else bool(started)
 
     def warn(self, title: str, text: str, info: str, parent: QWidget | None = None) -> None:
-        box = QMessageBox(QMessageBox.Icon.Warning, title, text, parent=parent)
+        box = MessageBox(QMessageBox.Icon.Warning, title, text, parent=parent)
         box.setInformativeText(info)
         box.exec()

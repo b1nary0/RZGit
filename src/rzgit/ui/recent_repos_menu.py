@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QMenu, QWidget
 
 from rzgit.core.recent_repos import RecentRepos
+from rzgit.ui.widgets.plain_text import plain_tip
 
 Opener = Callable[[Path], object]
 
@@ -52,7 +53,7 @@ class RecentReposMenu(QMenu):
         text = label.replace("&", "&&") + ("" if exists else " (missing)")
         entry = self.addMenu(text)
         self._entries.append(entry)
-        entry.menuAction().setToolTip(str(path))
+        entry.menuAction().setToolTip(plain_tip(str(path)))
         here = entry.addAction("Open in &Current Window", lambda: self._open_here(path))
         new = entry.addAction("Open in &New Window", lambda: self._open_in_window(path))
         here.setEnabled(exists)

@@ -16,6 +16,7 @@ from rzgit.ui.layout.layout_presets import (
     restore_layout,
 )
 from rzgit.ui.layout.manage_layouts_dialog import ManageLayoutsDialog
+from rzgit.ui.widgets.message_box import MessageBox
 
 
 class LayoutMenu(QMenu):
@@ -100,7 +101,7 @@ class LayoutMenu(QMenu):
         return name if ok else None
 
     def confirm_replace(self, name: str) -> bool:
-        answer = QMessageBox.question(
+        answer = MessageBox.question(
             self._host.window(), "Replace Layout",
             f"A saved layout is already called “{name}”. Replace it?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
@@ -108,4 +109,4 @@ class LayoutMenu(QMenu):
         return answer == QMessageBox.StandardButton.Yes
 
     def show_problem(self, text: str) -> None:
-        QMessageBox.warning(self._host.window(), "Save Layout", text)
+        MessageBox.warning(self._host.window(), "Save Layout", text)

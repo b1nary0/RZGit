@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.ui.layout.layout_presets import layout_name_problem
+from rzgit.ui.widgets.message_box import MessageBox
 
 
 class ManageLayoutsDialog(QDialog):
@@ -109,11 +110,11 @@ class ManageLayoutsDialog(QDialog):
         return name if ok else None
 
     def confirm_delete(self, name: str) -> bool:
-        answer = QMessageBox.question(
+        answer = MessageBox.question(
             self, "Delete Layout", f"Delete the saved layout “{name}”?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel)
         return answer == QMessageBox.StandardButton.Yes
 
     def show_problem(self, text: str) -> None:
-        QMessageBox.warning(self, "Rename Layout", text)
+        MessageBox.warning(self, "Rename Layout", text)

@@ -33,6 +33,7 @@ from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.column_header import ColumnHeader
 from rzgit.ui.widgets.exact_text import ExactText
+from rzgit.ui.widgets.plain_text import plain_tip
 from rzgit.ui.widgets.sort_menu import SortMenu
 
 NO_WORKTREES = "No worktrees"
@@ -322,9 +323,9 @@ class WorktreesPanel(Panel):
             tip += "\nlocked" + (f": {worktree.lock_reason}" if worktree.lock_reason else "")
 
         for column in (NAME, BRANCH, STATE, PATH):
-            item.setToolTip(column, tip)
+            item.setToolTip(column, plain_tip(tip))
 
-        item.setToolTip(SYNC, sync_tooltip(state) or tip)
+        item.setToolTip(SYNC, plain_tip(sync_tooltip(state) or tip))
 
     def _render_state(self, path: str, _state: object) -> None:
         if self._tree is None or self._labels is None:

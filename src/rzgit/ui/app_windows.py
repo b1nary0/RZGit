@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, QSize, Qt
-from PySide6.QtWidgets import QApplication, QMessageBox, QStyle
+from PySide6.QtWidgets import QApplication, QStyle
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.column_prefs import ColumnPrefs
@@ -33,6 +33,7 @@ from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.settings_window import SettingsWindow, show_window
 from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.vscode import VSCode
+from rzgit.ui.widgets.message_box import MessageBox
 
 
 @dataclass(eq=False)
@@ -104,7 +105,7 @@ class AppWindows(QObject):
         try:
             repo = Repo(path)
         except GitError as exc:
-            QMessageBox.warning(from_window, "Git error", str(exc))
+            MessageBox.error(from_window, "Git error", str(exc))
             return None
 
         if (window := self.window_for(repo.root)) is not None:

@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QFileDialog, QWidget
 
 from rzgit.core.file_saver import FileSaver
+from rzgit.ui.widgets.message_box import MessageBox
 
 
 class SaveDialog:
@@ -34,7 +35,7 @@ class SaveDialog:
         try:
             return self.saver.save(path, data, kind=kind, origin=parent)
         except OSError as exc:
-            QMessageBox.warning(parent, "Couldn't save",
+            MessageBox.warning(parent, "Couldn't save",
                                 f"Couldn't save {path}:\n{exc.strerror or exc}")
             return None
 

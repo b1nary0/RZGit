@@ -19,6 +19,7 @@ from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import FileSource, Selection
 from rzgit.git.git_models import Commit, FileDiff, HistoryOrder, LastCommit, Stash
 from rzgit.ui.theme.theme_manager import ThemeMode
+from rzgit.ui.widgets.plain_text import plain_tip
 
 
 FETCH_TEXT = "&Fetch"
@@ -418,7 +419,7 @@ class AppActions(QObject):
         elif can_pull:
             behind = branch.behind  # type: ignore[union-attr]
             _set_text(self.pull, PULL_TEXT, f"↓{behind}" if behind else "")
-            self.pull.setToolTip(f"Pull {branch.upstream} into {branch.name}")  # type: ignore[union-attr]
+            self.pull.setToolTip(plain_tip(f"Pull {branch.upstream} into {branch.name}"))  # type: ignore[union-attr]
         else:
             _set_text(self.pull, PULL_TEXT)
             self.pull.setToolTip("Pull: the current branch has no upstream")
@@ -440,10 +441,10 @@ class AppActions(QObject):
         elif branch is not None and pushes_to_upstream(branch):
             ahead = branch.ahead
             _set_text(self.push, PUSH_TEXT, f"↑{ahead}" if ahead else "")
-            self.push.setToolTip(f"Push {branch.name} to {branch.upstream}")
+            self.push.setToolTip(plain_tip(f"Push {branch.name} to {branch.upstream}"))
         elif can_push:
             _set_text(self.push, PUSH_TEXT)
-            self.push.setToolTip(f"Push {branch.name} to a remote and track it")  # type: ignore[union-attr]
+            self.push.setToolTip(plain_tip(f"Push {branch.name} to a remote and track it"))  # type: ignore[union-attr]
         else:
             _set_text(self.push, PUSH_TEXT)
             self.push.setToolTip("Push: no remote, or no branch with commits")

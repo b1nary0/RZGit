@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QDialogButtonBox,
-    QLabel,
     QLineEdit,
     QMessageBox,
     QVBoxLayout,
@@ -21,6 +20,8 @@ from PySide6.QtWidgets import (
 from rzgit.core.git_commands import stash_message
 from rzgit.core.repo_session import RepoSession
 from rzgit.ui.app_actions import AppActions, BranchOp
+from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.plain_text import plain_label
 
 _Role = QMessageBox.ButtonRole
 STASH, BRING = "Stash and Switch", "Bring Changes"
@@ -125,7 +126,7 @@ class BranchDialogs(QObject):
         """A box with ``buttons`` and Cancel; the label clicked, or None.
         Cancel is the default unless ``default`` names a button."""
         icon = QMessageBox.Icon.Warning if warn else QMessageBox.Icon.Question
-        box = QMessageBox(icon, title, text, parent=self._window)
+        box = MessageBox(icon, title, text, parent=self._window)
 
         if info:
             box.setInformativeText(info)
@@ -143,7 +144,7 @@ class BranchDialogs(QObject):
         dialog = QDialog(self._window)
         dialog.setWindowTitle(title)
         layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel(label))
+        layout.addWidget(plain_label(label))
         edit = QLineEdit(text)
         edit.selectAll()
         layout.addWidget(edit)

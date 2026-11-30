@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QVBoxLayout, QWid
 
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.style_roles import Role, Surface, set_role, set_surface
+from rzgit.ui.widgets.plain_text import plain_tip
 from rzgit.ui.widgets.section_header import SectionHeader
 
 
@@ -65,7 +66,7 @@ class PanelFrame(QWidget):
         button = QToolButton(self.header)
         set_role(button, Role.HEADER_MENU)
         button.setText("⋯")
-        button.setToolTip(f"{self.panel.title} menu")
+        button.setToolTip(plain_tip(f"{self.panel.title} menu"))
         button.setMenu(QMenu(button))
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)

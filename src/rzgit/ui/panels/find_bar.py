@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidg
 
 from rzgit.ui.panels.find_query import FindQuery
 from rzgit.ui.theme.style_roles import Role, set_role
+from rzgit.ui.widgets.plain_text import plain_tip
 
 SEARCH_DELAY_MS = 100  # after the last keystroke
 NO_RESULTS = "No results"
@@ -175,7 +176,7 @@ class FindBar(QWidget):
     def _toggle(self, text: str, tooltip: str, checked: bool) -> QToolButton:
         button = QToolButton()
         button.setText(text)
-        button.setToolTip(tooltip)
+        button.setToolTip(plain_tip(tooltip))
         button.setCheckable(True)
         button.setChecked(checked)
         button.setAutoRaise(True)
@@ -186,7 +187,7 @@ class FindBar(QWidget):
         button = QToolButton()
         button.setIcon(QIcon.fromTheme(icon))
         button.setText(text)
-        button.setToolTip(tooltip)
+        button.setToolTip(plain_tip(tooltip))
         button.setAutoRaise(True)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         button.setIconSize(QSize(16, 16))

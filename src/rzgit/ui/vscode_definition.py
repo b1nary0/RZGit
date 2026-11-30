@@ -29,6 +29,7 @@ from rzgit.core.vscode_socket import (
 )
 from rzgit.ui.vscode_extension_installer import VSCodeExtensionInstaller
 from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCodeLauncher
+from rzgit.ui.widgets.message_box import MessageBox
 
 log = logging.getLogger(__name__)
 
@@ -181,7 +182,7 @@ class VSCodeDefinition(QObject):
         self._installed = True
 
     def ask_install(self) -> bool:
-        box = QMessageBox(QMessageBox.Icon.Question, "Go to Definition in VS Code", OFFER,
+        box = MessageBox(QMessageBox.Icon.Question, "Go to Definition in VS Code", OFFER,
                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                           self._window)
         box.setInformativeText(OFFER_INFO)

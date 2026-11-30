@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from rzgit.ui.app_actions import BranchOp, upstream_count
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.style_roles import Role, set_role
+from rzgit.ui.widgets.plain_text import plain_tip
 
 FILTER_AT = 15  # more branches than this: a filter box on top of the menu
 LABEL_WIDTH = 360  # px; a longer label is cut short in the middle
@@ -79,7 +80,7 @@ class ControlsPanel(Panel):
         session = self.ctx.session
         self._label = branch_label(session.repo is not None, session.head, session.head_sha)
         self._branch.set_label(self._label)
-        self._branch.setToolTip(self._label)
+        self._branch.setToolTip(plain_tip(self._label))
         self._branch.setEnabled(session.repo is not None)
 
     # ---- the menu (spec §5.4): built each time it opens ---------------------

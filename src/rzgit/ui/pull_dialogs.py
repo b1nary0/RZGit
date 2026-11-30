@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from rzgit.core.git_commands import GitCommand, PullDiverged, PullMode, pull_stash_message
 from rzgit.core.repo_session import RepoSession
 from rzgit.ui.app_actions import AppActions
+from rzgit.ui.widgets.message_box import MessageBox
 
 _Role = QMessageBox.ButtonRole
 STASH, WITH_CHANGES = "Stash and Pull", "Pull with Changes"
@@ -79,7 +80,7 @@ class PullDialogs(QObject):
             *, default: str) -> str | None:
         """A box with ``buttons`` and Cancel, ``default`` the default; the label
         clicked, or None."""
-        box = QMessageBox(QMessageBox.Icon.Question, title, text, parent=self._window)
+        box = MessageBox(QMessageBox.Icon.Question, title, text, parent=self._window)
         box.setInformativeText(info)
         made = {box.addButton(label, role): label for label, role in buttons}
         box.addButton(QMessageBox.StandardButton.Cancel)

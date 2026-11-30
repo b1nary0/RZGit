@@ -10,13 +10,15 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QLabel, QMessageBox, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QDialogButtonBox, QMessageBox, QVBoxLayout, QWidget,
 )
 
 from rzgit.core.network_worker import pushes_to_upstream
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import Branch
 from rzgit.ui.app_actions import AppActions
+from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.plain_text import plain_label
 
 PUSH = "Push"
 
@@ -64,7 +66,7 @@ class PushDialogs(QObject):
         """"Push *branch* to *remote* and track it?": the remote to push to, or
         None. With no ``remote``, the box lists ``remotes`` to choose from."""
         if remote is not None:
-            box = QMessageBox(QMessageBox.Icon.Question, "Push",
+            box = MessageBox(QMessageBox.Icon.Question, "Push",
                               f"Push {branch} to {remote} and track it?", parent=self._window)
             box.setInformativeText(info)
             push = box.addButton(PUSH, QMessageBox.ButtonRole.AcceptRole)
@@ -76,11 +78,11 @@ class PushDialogs(QObject):
         dialog = QDialog(self._window)
         dialog.setWindowTitle("Push")
         layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel(f"Push {branch} to which remote, and track it?"))
+        layout.addWidget(plain_label(f"Push {branch} to which remote, and track it?"))
         combo = QComboBox()
         combo.addItems(list(remotes))
         layout.addWidget(combo)
-        note = QLabel(info)
+        note = plain_label(info)
         note.setWordWrap(True)
         layout.addWidget(note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)

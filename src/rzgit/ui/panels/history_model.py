@@ -32,6 +32,7 @@ from rzgit.core.preferences import Setting, declare
 from rzgit.core.ref_labels import RefLabel, row_tooltip
 from rzgit.git.git_models import Commit
 from rzgit.ui.theme.app_theme import AppTheme
+from rzgit.ui.widgets.plain_text import plain_tip
 
 COLUMNS = ("Graph", "Subject", "Author", "Date", "Commit")
 GRAPH_COLUMN, SUBJECT_COLUMN, AUTHOR_COLUMN, DATE_COLUMN, HASH_COLUMN = range(len(COLUMNS))
@@ -330,7 +331,7 @@ class HistoryModel(QAbstractTableModel):
 
         if role == Qt.ItemDataRole.ToolTipRole and col == GRAPH_COLUMN:
             labels = self.ref_labels(row)
-            return row_tooltip(labels) if labels else None
+            return plain_tip(row_tooltip(labels)) if labels else None
 
         return None
 

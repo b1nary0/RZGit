@@ -52,6 +52,7 @@ from rzgit.ui.panels.diff_rows import (
 from rzgit.ui.panels.line_selection import LineSelection
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
+from rzgit.ui.widgets.plain_text import plain_tip
 
 _LINK_PADDING = 8  # px around a hunk header's link
 TAB_WIDTH = 4  # in spaces, unless set (a setting, spec §8.2)
@@ -531,7 +532,8 @@ class DiffView(QPlainTextEdit):
             row = self.row_at(help_event.pos())
 
             if row is not None and row.kind is RowKind.HUNK:
-                QToolTip.showText(help_event.globalPos(), self._hunk_tooltip, self.viewport())
+                QToolTip.showText(help_event.globalPos(), plain_tip(self._hunk_tooltip),
+                                  self.viewport())
             else:
                 QToolTip.hideText()
 

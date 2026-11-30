@@ -19,6 +19,7 @@ from rzgit.core.preferences import Preferences
 from rzgit.core.repo_session import RepoSession
 from rzgit.ui.vscode_definition import VSCodeDefinition
 from rzgit.ui.vscode_launcher import VSCodeLauncher
+from rzgit.ui.widgets.plain_text import plain_tip
 
 OPEN_IN_VSCODE_TEXT = "Open with &VS Code"  # a context menu entry (spec §8, RZG-96)
 NO_FILE_TO_OPEN = "Select a file to open, not a folder."
@@ -90,7 +91,7 @@ def _disable_for(action: QAction, why: str | None) -> None:
     action.setEnabled(why is None)
 
     if why is not None:
-        action.setToolTip(why)
+        action.setToolTip(plain_tip(why))
 
 
 def _owner(widget: QWidget | None) -> QWidget | None:

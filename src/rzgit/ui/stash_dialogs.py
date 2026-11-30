@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import Stash
 from rzgit.ui.app_actions import AppActions, StashOp
+from rzgit.ui.widgets.message_box import MessageBox
 
 DROP = "Drop"
 UNTRACKED = "Include untracked files"
@@ -51,7 +52,7 @@ class StashDialogs(QObject):
     # ---- boxes (tests replace these) -----------------------------------
 
     def confirm_drop(self, stash: Stash) -> bool:
-        box = QMessageBox(QMessageBox.Icon.Warning, "Drop Stash",
+        box = MessageBox(QMessageBox.Icon.Warning, "Drop Stash",
                           f"Drop stash “{stash.message}”?", parent=self._window)
         made = f", made on {stash.branch}" if stash.branch else ""
         box.setInformativeText(f"{stash.ref}{made}. Its changes are lost: this can't be "

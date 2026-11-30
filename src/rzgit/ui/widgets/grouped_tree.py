@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from rzgit.core.sort_options import Group
 from rzgit.ui.theme.app_theme import AppTheme
+from rzgit.ui.widgets.plain_text import plain_tip
 
 HEADING = Qt.ItemDataRole.UserRole + 16  # a heading's (grouping key, group name)
 INDENT = 10  # px: rows under a heading, as the file panels' folders
@@ -81,7 +82,7 @@ class GroupedTree(QTreeWidget):
         count = len(group.items) if count is None else count
         item = QTreeWidgetItem([f"{group.name} ({count:,})"])
         item.setData(0, HEADING, (group.key, group.name))
-        item.setToolTip(0, group.name)
+        item.setToolTip(0, plain_tip(group.name))
         font = item.font(0)
         font.setBold(True)
         item.setFont(0, font)

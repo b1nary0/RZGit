@@ -228,7 +228,8 @@ def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *, t
         raise GitError(f"Can't run git in {cwd}: {exc.strerror or exc}") from exc
 
     if proc.returncode not in ok_codes:
-        out, err = display_text(_decode(proc.stdout)), display_text(_decode(proc.stderr))
+        out, err = (display_text(_decode(proc.stdout), MESSAGE_LIMIT),
+                    display_text(_decode(proc.stderr), MESSAGE_LIMIT))
         # Some failures (a hook, "nothing to commit") explain themselves on stdout.
         raise GitError(
             err.strip() or out.strip() or f"git {' '.join(args)} failed",
@@ -246,9 +247,19 @@ def _decode(raw: bytes) -> str:
     return raw.decode("utf-8", "surrogateescape").replace("\r\n", "\n").replace("\r", "\n")
 
 
-def display_text(text: str) -> str:
+# The longest subject, author or email the app reads, and the longest message or
+# error (spec §4.1, "Caps"): one crafted commit can't make History paint 10⁷ characters.
+NAME_LIMIT = 1_000
+MESSAGE_LIMIT = 100_000
+
+
+def display_text(text: str, limit: int = NAME_LIMIT) -> str:
     """``text`` from ``_decode`` for reading only (a message, an author): each
-    byte that isn't UTF-8 becomes U+FFFD, as git's own ``log`` shows it."""
+    byte that isn't UTF-8 becomes U+FFFD, as git's own ``log`` shows it, and the
+    text is cut at ``limit`` characters, with "…"."""
+    if len(text) > limit:
+        text = text[:limit - 1] + "…"
+
     return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
@@ -276,8 +287,9 @@ _SEARCH_FIELDS = 7
 def _search_record(fields: list[str]) -> tuple[Commit, str, str, str]:
     """One ``Repo.search_log`` record: ``%H %P %an %ae %aI %D %B``."""
     sha, parents, author, email, date, refs, message = fields
-    message = display_text(message.strip("\n"))
-    subject = " ".join(message.split("\n\n", 1)[0].split("\n"))  # as %s: the first paragraph
+    message = display_text(message.strip("\n"), MESSAGE_LIMIT)
+    # as %s: the first paragraph
+    subject = display_text(" ".join(message.split("\n\n", 1)[0].split("\n")))
     commit = Commit(sha, display_text(author), datetime.fromisoformat(date), subject,
                     parents=tuple(parents.split()))
     return commit, display_text(email), refs, message
@@ -413,7 +425,8 @@ class Repo:
         if sha is None:
             return None
 
-        message = display_text(self.git("log", "-1", "--format=%B", sha).rstrip("\n"))
+        message = display_text(self.git("log", "-1", "--format=%B", sha).rstrip("\n"),
+                               MESSAGE_LIMIT)
         pushed = self.git("for-each-ref", "--count=1", "--contains", sha,
                           "--format=%(refname)", "refs/remotes").strip()
         return LastCommit(sha, message, bool(pushed))
@@ -548,7 +561,7 @@ class Repo:
             full, tuple(parents.split()), display_text(an), display_text(ae),
             datetime.fromisoformat(ad), display_text(cn), display_text(ce),
             datetime.fromisoformat(cd), tuple(r for r in refs.split(", ") if r),
-            display_text(message.rstrip("\n")))
+            display_text(message.rstrip("\n"), MESSAGE_LIMIT))
 
     # ---- for the repo watcher (spec §4.3) ----------------------------------
 

@@ -142,12 +142,13 @@ class MainWindowTests(unittest.TestCase):
             errors = []
             window.session.error_occurred.connect(errors.append)
 
-            with mock.patch("rzgit.ui.main_window.QMessageBox") as box:
+            with mock.patch("rzgit.ui.main_window.MessageBox") as box:
                 window.open_last_repo()
 
             self.assertIsNone(window.session.repo)
             self.assertEqual(errors, [])
             box.warning.assert_not_called()
+            box.error.assert_not_called()
             self.assertEqual(window.statusBar().currentMessage(),
                              f"Last repository not found: {missing}")
             self.quit(window)
@@ -461,7 +462,7 @@ class MainWindowTests(unittest.TestCase):
         stashes = window.layout_host.panels["stash"]
         stashes._tree.setCurrentItem(stashes._tree.topLevelItem(0))
 
-        with mock.patch("rzgit.ui.main_window.QMessageBox.information") as info:
+        with mock.patch("rzgit.ui.main_window.MessageBox.information") as info:
             window.ctx.actions.request_stash(StashOp.POP, window.session.stashes[0])
             wait_idle(window.session)
 

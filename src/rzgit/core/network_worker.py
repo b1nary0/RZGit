@@ -17,6 +17,7 @@ import signal
 import subprocess
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -238,44 +239,50 @@ def push_rejected(lines: list[str]) -> bool:
                for line in lines)
 
 
+# What a remote's output may cost (spec §4.1, "Errors"): only its last lines are kept,
+# each cut, so a remote that streams for ever uses neither memory nor time.
+MAX_LINES = 200
+MAX_LINE_LENGTH = 1_000
+_LINE_ENDS = re.compile(r"([\r\n])")
+
+
 def _read(popen: subprocess.Popen[bytes], progress) -> list[str]:
     """Read git's output to its end; send its latest line through ``progress``,
-    at most every PROGRESS_INTERVAL. Returns its lines that end in a newline
-    (and the last one, if it doesn't), not those ending in ``\\r``."""
+    at most every PROGRESS_INTERVAL. Returns its last ``MAX_LINES`` lines that end
+    in a newline (and the last one, if it doesn't), not those ending in ``\\r``,
+    each cut at ``MAX_LINE_LENGTH`` characters. One pass: each chunk is read once."""
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
     fd = popen.stdout.fileno()  # type: ignore[union-attr]
-    lines: list[str] = []
-    buffer = ""
+    lines: deque[str] = deque(maxlen=MAX_LINES)
+    line = ""  # the line being read, cut
     sent = 0.0
 
     while chunk := os.read(fd, 4096):
-        buffer += decoder.decode(chunk)
         latest = None
 
-        while (end := _line_end(buffer)) >= 0:
-            segment, ending, buffer = buffer[:end], buffer[end], buffer[end + 1:]
+        for i, part in enumerate(_LINE_ENDS.split(decoder.decode(chunk))):
+            if i % 2 == 0:  # text
+                line += part[:MAX_LINE_LENGTH - len(line)]
+                continue
 
-            if ending == "\n":
-                lines.append(segment)
+            if part == "\n":
+                lines.append(line)
 
-            if segment.strip():
-                latest = segment
+            if line.strip():
+                latest = line
+
+            line = ""
 
         if latest is not None and time.monotonic() - sent >= PROGRESS_INTERVAL:
             sent = time.monotonic()
             progress(progress_text(latest))
 
-    buffer += decoder.decode(b"", final=True)
+    line += decoder.decode(b"", final=True)[:MAX_LINE_LENGTH - len(line)]
 
-    if buffer.strip():
-        lines.append(buffer)
+    if line.strip():
+        lines.append(line)
 
-    return lines
-
-
-def _line_end(text: str) -> int:
-    ends = [i for i in (text.find("\r"), text.find("\n")) if i >= 0]
-    return min(ends) if ends else -1
+    return list(lines)
 
 
 def progress_text(line: str) -> str:

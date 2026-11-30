@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QEnterEvent, QMouseEvent, QPainter, QPaintEven
 from PySide6.QtWidgets import QApplication, QWidget
 
 from rzgit.ui.theme.app_theme import ThemeColors
+from rzgit.ui.widgets.plain_text import plain_tip
 
 FADE_MS = 150
 RADIUS = 3  # only slightly rounded
@@ -49,7 +50,7 @@ class BackToTopButton(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Ctrl+Home is the keyboard's way
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(TOOLTIP)
+        self.setToolTip(plain_tip(TOOLTIP))
         self.hide()
 
     # ---- state -----------------------------------------------------------

@@ -42,6 +42,8 @@ from rzgit.core.worktree_reader import WorktreeReader
 from rzgit.git.git_models import Branch, Worktree
 from rzgit.ui.app_actions import AppActions, WorktreeOp
 from rzgit.ui.theme.style_roles import Role, set_role
+from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.plain_text import plain_label
 
 _Role = QMessageBox.ButtonRole
 REMOVE, REMOVE_ANYWAY, PRUNE = "Remove", "Remove Anyway", "Prune"
@@ -163,7 +165,7 @@ class NewWorktreeDialog(QDialog):
         self.folder_edit = QLineEdit()
         browse = QPushButton("&Browse…")
         browse.clicked.connect(self._browse)
-        self.problem_label = QLabel()
+        self.problem_label = plain_label()
         set_role(self.problem_label, Role.HINT_WARNING)
         self.open_check = QCheckBox("&Open it")
         self.open_check.setChecked(True)
@@ -422,7 +424,7 @@ class WorktreeDialogs(QObject):
         """A box with ``buttons`` and Cancel; the label clicked, or None.
         Cancel is the default unless ``default`` names a button."""
         icon = QMessageBox.Icon.Warning if warn else QMessageBox.Icon.Question
-        box = QMessageBox(icon, title, text, parent=self._window)
+        box = MessageBox(icon, title, text, parent=self._window)
 
         if info:
             box.setInformativeText(info)
@@ -442,7 +444,7 @@ class WorktreeDialogs(QObject):
         return answer if accepted else None
 
     def warn(self, title: str, text: str, info: str) -> None:
-        box = QMessageBox(QMessageBox.Icon.Warning, title, text, parent=self._window)
+        box = MessageBox(QMessageBox.Icon.Warning, title, text, parent=self._window)
 
         if info:
             box.setInformativeText(info)

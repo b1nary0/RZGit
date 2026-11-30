@@ -140,6 +140,9 @@ src/rzgit/
       column_header.py          ColumnHeader: the column labels of a list (painted from the theme)
       sort_menu.py              SortMenu: a panel's Sort By and Group By menus and its sort order
       grouped_tree.py           GroupedTree: a tree whose top-level rows can be group headings
+      exact_text.py             ExactText: a path or ref name kept exactly in a Qt role (§4.1)
+      plain_text.py             plain_tip, elide_lines: repository text shown as plain text (§8)
+      message_box.py            MessageBox: every message box, plain text (§8)
     panels/
       panel.py                  Panel, PanelContext
       panel_registry.py         PANEL_TYPES, panel_type(id)
@@ -665,6 +668,10 @@ class RepoSession(QObject):
   a str becomes a QString, so a panel keeps a path or ref name in a Qt role as an
   `ExactText` (`ui/widgets/exact_text.py`), a Python object Qt stores as it is, and a
   signal that carries one is typed `object`, not `str`.
+  - **Caps** (RZG-121): `display_text(text, limit)` cuts subjects, authors and emails at
+    1,000 characters and a full message at 100,000, with "…", so one crafted commit
+    can't make History paint 10⁷ characters. Ref names and paths are never cut: they go
+    back to git.
   - **Records:** `log`, `search_log` and `stash list` run with `-z` and `%x00` between
     fields, and are cut every N fields (`_records`). A NUL can't be in a field (git
     cuts a message at one), so a message holding any other byte, `\x1e` and `\x1f`
@@ -742,7 +749,9 @@ class RepoSession(QObject):
     reports no error. `open()`, `close()` and `shutdown()` cancel it too (quitting doesn't
     wait minutes); `shutdown()` then waits for it to end.
   - **Errors:** a failed command's error is its output without the progress lines,
-    through `error_occurred`. **Results:** `network_finished(command, ok)`, after the
+    through `error_occurred`. The reader keeps only the last 200 lines, each cut at 1,000
+    characters (RZG-121), in one pass over the output, so a remote that streams for ever
+    costs neither memory nor time; the box shows them as `MessageBox.error` does. **Results:** `network_finished(command, ok)`, after the
     error; nothing for a cancelled command, or one of a repository closed meanwhile.
     Anything that fails before git starts (reading the branch's upstream), a bug
     included, is an error too ("Unexpected error: …", logged; RZG-120), so Fetch, Pull
@@ -2688,6 +2697,24 @@ Per-widget sheets are slow to apply and scatter the rules.
 
 ## 8. AppActions and MainWindow
 
+- **Repository text is plain text** (RZG-121). Qt reads a string as HTML when its first
+  line looks like a tag, and a ref name, file name or message can be anything: rich text
+  would load `<img src=/dev/zero>` (a crash), make links that open, or hide words in a
+  confirmation. So:
+  - every message box is a **`MessageBox`** (`ui/widgets/message_box.py`): plain text
+    and informative text, no links. Its `warning`, `information` and `question` replace
+    QMessageBox's static calls, which can't be made plain. `MessageBox.error(parent,
+    title, text)` shows a long error's last 20 lines, says how many came before, and
+    puts the whole text in Show Details;
+  - a computed tooltip goes through **`plain_tip(text)`** (`ui/widgets/plain_text.py`):
+    the text escaped, its line breaks kept; "" stays "" (no tooltip);
+  - a `QLabel` that shows repository text is `PlainText`;
+  - when shown, any line over 500 characters is cut in the middle with "…"
+    (`elide_lines`), in boxes and tooltips.
+
+  `tests/test_plain_text_rule.py` holds it: no `QMessageBox(` or static box call outside
+  `ui/widgets/`, and every `setToolTip()` argument is a string literal or a `plain_tip()`
+  call.
 - **`AppActions`** (`ui/app_actions.py`) defines every `QAction` once: text, icon, shortcut
   and enabled state (e.g. Refresh is disabled with no repo open, driven by `repo_changed`).
   **Refresh** (F5, File menu and Controls panel) stays as a fallback: the window follows

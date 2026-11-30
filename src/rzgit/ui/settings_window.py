@@ -36,6 +36,8 @@ from rzgit.core.preferences import Preferences, Setting, Value, declared
 from rzgit.ui.theme.app_theme import FontKind
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
+from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.plain_text import plain_tip
 
 APPEARANCE = "Appearance"
 PAGES = (APPEARANCE, "Diff", "History", "Tools")  # first, in this order; then any other
@@ -203,22 +205,22 @@ class SettingsWindow(QWidget):
         for setting in settings:
             editor = self._editor(setting)
             self.editors[setting.key] = editor
-            editor.setToolTip(setting.help)
+            editor.setToolTip(plain_tip(setting.help))
 
             if isinstance(editor, QCheckBox):
                 form.addRow(editor)
             else:
                 form.addRow(setting.label + ":", editor)
-                form.labelForField(editor).setToolTip(setting.help)
+                form.labelForField(editor).setToolTip(plain_tip(setting.help))
 
         for button in self._buttons:
             if button.page == page:
                 push = QPushButton(button.text)
-                push.setToolTip(button.help)
+                push.setToolTip(plain_tip(button.help))
                 push.clicked.connect(lambda _=False, b=button: b.run(self))
                 self.page_buttons[f"{page}: {button.label}"] = push
                 form.addRow(button.label + ":", push)
-                form.labelForField(push).setToolTip(button.help)
+                form.labelForField(push).setToolTip(plain_tip(button.help))
 
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -385,7 +387,7 @@ class SettingsWindow(QWidget):
 
     def ask_restore(self, page: str) -> Restore | None:
         """Restore All Settings, Restore <page> Settings, or Cancel (None)."""
-        box = QMessageBox(QMessageBox.Icon.Question, RESTORE,
+        box = MessageBox(QMessageBox.Icon.Question, RESTORE,
                           "Restore the default settings?", parent=self)
         box.setInformativeText(f"Restore every setting, or only those on the {page} page.")
         everything = box.addButton(RESTORE_ALL, QMessageBox.ButtonRole.DestructiveRole)

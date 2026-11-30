@@ -35,6 +35,8 @@ from rzgit.ui.push_dialogs import PushDialogs
 from rzgit.ui.recent_repos_menu import RecentReposMenu
 from rzgit.ui.settings_window import SettingsWindow, show_window
 from rzgit.ui.stash_dialogs import StashDialogs
+from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.plain_text import plain_label
 from rzgit.ui.worktree_dialogs import WorktreeDialogs
 
 
@@ -183,7 +185,7 @@ class MainWindow(QMainWindow):
         self._busy_label.setVisible(self.session.busy)
         self.statusBar().addPermanentWidget(self._busy_label)
         # A network command's progress (spec §8), while it runs.
-        self._network_label = QLabel()
+        self._network_label = plain_label()  # a remote's text (spec §8)
         self._network_label.setVisible(False)
         self.statusBar().addPermanentWidget(self._network_label)
 
@@ -259,7 +261,7 @@ class MainWindow(QMainWindow):
 
     def confirm_discard_lines(self, path: str, count: int) -> bool:
         lines = "1 changed line" if count == 1 else f"{count:,} changed lines"
-        box = QMessageBox(QMessageBox.Icon.Warning, "Discard Lines",
+        box = MessageBox(QMessageBox.Icon.Warning, "Discard Lines",
                           f"Discard {lines} of {path}?", parent=self)
         box.setInformativeText("They are removed from the file in the working tree. "
                                "This can't be undone.")
@@ -274,7 +276,7 @@ class MainWindow(QMainWindow):
         if not last.pushed:
             return True
 
-        box = QMessageBox(QMessageBox.Icon.Warning, "Amend",
+        box = MessageBox(QMessageBox.Icon.Warning, "Amend",
                           f"Amend {last.sha[:8]}, a pushed commit?", parent=self)
         box.setInformativeText(
             "It is already on a remote branch. Amending replaces it here only: the remote "
@@ -292,7 +294,7 @@ class MainWindow(QMainWindow):
             shown += f"\n… and {len(paths) - _LISTED:,} more"
 
         files = "1 file" if len(paths) == 1 else f"{len(paths):,} files"
-        box = QMessageBox(QMessageBox.Icon.Warning, "Discard Changes",
+        box = MessageBox(QMessageBox.Icon.Warning, "Discard Changes",
                           f"Discard the unstaged changes to {files}?", parent=self)
         box.setInformativeText(
             f"{shown}\n\nThis can't be undone. Staged changes are kept, and new "
@@ -414,10 +416,10 @@ class MainWindow(QMainWindow):
         self._update_status_bar()
 
     def _show_error(self, message: str) -> None:
-        QMessageBox.warning(self, "Git error", message)
+        MessageBox.error(self, "Git error", message)
 
     def _show_notice(self, message: str) -> None:
-        QMessageBox.information(self, "RZGit", message)
+        MessageBox.information(self, "RZGit", message)
 
     def _on_saved(self, path: object, origin: object) -> None:
         """A save from this window: say so in the status bar for a while (spec §8.3)."""

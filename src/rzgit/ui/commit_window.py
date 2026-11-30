@@ -15,7 +15,7 @@ import dataclasses
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.repo_session import Refresh, RepoSession
@@ -25,6 +25,7 @@ from rzgit.ui.app_actions import AppActions, ViewToggles
 from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_model import Area, Arrangement, LayoutState, Orientation, PanelNode, SplitNode
 from rzgit.ui.panels.panel import PanelContext
+from rzgit.ui.widgets.message_box import MessageBox
 
 GONE = " (no longer in history)"
 DEFAULT_SIZE = (900, 600)
@@ -117,7 +118,7 @@ class CommitWindow(QWidget):
         self.setWindowTitle(commit_window_title(self.commit, self._repo_name, self._gone))
 
     def _show_error(self, message: str) -> None:
-        QMessageBox.warning(self, "Git error", message)
+        MessageBox.error(self, "Git error", message)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self.settings.commit_window_geometry = self.saveGeometry()

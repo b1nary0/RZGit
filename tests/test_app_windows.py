@@ -169,7 +169,7 @@ class AppWindowsTests(unittest.TestCase):
         plain.mkdir()
         window.ctx.recent.touch(mock.Mock(root=plain, main_root=plain))
 
-        with mock.patch("rzgit.ui.app_windows.QMessageBox.warning") as warning:
+        with mock.patch("rzgit.ui.app_windows.MessageBox.error") as warning:
             self.recent_item(window, "plain", "Open in &New Window").trigger()
 
         warning.assert_called_once()
@@ -283,11 +283,11 @@ class AppWindowsTests(unittest.TestCase):
         a = self.open(self.one)
         (self.tmp / "plain").mkdir()
 
-        with mock.patch("rzgit.ui.app_windows.QMessageBox") as box:
+        with mock.patch("rzgit.ui.app_windows.MessageBox") as box:
             self.assertIsNone(self.windows.open(self.tmp / "plain", from_window=a))
 
-        box.warning.assert_called_once()
-        self.assertIs(box.warning.call_args.args[0], a)
+        box.error.assert_called_once()
+        self.assertIs(box.error.call_args.args[0], a)
         self.assertEqual(self.windows.windows(), (a,))
 
     def test_file_open_of_a_repository_shown_elsewhere_raises_that_window(self):
@@ -377,7 +377,7 @@ class AppWindowsTests(unittest.TestCase):
         plain = self.tmp / "plain"
         plain.mkdir()
 
-        with mock.patch("rzgit.ui.app_windows.QMessageBox.warning") as warning:
+        with mock.patch("rzgit.ui.app_windows.MessageBox.error") as warning:
             self.choose_in_new_window(a, plain)
 
         warning.assert_called_once()

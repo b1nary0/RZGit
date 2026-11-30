@@ -32,6 +32,7 @@ from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.column_header import ColumnHeader
 from rzgit.ui.widgets.grouped_tree import GroupedTree
+from rzgit.ui.widgets.plain_text import plain_tip
 from rzgit.ui.widgets.sort_menu import SortMenu
 
 NO_STASHES = "No stashes"
@@ -181,7 +182,7 @@ class StashPanel(Panel):
         tip = f"{stash.message}\n\n{stash.ref} · {made}"
 
         for column in range(len(COLUMNS)):
-            item.setToolTip(column, tip)
+            item.setToolTip(column, plain_tip(tip))
 
         for column in _MUTED:
             item.setForeground(column, self._muted)
