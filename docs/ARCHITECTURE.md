@@ -891,6 +891,13 @@ the stage actions act on) and `selection.file` (the current row); the Diff panel
 `file_changed`. Setters emit only when the value changes. This is the mediator pattern:
 panels share state, not references.
 
+**One publish per user action** (RZG-131). A file list calls `select()` once per mouse or
+key event, after it: on a click Qt moves the current row before it changes the selection,
+and publishing in between would send a state that was never true (the new current row
+with the old selection, so `file_changed(None)` first). The list's tree gathers both
+signals inside each input event into one `choice_changed`; a change made in code (not
+inside an input event) publishes at once.
+
 **Selected files follow the status.** Selection owns what happens to selected files when
 the status changes, so the two file panels never need to know each other. It listens to
 `status_changed` before any panel does (it is created first), and each selected row:

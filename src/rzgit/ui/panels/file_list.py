@@ -15,10 +15,20 @@ each with its own folder tree; a heading is selected like a folder.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, QRect, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QKeyEvent,
+    QKeySequence,
+    QMouseEvent,
+    QPainter,
+    QPen,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QMenu,
@@ -108,10 +118,63 @@ def rows(changes: Iterable[FileStatus], source: FileSource) -> list[Row]:
 class _GuidedTree(GroupedTree):
     """A tree that draws a faint vertical guide for each folder level, as in
     VS Code, so a file's folder is easy to follow; under group headings when
-    grouped, whose own level has no guide."""
+    grouped, whose own level has no guide.
 
+    ``choice_changed``: the current row or the selection changed, once per user
+    action (spec §4.2, RZG-131). On a click Qt moves the current row before it
+    changes the selection; both happen inside one mouse or key event, so they are
+    gathered and sent once after it. A change made in code is sent at once."""
+
+    choice_changed = Signal()
     guide_color = QColor()
     guides_from = 0  # the first level with guides: 1 under group headings
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._in_event = 0  # input events being handled (one may nest another)
+        self._changed_in_event = False
+        self.itemSelectionChanged.connect(self._on_changed)
+        self.currentItemChanged.connect(self._on_changed)
+
+    def _on_changed(self, *_args: object) -> None:
+        if self._in_event:
+            self._changed_in_event = True
+        else:
+            self.choice_changed.emit()
+
+    @contextmanager
+    def _one_choice(self) -> Iterator[None]:
+        """Changes made while handling one input event go out once, after it."""
+        self._in_event += 1
+
+        try:
+            yield
+        finally:
+            self._in_event -= 1
+
+            if not self._in_event and self._changed_in_event:
+                self._changed_in_event = False
+                self.choice_changed.emit()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        with self._one_choice():
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        with self._one_choice():
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        with self._one_choice():
+            super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        with self._one_choice():
+            super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        with self._one_choice():
+            super().keyPressEvent(event)
 
     def drawBranches(self, painter: QPainter, rect: QRect, index: QModelIndex) -> None:
         super().drawBranches(painter, rect, index)
@@ -171,8 +234,7 @@ class FileList(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._tree)
 
-        self._tree.itemSelectionChanged.connect(self._on_user_selection)
-        self._tree.currentItemChanged.connect(self._on_user_selection)
+        self._tree.choice_changed.connect(self._on_user_selection)  # once per action (§4.2)
         self._tree.itemDoubleClicked.connect(self._on_double_click)
         self._tree.itemCollapsed.connect(lambda item: self._set_collapsed(item, True))
         self._tree.itemExpanded.connect(lambda item: self._set_collapsed(item, False))

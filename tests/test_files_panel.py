@@ -277,6 +277,75 @@ class FilesPanelTests(unittest.TestCase):
         self.assertIsNone(self.ctx.selection.file)
         self.assertEqual(self.ctx.selection.files, ())
 
+    # ---- one publish per user action (spec §4.2, RZG-131) ---------------------
+
+    def published(self, act):
+        """What Selection sends while ``act`` runs: ("files", paths) and ("file", path)."""
+        sent = []
+        on_files = lambda fs: sent.append(("files", [f.path for f in fs]))
+        on_file = lambda f: sent.append(("file", f.path if f else None))
+        self.ctx.selection.files_changed.connect(on_files)
+        self.ctx.selection.file_changed.connect(on_file)
+
+        try:
+            act()
+        finally:
+            self.ctx.selection.files_changed.disconnect(on_files)
+            self.ctx.selection.file_changed.disconnect(on_file)
+
+        return sent
+
+    def shown_list(self, *names):
+        for name in names:
+            (self.repo / name).write_text("changed")
+
+        self.open()
+        self.unstaged.resize(300, 300)
+        self.unstaged.show()
+        QTest.qWaitForWindowExposed(self.unstaged)
+        return self.tree(W)
+
+    def click(self, path, modifier=Qt.KeyboardModifier.NoModifier):
+        tree = self.tree(W)
+        QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, modifier,
+                         tree.visualItemRect(self.item(path, W)).center())
+
+    def test_a_click_publishes_the_selection_once_and_never_a_false_one_first(self):
+        self.shown_list("b.txt", "c.txt")
+        self.click("b.txt")
+        self.assertEqual(self.published(lambda: self.click("c.txt")),
+                         [("files", ["c.txt"]), ("file", "c.txt")])
+
+    def test_shift_and_ctrl_clicks_publish_once_each(self):
+        self.shown_list("a.txt", "b.txt", "c.txt")
+        self.click("a.txt")
+        shift, ctrl = Qt.KeyboardModifier.ShiftModifier, Qt.KeyboardModifier.ControlModifier
+        self.assertEqual(self.published(lambda: self.click("c.txt", shift)),
+                         [("files", ["a.txt", "b.txt", "c.txt"]), ("file", "c.txt")])
+        self.assertEqual(self.published(lambda: self.click("b.txt", ctrl)),
+                         [("files", ["a.txt", "c.txt"]), ("file", None)])  # b deselected
+
+    def test_arrow_keys_publish_once_and_a_ctrl_arrow_move_still_publishes(self):
+        tree = self.shown_list("a.txt", "b.txt", "c.txt", "d.txt")
+        self.click("a.txt")
+        key = lambda k, modifier=Qt.KeyboardModifier.NoModifier: (
+            lambda: QTest.keyClick(tree, k, modifier))
+        self.assertEqual(self.published(key(Qt.Key.Key_Down)),
+                         [("files", ["b.txt"]), ("file", "b.txt")])
+        # Shift+Down moves the current row before it extends the selection.
+        self.assertEqual(self.published(key(Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)),
+                         [("files", ["b.txt", "c.txt"]), ("file", "c.txt")])
+        # The current row moves to d without selecting it: Diff has no file.
+        self.assertEqual(self.published(key(Qt.Key.Key_Down, Qt.KeyboardModifier.ControlModifier)),
+                         [("file", None)])
+        self.assertEqual(self.ctx.selection.files,
+                         (FileSelection("b.txt", W), FileSelection("c.txt", W)))
+
+    def test_a_change_made_in_code_publishes_at_once(self):
+        tree = self.shown_list("a.txt", "b.txt")
+        self.assertEqual(self.published(lambda: tree.setCurrentItem(self.item("b.txt", W))),
+                         [("files", ["b.txt"]), ("file", "b.txt")])
+
     # ---- staging -----------------------------------------------------------
 
     def test_double_click_moves_the_file_and_the_selection_follows(self):
