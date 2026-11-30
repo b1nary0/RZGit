@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -629,13 +630,31 @@ class DiffPanelHunkTests(unittest.TestCase):
         asked = self.save_from_menu("Hunk…", target)
         title, suggested, filters = asked[0]
         self.assertEqual(title, "Save Patch")
-        self.assertEqual(suggested, self.repo.resolve() / "a.txt.patch")  # the root, first time
+        self.assertEqual(suggested, Path.home() / "a.txt.patch")  # never the repository (RZG-123)
         self.assertIn("*.patch", filters)
         self.assertEqual(target.read_text(), copy_patch(diff, hunk_lines(diff, 1)))
         self.assertEqual(saved, [(target.resolve(), self.panel)])
         self.save_from_menu("File…", target)  # the next save starts where this one went
         self.assertEqual(self.save_from_menu("File…", "")[0][1], target.parent.resolve() / "a.txt.patch")
         self.assertEqual(target.read_text(), copy_patch(diff, all_lines(diff)))
+
+    def test_a_link_the_repository_ships_asks_before_writing_outside_it(self):
+        """SEC-5: a clone tracks a dangling ``a.txt.patch -> ../outside.txt``; the file
+        dialog wouldn't ask, so Save Patch does, and Cancel writes nothing."""
+        self.select("a.txt")
+        outside = Path(self._tmp.name) / "outside.txt"
+        link = self.repo / "a.txt.patch"
+        link.symlink_to(os.path.relpath(outside, self.repo))
+        seen = []
+
+        with mock.patch("rzgit.ui.save_dialog.MessageBox.exec",
+                        lambda box: seen.append(box.text())):  # shown, then closed: Cancel
+            self.save_from_menu("File…", link)
+
+        self.assertEqual(len(seen), 1)
+        self.assertIn(f"a.txt.patch is a link to {outside.resolve()}", seen[0])
+        self.assertFalse(outside.exists())
+        self.assertTrue(link.is_symlink())
 
     def test_cancelling_the_dialog_saves_nothing(self):
         self.select("a.txt")

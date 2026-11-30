@@ -404,8 +404,9 @@ copies the selected lines. The patch is one that `git apply` accepts on the file
 before the change, with three lines of context around each change, whatever the diff shows.
 A patch of a new file creates it, and one with all of a deleted file deletes it. **Save as
 Patch** asks where to save, suggesting the file's name with `.patch` added, in the folder
-you last saved a patch to (the repository's folder the first time), and the status bar says
-where it went. A renamed file, or one with text that isn't UTF-8, can't be made into a
+you last saved a patch to (your home folder the first time), and the status bar says
+where it went. If the name you choose is a link, RZGit says where it leads and asks before
+writing there. A renamed file, or one with text that isn't UTF-8, can't be made into a
 patch.
 
 **Find.** Press Ctrl+F in the Diff panel to open the find bar (5) at its bottom. The search

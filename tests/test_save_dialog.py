@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QWidget
 
 from rzgit.ui.save_dialog import SaveDialog
 from tests.support import qt_app
@@ -37,17 +38,15 @@ class SaveDialogTests(unittest.TestCase):
                                         suggested_name="a.patch", title="Save Patch",
                                         filters="Patches (*.patch)", **kwargs)
 
-    def test_it_starts_in_the_kinds_last_folder_else_start_else_home(self):
+    def test_it_starts_in_the_kinds_last_folder_else_home(self):
         self.save()
         self.assertEqual(self.asked[-1], ("Save Patch", Path.home() / "a.patch", "Patches (*.patch)"))
-        self.save(start=self.dir)
-        self.assertEqual(self.asked[-1][1], self.dir / "a.patch")
         folder = self.dir / "patches"
         folder.mkdir()
         self.answer = folder / "chosen.patch"
-        self.assertEqual(self.save(start=self.dir), self.answer.resolve())
+        self.assertEqual(self.save(), self.answer.resolve())
         self.answer = ""
-        self.save(start=self.dir)
+        self.save()
         self.assertEqual(self.asked[-1][1], folder.resolve() / "a.patch")
 
     def test_it_saves_with_the_parent_as_origin(self):
@@ -61,7 +60,7 @@ class SaveDialogTests(unittest.TestCase):
     def test_cancel_saves_nothing(self):
         got = []
         self.dialog.saved.connect(lambda *args: got.append(args))
-        self.assertIsNone(self.save(start=self.dir))
+        self.assertIsNone(self.save())
         self.assertEqual(got, [])
         self.assertEqual(list(self.dir.iterdir()), [])
 
@@ -76,6 +75,69 @@ class SaveDialogTests(unittest.TestCase):
         self.assertEqual(title, "Couldn't save")
         self.assertIn(str(self.answer), text)
         self.assertIn("No such file or directory", text)
+
+
+    # ---- a chosen path that is a symlink (RZG-123) -----------------------------------
+
+    def answer_link_box(self, button: str) -> list[str]:
+        """Click ``button`` ("Replace" or "Cancel") on the next box; its text, once shown."""
+        seen = []
+
+        def click():
+            box = QApplication.activeModalWidget()
+            seen.append(box.text())
+            [chosen] = [b for b in box.buttons() if b.text().replace("&", "") == button]
+            seen.append(box.defaultButton().text().replace("&", ""))
+            chosen.click()
+
+        QTimer.singleShot(0, click)
+        return seen
+
+    def test_an_existing_link_names_its_target_and_cancel_keeps_it(self):
+        target = self.dir / "bashrc"
+        target.write_text("keep\n")
+        self.answer = self.dir / "a.patch"
+        self.answer.symlink_to(target)
+        seen = self.answer_link_box("Cancel")
+        self.assertIsNone(self.save())
+        self.assertEqual(seen[0], f"a.patch is a link to {target.resolve()}.\n\n"
+                                  f"Saving writes {target.resolve()}, not the link.")
+        self.assertEqual(seen[1], "Cancel")  # the default
+        self.assertEqual(target.read_text(), "keep\n")
+        self.assertIsNone(self.dialog.saver.folder("patch"))
+
+    def test_replace_writes_the_target(self):
+        target = self.dir / "real.patch"
+        target.write_text("old\n")
+        self.answer = self.dir / "a.patch"
+        self.answer.symlink_to(target)
+        self.answer_link_box("Replace")
+        self.assertEqual(self.save(), target.resolve())
+        self.assertEqual(target.read_text(), "data\n")
+        self.assertTrue(self.answer.is_symlink())
+
+    def test_a_dangling_link_asks_too(self):
+        target = self.dir / "autostart" / "x.desktop"
+        target.parent.mkdir()
+        self.answer = self.dir / "a.patch"
+        self.answer.symlink_to(target)
+        seen = self.answer_link_box("Cancel")
+        self.assertIsNone(self.save())
+        self.assertIn(f"is a link to {target.resolve()}", seen[0])
+        self.assertFalse(target.exists())
+
+    def test_a_plain_file_or_a_folder_link_on_the_path_doesnt_ask(self):
+        real = self.dir / "real"
+        real.mkdir()
+        (self.dir / "linked").symlink_to(real)
+
+        with mock.patch("rzgit.ui.save_dialog.MessageBox.exec") as shown:
+            for answer in (self.dir / "plain.patch", self.dir / "linked" / "in.patch"):
+                self.answer = answer
+                self.assertIsNotNone(self.save())
+
+        shown.assert_not_called()
+        self.assertEqual((real / "in.patch").read_text(), "data\n")
 
 
 if __name__ == "__main__":

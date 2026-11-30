@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QFileDialog, QWidget
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 
 from rzgit.core.file_saver import FileSaver
 from rzgit.ui.widgets.message_box import MessageBox
@@ -21,15 +21,14 @@ class SaveDialog:
         self.saved = self.saver.saved  # (Path, origin) after each save
 
     def ask_and_save(self, parent: QWidget | None, data: str | bytes, *, kind: str,
-                     suggested_name: str, title: str, filters: str = "",
-                     start: str | Path | None = None) -> Path | None:
-        """Ask for a path (in the last folder of ``kind``, else ``start``, else home),
-        then save ``data`` there. The path saved, or None if cancelled or it failed
-        (the error is shown)."""
-        folder = self.saver.folder(kind) or (Path(start) if start else Path.home())
+                     suggested_name: str, title: str, filters: str = "") -> Path | None:
+        """Ask for a path (in the last folder of ``kind``, else home: never the
+        repository, RZG-123), confirm it if it is a symlink, then save ``data`` there.
+        The path saved, or None if cancelled or it failed (the error is shown)."""
+        folder = self.saver.folder(kind) or Path.home()
         path = self.ask_path(parent, title, folder / suggested_name, filters)
 
-        if not path:
+        if not path or not self.confirm_link(parent, title, path):
             return None
 
         try:
@@ -44,3 +43,20 @@ class SaveDialog:
         """The path chosen, or "" if cancelled. The dialog asks before overwriting."""
         path, _filter = QFileDialog.getSaveFileName(parent, title, str(suggested), filters)
         return path
+
+    def confirm_link(self, parent: QWidget | None, title: str, path: str) -> bool:
+        """True unless ``path`` is a symlink, existing or dangling, and the user doesn't
+        agree to write where it leads. The file dialog gives a dangling link no prompt,
+        and an existing one's doesn't say it's a link."""
+        target = self.saver.link_target(path)
+
+        if target is None:
+            return True
+
+        box = MessageBox(QMessageBox.Icon.Warning, title,
+                         f"{Path(path).name} is a link to {target}.\n\n"
+                         f"Saving writes {target}, not the link.", parent=parent)
+        replace = box.addButton("Replace", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is replace

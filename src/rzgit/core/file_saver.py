@@ -38,10 +38,19 @@ class FileSaver(QObject):
 
     # ---- saving ------------------------------------------------------------------
 
+    @staticmethod
+    def link_target(path: str | Path) -> Path | None:
+        """Where ``path`` leads when it is itself a symlink, existing or dangling (every
+        link followed); None when it isn't one. ``save`` would write there."""
+        if not os.path.islink(path):
+            return None
+
+        return Path(path).resolve()
+
     def save(self, path: str | Path, data: str | bytes, *, kind: str | None = None,
              origin: object = None) -> Path:
         """Write ``data`` to ``path`` atomically and return the path written (a symlink
-        followed). ``str`` is written as UTF-8, exactly as given. Raises ``OSError``
+        followed: ``SaveDialog`` asks first). ``str`` is written as UTF-8, exactly as given. Raises ``OSError``
         and leaves the file as it was if the write fails. ``kind``: remember its folder."""
         target = Path(path).resolve()
         raw = data.encode("utf-8") if isinstance(data, str) else data

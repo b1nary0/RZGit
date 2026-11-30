@@ -56,6 +56,7 @@ class FileSaverTests(unittest.TestCase):
             self.saver.save(self.dir / "missing" / "x.txt", "x")
 
     def test_a_symlink_is_followed(self):
+        """Followed here; SaveDialog asks first, naming link_target (RZG-123)."""
         real = self.dir / "real.txt"
         real.write_text("old")
         link = self.dir / "link.txt"
@@ -63,6 +64,24 @@ class FileSaverTests(unittest.TestCase):
         self.assertEqual(self.saver.save(link, "new"), real.resolve())
         self.assertTrue(link.is_symlink())
         self.assertEqual(real.read_text(), "new")
+
+    def test_link_target_is_where_a_link_leads_existing_or_dangling(self):
+        real = self.dir / "real.txt"
+        real.write_text("x")
+        (self.dir / "link.txt").symlink_to(real)
+        (self.dir / "chain.txt").symlink_to("link.txt")
+        (self.dir / "dangling.txt").symlink_to("../gone/x.desktop")
+        folder = self.dir / "folder"
+        folder.mkdir()
+        (self.dir / "linked").symlink_to(folder)
+        self.assertEqual(self.saver.link_target(self.dir / "link.txt"), real.resolve())
+        self.assertEqual(self.saver.link_target(self.dir / "chain.txt"), real.resolve())
+        self.assertEqual(self.saver.link_target(str(self.dir / "dangling.txt")),
+                         (self.dir.parent / "gone" / "x.desktop").resolve())
+
+        for path in (real, self.dir / "new.txt", self.dir / "linked" / "in.txt"):
+            with self.subTest(path.name):
+                self.assertIsNone(self.saver.link_target(path))  # not a link itself
 
     def test_saved_is_sent_with_the_origin(self):
         got = []

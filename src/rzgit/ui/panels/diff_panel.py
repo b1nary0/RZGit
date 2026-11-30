@@ -643,12 +643,10 @@ class DiffPanel(Panel):
         if (patch := self._patch(lines)) is None or self._diff is None:
             return
 
-        repo = self.ctx.session.repo
         self.ctx.saver.ask_and_save(
             self, patch, kind="patch", title="Save Patch",
             suggested_name=f"{PurePosixPath(self._diff.path).name}.patch",
-            filters="Patches (*.patch *.diff);;All Files (*)",
-            start=repo.root if repo is not None else None)
+            filters="Patches (*.patch *.diff);;All Files (*)")
 
     def copy_selected_patch(self) -> None:
         """Ctrl+Shift+C: copy the focused view's selected lines as a patch."""

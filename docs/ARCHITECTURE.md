@@ -1907,7 +1907,7 @@ than rebuilding them.
   **Selected Lines…** and **File…**. Hunk is the hunk under the pointer; Selected Lines
   the same lines as Stage Selected Lines; File every changed line. Each takes
   `copy_patch` (§4.1): Copy puts it on the clipboard; Save asks `ctx.saver` (§8.3, kind
-  `"patch"`, `<file name>.patch` suggested, the repository's root the first time).
+  `"patch"`, `<file name>.patch` suggested, the home folder the first time).
   Ctrl+Shift+C takes the focused view's `selected_lines()` and does nothing without them;
   Save has no shortcut. A rename or unreadable text disables both submenus, with
   `can_patch`'s reason as their tooltip.
@@ -3216,7 +3216,8 @@ stash), so every save looks and behaves the same.
   - `save(path, data, *, kind=None, origin=None) -> Path` writes `data` (`str` as UTF-8,
     exactly as given, CRs too; or `bytes`) **atomically**: a temp file beside the target,
     synced, then `os.replace`. A symlink is followed, so the file it points at is
-    replaced. An existing file keeps its permissions; a new one gets the usual ones
+    replaced (`SaveDialog` asks first, below). An existing file keeps its permissions; a
+    new one gets the usual ones
     (0666 less the umask). A failed write raises `OSError` and leaves the target as it
     was, with no temp file left behind.
   - **The last folder of each kind** (`folder(kind)`, `remember(kind, folder)`): a save of
@@ -3225,14 +3226,20 @@ stash), so every save looks and behaves the same.
     None).
   - `saved(path, origin)` is emitted after each save; `origin` is whatever the caller
     passed (the widget that asked).
+  - `link_target(path) -> Path | None`: where `path` leads when it is itself a symlink,
+    existing or dangling (resolved, every link followed); None when it isn't one.
 - **`SaveDialog`** (`ui/save_dialog.py`; its own layer, above `widgets/` and below
   `app_actions`, so panels and dialogs may use it): `ask_and_save(parent, data, *, kind,
-  suggested_name, title, filters="", start=None) -> Path | None`. It asks with
+  suggested_name, title, filters="") -> Path | None`. It asks with
   `QFileDialog.getSaveFileName` (which asks before overwriting), starting in the kind's
-  last folder, else `start` (the caller's choice: the repository's root for a patch),
-  else the home folder. It saves with `origin=parent`, and shows a message box if the
-  write fails ("Couldn't save <path>" and the reason). It returns the path saved, or
-  None (cancelled or failed): callers do nothing more.
+  last folder, else the home folder: **never the repository**, where a clone could ship
+  a link named like the suggested file (RZG-123). **A chosen path that is a symlink**,
+  existing or dangling, asks again, naming where it leads ("<name> is a link to
+  <target>"; Replace or Cancel, Cancel the default): a dangling link gets no overwrite
+  prompt from the file dialog, and an existing one's doesn't say it's a link. Only the
+  chosen name is checked, not folders along the path. It saves with `origin=parent`,
+  and shows a message box if the write fails ("Couldn't save <path>" and the reason).
+  It returns the path saved, or None (cancelled or failed): callers do nothing more.
 - **Reaching it:** panels as `ctx.saver` (§5.1); windows and dialogs from their context.
   `PanelContext`'s default is a `SaveDialog` over an in-memory `FileSaver` (tests).
 - **Feedback:** each `MainWindow` shows "Saved <path>" in its status bar for 5 s after a
