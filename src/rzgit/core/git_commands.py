@@ -105,7 +105,7 @@ def run_command(repo: Repo, command: GitCommand) -> str | PullDiverged | None:
         case CommandKind.STAGE:
             repo.stage(paths)
         case CommandKind.UNSTAGE:
-            repo.unstage(_with_rename_sources(paths, repo.status()))
+            repo.unstage(_with_rename_sources(paths, repo.status(untracked="no")))
         case CommandKind.STAGE_ALL:
             repo.stage_all()
         case CommandKind.UNSTAGE_ALL:
@@ -171,7 +171,7 @@ def _stash(repo: Repo, sha: str) -> Stash:
 def _apply_stash(repo: Repo, sha: str, pop: bool) -> str | None:
     """Apply (and with ``pop``, drop) stash ``sha``, never leaving it half-applied:
     on a clean working tree, so a failure is rolled back to exactly that (spec §4.1)."""
-    if repo.status():
+    if repo.status(untracked="normal"):  # clean or not: no need to list every file
         raise GitError(NOT_CLEAN)
 
     stash = _stash(repo, sha)
@@ -209,7 +209,7 @@ def _apply_or_roll_back(repo: Repo, stash: Stash, *, index: bool) -> None:
 
         if stash.untracked:
             restored = set(repo.stash_untracked(stash.sha))
-            repo.clean([f.path for f in repo.status() if f.is_untracked and f.path in restored])
+            repo.clean(sorted(repo.untracked_among(restored)))
 
         raise
 
@@ -318,7 +318,7 @@ def _with_rename_sources(paths: tuple[str, ...], status: list[FileStatus]) -> li
 
 
 def _discard(repo: Repo, paths: tuple[str, ...]) -> None:
-    untracked = {f.path for f in repo.status() if f.is_untracked}
+    untracked = repo.untracked_among(paths)
     repo.restore([p for p in paths if p not in untracked])
 
     for path in paths:
@@ -341,7 +341,7 @@ def _apply_lines(repo: Repo, command: GitCommand) -> None:
     mode = "100644"
 
     if command.kind is not CommandKind.UNSTAGE_LINES:  # an untracked file: a new-file patch
-        new_file = any(f.path == diff.path and f.is_untracked for f in repo.status())
+        new_file = diff.path in repo.untracked_among((diff.path,))
 
     if new_file and not staging:
         raise GitError(f"{diff.path} is a new file: discard it whole, to the trash.")

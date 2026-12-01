@@ -33,6 +33,49 @@ class RunCommandTests(unittest.TestCase):
         self.run_(CommandKind.UNSTAGE, "b.txt")
         self.assertEqual(self.status(), {"a.txt": " D", "b.txt": "??"})
 
+    def statuses(self, call):
+        """The ``--untracked-files`` of each ``git status`` that ``call`` runs."""
+        seen = []
+        real = Repo.git
+
+        def spy(repo, *args, **kwargs):
+            seen.extend(a.split("=", 1)[1] for a in args if a.startswith("--untracked-files="))
+            return real(repo, *args, **kwargs)
+
+        with mock.patch.object(Repo, "git", spy):
+            call()
+
+        return seen
+
+    def test_no_command_walks_every_untracked_file_first(self):
+        # RZG-155: the job's reload reads the full status anyway.
+        commit_file(self.path, "b.txt", "1\n2\n", "second")
+        (self.path / "b.txt").write_text("1\nX\n")
+        (self.path / "new.txt").write_text("new")
+        git(self.path, "add", "b.txt")
+        self.assertEqual(self.statuses(lambda: self.run_(CommandKind.UNSTAGE, "b.txt")), ["no"])
+        diff = self.repo.diff("b.txt", DiffSource.WORKTREE)
+        self.assertEqual(self.statuses(lambda: run_command(self.repo, GitCommand(
+            CommandKind.STAGE_LINES, ("b.txt",), diff=diff, lines=hunk_lines(diff, 0)))), [])
+
+        with mock.patch.object(git_commands.QFile, "moveToTrash", return_value=(True, "")):
+            self.assertEqual(self.statuses(lambda: self.run_(CommandKind.DISCARD, "new.txt")), [])
+
+    def test_lines_of_a_file_deleted_meanwhile_arent_a_new_file(self):
+        # Not in the index either, but not untracked: the patch is refused, nothing staged.
+        # Committed empty, so the diff is only added lines: as a new-file patch it would apply.
+        commit_file(self.path, "b.txt", "", "second")
+        (self.path / "b.txt").write_text("1\n2\n")
+        diff = self.repo.diff("b.txt", DiffSource.WORKTREE)
+        git(self.path, "rm", "-q", "--cached", "b.txt")
+        (self.path / "b.txt").unlink()
+
+        with self.assertRaises(GitError):
+            run_command(self.repo, GitCommand(CommandKind.STAGE_LINES, ("b.txt",), diff=diff,
+                                              lines=hunk_lines(diff, 0)))
+
+        self.assertEqual(self.status(), {"b.txt": "D "})
+
     def test_discard_restores_tracked_files_and_trashes_untracked_ones(self):
         (self.path / "a.txt").write_text("changed")
         (self.path / "new.txt").write_text("new")

@@ -14,6 +14,7 @@ import subprocess
 from collections.abc import Collection, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from rzgit.git.git_models import (
     Branch,
@@ -523,8 +524,11 @@ class Repo:
             proc.stdout.close()
             proc.stderr.close()
 
-    def status(self) -> list[FileStatus]:
-        out = self.git("status", "--porcelain=v1", "-z", "--untracked-files=all")
+    def status(self, untracked: Literal["all", "normal", "no"] = "all") -> list[FileStatus]:
+        """The working tree's and the index's changes. ``untracked``: git's
+        ``--untracked-files``: every untracked file, an untracked folder as one row, or
+        none (no walk for them, the costly part in a big tree: RZG-155)."""
+        out = self.git("status", "--porcelain=v1", "-z", f"--untracked-files={untracked}")
         entries = out.split("\0")
         result = []
         i = 0
@@ -639,6 +643,15 @@ class Repo:
         root and without the trailing slash. Only the top one of an untracked tree."""
         out = self.git("ls-files", "-z", "--others", "--exclude-standard", "--directory")
         return [p.rstrip("/") for p in out.split("\0") if p.endswith("/")]
+
+    def untracked_among(self, paths: Collection[str]) -> set[str]:
+        """Those of ``paths`` (relative to the root) that are untracked files git doesn't
+        ignore: the walk for untracked files, over these paths only (RZG-155)."""
+        if not paths:
+            return set()
+
+        out = self._literal("ls-files", "-z", "--others", "--exclude-standard", "--", *paths)
+        return {p for p in out.split("\0") if p}
 
     def ignored(self, paths: Sequence[str]) -> set[str]:
         """Those of ``paths`` (relative to the root) that git ignores. Tracked

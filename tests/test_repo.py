@@ -192,6 +192,35 @@ class RepoTests(unittest.TestCase):
         self.assertEqual(status["renamed.txt"].index, "R")
         self.assertEqual(status["renamed.txt"].orig_path, "old.txt")
 
+    def test_status_with_fewer_untracked_files(self):
+        # RZG-155: "normal" lists an untracked folder once, "no" leaves untracked files out.
+        commit_file(self.path, "old.txt", "rename me", "add old")
+        git(self.path, "mv", "old.txt", "renamed.txt")
+        (self.path / "new").mkdir()
+        (self.path / "new" / "a.txt").write_text("a")
+        (self.path / "new" / "b.txt").write_text("b")
+        repo = Repo(self.path)
+
+        def paths(untracked):
+            return sorted(f.path for f in repo.status(untracked=untracked))
+
+        self.assertEqual(paths("all"), ["new/a.txt", "new/b.txt", "renamed.txt"])
+        self.assertEqual(paths("normal"), ["new/", "renamed.txt"])
+        self.assertEqual(paths("no"), ["renamed.txt"])
+        self.assertEqual([f.orig_path for f in repo.status(untracked="no")], ["old.txt"])
+
+    def test_untracked_among_walks_only_the_paths_asked_for(self):
+        commit_file(self.path, "tracked.txt", "x", "init")
+        (self.path / ".gitignore").write_text("*.log\n")
+
+        for name in ("new.txt", ":odd*.txt", "debug.log", "other.txt"):
+            (self.path / name).write_text(name)
+
+        repo = Repo(self.path)
+        asked = ["new.txt", ":odd*.txt", "debug.log", "tracked.txt", "gone.txt"]
+        self.assertEqual(repo.untracked_among(asked), {"new.txt", ":odd*.txt"})
+        self.assertEqual(repo.untracked_among([]), set())
+
 
 class RepoDiffTests(unittest.TestCase):
     def setUp(self):

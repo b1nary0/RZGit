@@ -483,6 +483,15 @@ class RepoSession(QObject):
   - The worker side, `run_command(repo, command)`, reads the status itself where a command
     depends on it (a staged rename unstages its old path too; discard tells untracked files
     from tracked ones), so a stale status in the window can't make it act on the wrong file.
+    It reads only what it needs, not a full status, which the job's reload reads anyway
+    (RZG-155):
+    - Unstage: `status(untracked="no")`, which pairs renames as the list on screen does
+      (`status.renames`) without the walk for untracked files;
+    - Discard, Stage Lines and Discard Lines: `untracked_among(paths)` (`git ls-files
+      --others --exclude-standard -- <paths>`), which walks only those paths. Not "missing
+      from the index": a file deleted since the diff was read isn't in it either;
+    - Apply and Pop's clean check: `status(untracked="normal")`, the same answer (clean or
+      not) without listing every file in an untracked folder.
   - **Discard** restores the worktree from the index (`git restore`), so staged work is
     kept. Untracked files are moved to the trash (`QFile.moveToTrash`), never deleted; if the
     trash can't be used, that is an error. The confirmation is the window's job (§8).
