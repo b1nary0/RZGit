@@ -304,7 +304,7 @@ class RepoSession(QObject):
   (panels reset), then `head`, `head_sha`, `branches`, `history`, `status`, `stashes`, `commit_count`,
   `remotes`. `close()` sends
   `repo_changed(None)` and then empty data.
-- **HEAD is two values** (RZG-56): `Refresh.HEAD` reads the branch (`symbolic-ref`) and
+- **HEAD is two values** (RZG-56): `Refresh.HEAD` reads the branch (`symbolic-ref`, its full refname: RZG-124) and
   the commit (`rev-parse`) in the same job. `head_changed` and `head_sha_changed` each
   fire only when their own value changed, so a commit on a branch fires only
   `head_sha_changed`, and a switch between two branches at one commit only `head_changed`.
@@ -522,8 +522,26 @@ class RepoSession(QObject):
     user's text, not a comment.
   - **Branch commands** (RZG-35). A command carries the branch it acts on (`branch`) and,
     for New Branch and Rename, the new name (`new_name`). Git checks names; a bad or taken
-    one is git's error. Branch names never start with `-` (git refuses them), so they are
-    passed as they are.
+    one is git's error.
+    - **Branch names go to git exactly** (RZG-124). A fetched tag can share a branch's
+      name, and git then looks a bare name up as the tag (`refs/tags` comes before
+      `refs/heads`) and shortens the branch to `heads/<name>`. A clone can also make a
+      branch whose name starts with `-`, which git's own commands refuse to create. So:
+      - `git/` reads branches as full refnames (`%(refname)`, `%(upstream)`,
+        `symbolic-ref -q HEAD`) and strips `refs/heads/` (an upstream: `refs/remotes/` or
+        `refs/heads/`) itself. `Branch.name` is the exact name, used as is for config keys
+        (`branch.<name>.*`) and Push's `refs/heads/<name>`.
+      - A branch name that git takes as a name (`switch`, `branch`, `-m/-d/-D`,
+        `switch -c`) comes after `--end-of-options`.
+      - A branch that git takes as a revision (Merge, Rebase's onto) goes as
+        `refs/heads/<name>`, which can't be an option or a tag.
+      - A **start point** (New Branch, New Worktree) goes as `refs/heads/<start>` when that
+        branch exists, else as given (a sha, `HEAD`, a typed tag), after
+        `--end-of-options` (`--` for `worktree add`).
+      - Merge's message is git's usual one, from `git fmt-merge-msg` with the exact name
+        ("Merge branch 'feature'", "… into dev"), passed with `-m` and `--no-log` (the
+        message already has `merge.log`'s list): `git merge refs/heads/x` alone would say
+        "Merge branch 'refs/heads/x'".
     - **Switch** (`git switch -q`) reloads `HEAD | BRANCHES | HISTORY | STATUS | COUNT`.
       With `stash`, it first runs `git stash push -q --include-untracked -m "RZGit:
       before switching to <branch>"`: staged, unstaged and untracked changes, not ignored
@@ -538,7 +556,8 @@ class RepoSession(QObject):
       `HEAD | BRANCHES`.
     - **Delete** (`git branch -d`, `-D` with `force`) reloads `BRANCHES`. Git refuses `-d`
       on an unmerged branch, so a stale `merged` can't lose work.
-    - **Merge** (`git merge --no-edit <branch>`) and **Rebase** (`git rebase <onto>`)
+    - **Merge** (`git merge --no-edit --no-log -m <message> refs/heads/<branch>`) and
+      **Rebase** (`git rebase refs/heads/<onto>`; Pull's `@{u}` as it is)
       reload everything. **Never left mid-way:** if either fails and left a merge or rebase
       in progress (`MERGE_HEAD`, or the `rebase-merge` / `rebase-apply` folders, found with
       `git rev-parse --git-path`), the worker runs `merge --abort` / `rebase --abort` and

@@ -26,8 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # The commands the app runs that only read: they must not run hooks.
 READS = frozenset({
-    "cat-file", "check-ignore", "config", "diff", "for-each-ref", "log", "ls-files", "ls-tree",
-    "remote", "rev-list", "rev-parse", "show", "status", "symbolic-ref",
+    "cat-file", "check-ignore", "config", "diff", "fmt-merge-msg", "for-each-ref", "log",
+    "ls-files", "ls-tree", "remote", "rev-list", "rev-parse", "show", "status",
+    "symbolic-ref",
 })
 
 # Strings in the code that are git command names but not the command run.

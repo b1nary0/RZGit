@@ -186,6 +186,17 @@ def fsmonitor_value(cwd: str | Path) -> str:
     return value if scope in _USER_SCOPES else "false"
 
 
+def _short(refname: str) -> str:
+    """A branch's or remote-tracking branch's name from its full refname. Not
+    ``%(refname:short)``: with a tag of the same name, git shortens a branch to
+    ``heads/<name>`` (spec §4.1, RZG-124)."""
+    for prefix in ("refs/heads/", "refs/remotes/"):
+        if refname.startswith(prefix):
+            return refname.removeprefix(prefix)
+
+    return refname
+
+
 def _ahead_behind(upstream: str, track: str) -> tuple[int | None, int | None]:
     """``%(upstream:track,nobracket)`` as (ahead, behind): both 0 when even, None
     without an upstream or when it's gone."""
@@ -348,9 +359,9 @@ class Repo:
             raise
 
     def current_branch(self) -> str | None:
-        """Branch name, or None if HEAD is detached."""
+        """Branch name (exact: RZG-124), or None if HEAD is detached."""
         try:
-            return self.git("symbolic-ref", "--short", "-q", "HEAD").strip() or None
+            return _short(self.git("symbolic-ref", "-q", "HEAD").strip()) or None
         except GitError as exc:
             if exc.returncode == 1:  # -q: HEAD isn't a symbolic ref (detached)
                 return None
@@ -360,7 +371,7 @@ class Repo:
     def branches(self) -> list[Branch]:
         out = self.git(
             "for-each-ref",
-            "--format=%(HEAD)%00%(refname:short)%00%(upstream:short)%00%(upstream:track,nobracket)"
+            "--format=%(HEAD)%00%(refname)%00%(upstream)%00%(upstream:track,nobracket)"
             "%00%(committerdate:iso-strict)%00%(upstream:remotename)",
             "refs/heads",
         )
@@ -370,15 +381,15 @@ class Repo:
         if rows:
             try:
                 merged = set(self.git("for-each-ref", "--merged", "HEAD",
-                                      "--format=%(refname:short)", "refs/heads").splitlines())
+                                      "--format=%(refname)", "refs/heads").splitlines())
             except GitError:  # HEAD has no commit yet: nothing is merged into it
                 pass
 
-        return [Branch(name, head == "*", name in merged, upstream or None,
+        return [Branch(_short(ref), head == "*", ref in merged, _short(upstream) or None,
                        *_ahead_behind(upstream, track),
                        date=datetime.fromisoformat(date) if date else None,
                        remote=(remote or None) if upstream else None)
-                for head, name, upstream, track, date, remote in rows]
+                for head, ref, upstream, track, date, remote in rows]
 
     def remotes(self) -> list[str]:
         """The remotes' names, in git's order (spec §4.1)."""
@@ -585,7 +596,8 @@ class Repo:
         if start is None:
             self.git("worktree", "add", "--quiet", "--", str(path), branch)
         else:
-            self.git("worktree", "add", "--quiet", "-b", branch, "--", str(path), start)
+            self.git("worktree", "add", "--quiet", "-b", branch, "--", str(path),
+                     self._start_point(start))
 
     def worktree_remove(self, path: str | Path, *, force: bool = False) -> None:
         """Delete the worktree at ``path`` and git's record of it; git refuses one
@@ -663,23 +675,42 @@ class Repo:
         line starting with "#" is kept."""
         self.git("commit", "-q", "--cleanup=whitespace", "-F", "-", input=message)
 
-    # Branches (spec §4.1, "Branch commands"). Names are git's to check.
+    # Branches (spec §4.1, "Branch commands"). Names are git's to check. They go to git
+    # exactly (RZG-124): after --end-of-options where git takes a name, as
+    # refs/heads/<name> where it takes a revision (a tag can share the name).
 
     def switch(self, name: str) -> None:
-        self.git("switch", "-q", name)
+        self.git("switch", "-q", "--end-of-options", name)
 
     def create_branch(self, name: str, start: str, *, switch: bool = False) -> None:
+        start = self._start_point(start)
+
         if switch:
-            self.git("switch", "-q", "-c", name, start)
+            self.git("switch", "-q", "-c", name, "--end-of-options", start)
         else:
-            self.git("branch", name, start)
+            self.git("branch", "--end-of-options", name, start)
 
     def rename_branch(self, old: str, new: str) -> None:
-        self.git("branch", "-m", old, new)
+        self.git("branch", "-m", "--end-of-options", old, new)
 
     def delete_branch(self, name: str, *, force: bool = False) -> None:
         """``git branch -d``, which refuses an unmerged branch; ``-D`` with ``force``."""
-        self.git("branch", "-D" if force else "-d", name)
+        self.git("branch", "-D" if force else "-d", "--end-of-options", name)
+
+    def _start_point(self, start: str) -> str:
+        """``refs/heads/<start>`` when ``start`` names a branch, else ``start`` as
+        given (a sha, ``HEAD``, a tag, ``@{u}``): a branch wins over a tag of its name."""
+        branch = f"refs/heads/{start}"
+        return branch if self._branch_sha(start) is not None else start
+
+    def _branch_sha(self, name: str) -> str | None:
+        """The commit of branch ``name`` exactly, or None if there is none. A
+        ``for-each-ref`` pattern has no revision syntax, so ``main~1`` or ``@{u}`` is
+        no branch; it also matches the refs below it, so the name is compared."""
+        ref = f"refs/heads/{name}"
+        out = self.git("for-each-ref", "--format=%(objectname)%00%(refname)", ref)
+        return next((sha for sha, found in (line.split("\0", 1) for line in out.splitlines())
+                     if found == ref), None)
 
     def stash_push(self, message: str, *, untracked: bool = True) -> bool:
         """Stash staged and unstaged changes, and with ``untracked`` untracked
@@ -761,9 +792,23 @@ class Repo:
 
     def merge(self, name: str) -> None:
         """Merge ``name`` into the current branch. If it fails part-way (a
-        conflict), the merge is aborted, so the repository is as it was."""
+        conflict), the merge is aborted, so the repository is as it was.
+
+        A branch goes as ``refs/heads/<name>``, with git's usual message made by
+        ``fmt-merge-msg`` from its exact name (spec §4.1, RZG-124); anything else
+        (``@{u}``) as it is, with git's own message."""
+        branch = f"refs/heads/{name}"
+        sha = self._branch_sha(name)
+
+        if sha is None:
+            args = ["merge", "--no-edit", "--end-of-options", name]
+        else:
+            message = self.git("fmt-merge-msg", input=f"{sha}\t\tbranch '{name}' of .\n")
+            # --no-log: the message already has merge.log's list, if it's on.
+            args = ["merge", "--no-edit", "--no-log", "-m", message.rstrip("\n"), branch]
+
         try:
-            self.git("merge", "--no-edit", name)
+            self.git(*args)
         except GitError as exc:
             if self._resolve("MERGE_HEAD") is None:
                 raise
@@ -799,7 +844,7 @@ class Repo:
         """Rebase the current branch onto ``onto``. If it stops part-way (a
         conflict), the rebase is aborted, so the repository is as it was."""
         try:
-            self.git("rebase", onto)
+            self.git("rebase", "--end-of-options", self._start_point(onto))
         except GitError as exc:
             if not self._rebasing():
                 raise
