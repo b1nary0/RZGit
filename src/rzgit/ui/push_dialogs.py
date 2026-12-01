@@ -91,10 +91,10 @@ class PushDialogs(QObject):
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
 
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return None
-
-        return combo.currentText()
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        remote = combo.currentText()
+        dialog.deleteLater()  # else it stays on the window until the window goes (RZG-134)
+        return remote if accepted else None
 
 
 def _replaces(branch: Branch) -> str:

@@ -336,5 +336,52 @@ class ColourRuleTests(unittest.TestCase):
         self.assertEqual(hard_coded_colours('s = "#1 item"; t = "#abc1"'), [])
 
 
+# ---- context menus (spec §5.2, RZG-134) ------------------------------------------
+
+SHOW_MENU = SRC / "ui" / "widgets" / "context_menu.py"
+
+
+def menus_shown(source: str) -> list[str]:
+    """Calls in ``source`` that show a menu themselves instead of through
+    ``show_menu``: ``.exec(...)`` or ``.popup(...)`` given a position (a dialog's
+    ``exec()`` takes none, and a ``QDrag``'s takes a ``Qt.DropAction``), or on
+    anything named like a menu."""
+    found = []
+
+    for node in ast.walk(ast.parse(source)):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in ("exec", "popup")):
+            continue
+
+        receiver = ast.unparse(node.func.value)
+        first = ast.unparse(node.args[0]) if node.args else ""
+
+        if "menu" in receiver.lower() or (first and not first.startswith("Qt.DropAction")):
+            found.append(f"{node.lineno}: {receiver}.{node.func.attr}({first})")
+
+    return found
+
+
+class MenuRuleTests(unittest.TestCase):
+    def test_every_menu_is_shown_through_show_menu(self):
+        offenders = {
+            str(path.relative_to(SRC)): calls
+            for path in sorted(SRC.rglob("*.py"))
+            if path != SHOW_MENU and (calls := menus_shown(path.read_text()))
+        }
+        self.assertEqual(offenders, {})
+
+    def test_the_rule_fires(self):
+        self.assertEqual(menus_shown("self.menu_for(x).exec(view.mapToGlobal(pos))"),
+                         ["1: self.menu_for(x).exec(view.mapToGlobal(pos))"])
+        self.assertEqual(menus_shown("self.columns_menu().popup(p)"),
+                         ["1: self.columns_menu().popup(p)"])
+        self.assertEqual(menus_shown("m = QMenu(self)\nm.exec(QCursor.pos())"),
+                         ["2: m.exec(QCursor.pos())"])
+        self.assertEqual(menus_shown("self._menu.exec()"), ["1: self._menu.exec()"])
+        self.assertEqual(menus_shown("dialog.exec()\nbox.exec()\napp.exec()\n"
+                                     "drag.exec(Qt.DropAction.MoveAction)"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

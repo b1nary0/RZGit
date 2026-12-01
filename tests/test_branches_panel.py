@@ -5,9 +5,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtCore import Qt
+import shiboken6
+from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu
 
 from rzgit.core.sort_options import SortOrder
 from rzgit.ui.app_actions import BranchOp, WorktreeOp
@@ -407,6 +408,24 @@ class BranchesPanelTests(unittest.TestCase):
     def test_an_ampersand_in_a_name_is_shown_not_a_shortcut(self):
         self.open_with_branches("a&b")
         self.assertEqual(self.panel.menu_for("a&b").actions()[0].text(), "Switch to a&&b")
+
+    def test_a_right_click_menu_is_freed_after_it_closes(self):
+        # Not kept on the panel until it goes (spec §5.2, RZG-134).
+        self.open_with_branches("feature")
+        before = set(self.panel.findChildren(QMenu))
+        shown = []
+
+        def close():
+            menu = next(m for m in self.panel.findChildren(QMenu) if m not in before)
+            shown.append(menu)
+            menu.close()
+
+        QTimer.singleShot(0, close)
+        self.panel._show_menu(self.list.visualItemRect(self.item("feature")).center())
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertEqual(len(shown), 1)
+        self.assertFalse(shiboken6.isValid(shown[0]))
+        self.assertEqual(set(self.panel.findChildren(QMenu)), before)
 
     def test_right_click_on_empty_space_shows_no_menu(self):
         self.open_with_branches("feature")

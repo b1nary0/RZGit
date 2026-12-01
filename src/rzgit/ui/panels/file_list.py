@@ -45,6 +45,7 @@ from rzgit.ui.panels.file_tree import FolderNode, build_tree, file_label, sort_t
 from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.column_header import ColumnHeader
+from rzgit.ui.widgets.context_menu import show_menu
 from rzgit.ui.widgets.exact_text import ExactText
 from rzgit.ui.widgets.grouped_tree import GroupedTree, heading_key
 from rzgit.ui.widgets.plain_text import plain_tip
@@ -477,9 +478,7 @@ class FileList(QWidget):
         self._tree.forget_folded()
 
     def _show_menu(self, pos: QPoint) -> None:
-        menu = self._menu()
-        menu.exec(self._tree.viewport().mapToGlobal(pos))
-        menu.deleteLater()
+        show_menu(self._menu(), self._tree.viewport(), pos)
 
     def _menu(self) -> QMenu:
         """The context menu: the panel's staging actions (spec §8), then Open with

@@ -3,7 +3,8 @@
 import unittest
 from unittest import mock
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QCoreApplication, QEvent, QTimer
+from PySide6.QtWidgets import QComboBox, QDialog, QWidget
 
 from rzgit.core.network_worker import (
     NetworkCommand,
@@ -383,6 +384,25 @@ class PushDialogsTests(unittest.TestCase):
         self.assertEqual(self.asked, [])
         self.session.push.assert_not_called()
 
+
+    def test_the_remote_box_answers_and_is_freed(self):
+        # The window keeps no dialog after it (RZG-134).
+        def shown():
+            return next(d for d in self.window.findChildren(QDialog) if d.isVisible())
+
+        def choose():
+            dialog = shown()
+            dialog.findChild(QComboBox).setCurrentIndex(1)
+            dialog.accept()
+
+        QTimer.singleShot(0, choose)
+        self.assertEqual(self.dialogs.ask_track("main", None, ("origin", "fork"), "info"), "fork")
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertEqual(self.window.findChildren(QDialog), [])
+        QTimer.singleShot(0, lambda: shown().reject())
+        self.assertIsNone(self.dialogs.ask_track("main", None, ("origin", "fork"), "info"))
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertEqual(self.window.findChildren(QDialog), [])
 
 if __name__ == "__main__":
     unittest.main()

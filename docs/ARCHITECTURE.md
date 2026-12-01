@@ -144,6 +144,7 @@ src/rzgit/
       exact_text.py             ExactText: a path or ref name kept exactly in a Qt role (§4.1)
       plain_text.py             plain_tip, elide_lines: repository text shown as plain text (§8)
       message_box.py            MessageBox: every message box, plain text (§8)
+      context_menu.py           show_menu: shows a panel's context menu, then frees it (§5.2)
     panels/
       panel.py                  Panel, PanelContext
       panel_registry.py         PANEL_TYPES, panel_type(id)
@@ -1247,6 +1248,15 @@ Every panel follows these rules:
    roles (§7) and reads `ctx.theme.current` for anything painted in code (status colours,
    monospace hashes). It re-applies those in `apply_theme`.
 7. **One instance per `panel_id`.** A panel lives in exactly one place in the layout.
+
+**Context menus** (RZG-134): a panel builds its own menu per right-click (a `menu_for(…)`
+method, so tests and the screenshots read it without showing it), and shows it with
+**`show_menu(menu, widget, pos)`** (`ui/widgets/context_menu.py`). That runs
+`menu.exec(widget.mapToGlobal(pos))` and then `menu.deleteLater()`: the menu, and the line
+sets its actions hold (the Diff panel's hold the diff's lines), is freed once its action
+has run, not when the panel goes. Every menu shown on a right-click goes through it,
+including the layout's tab menu and the column labels' menu. `tests/test_architecture.py`
+fails on a `QMenu` `.exec` or `.popup` anywhere else.
 
 **Segments inside a panel** (RZG-38): a panel that shows distinct parts can stack them as
 segments (`ui/widgets/panel_segment.py`) instead of laying out its own headers and scroll
@@ -2795,7 +2805,9 @@ Per-widget sheets are slow to apply and scatter the rules.
   would load `<img src=/dev/zero>` (a crash), make links that open, or hide words in a
   confirmation. So:
   - every message box is a **`MessageBox`** (`ui/widgets/message_box.py`): plain text
-    and informative text, no links. Its `warning`, `information` and `question` replace
+    and informative text, no links. Its `exec` frees the box afterwards (`deleteLater`,
+    so `clickedButton()` still reads right after; RZG-134), instead of leaving it on the
+    window until the window goes. Its `warning`, `information` and `question` replace
     QMessageBox's static calls, which can't be made plain. `MessageBox.error(parent,
     title, text)` shows a long error's last 20 lines, says how many came before, and
     puts the whole text in Show Details;

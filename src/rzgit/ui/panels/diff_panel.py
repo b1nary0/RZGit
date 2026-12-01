@@ -51,6 +51,7 @@ from rzgit.ui.panels.find_query import MAX_MATCHES, FindMatch, find_matches, wor
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
+from rzgit.ui.widgets.context_menu import show_menu
 from rzgit.ui.widgets.plain_text import plain_label, plain_tip
 
 LOADING_DELAY_MS = 150  # a diff that takes longer shows "Loading…"
@@ -274,8 +275,7 @@ class DiffPanel(Panel):
         view.lines_clicked.connect(self._apply)
         view.fold_clicked.connect(self._toggle_fold)
         view.customContextMenuRequested.connect(
-            lambda pos, view=view: self.menu_for(view, pos).exec(
-                view.viewport().mapToGlobal(pos)))
+            lambda pos, view=view: show_menu(self.menu_for(view, pos), view.viewport(), pos))
 
     # ---- behaviour -------------------------------------------------------
 

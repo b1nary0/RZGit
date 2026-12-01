@@ -46,6 +46,7 @@ from rzgit.ui.panels.panel import Panel
 from rzgit.ui.panels.ref_label_painter import RefLabelPainter
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.column_header import ColumnHeader
+from rzgit.ui.widgets.context_menu import show_menu
 
 
 # Column widths fit the first page of rows, as they did before paging.
@@ -458,7 +459,7 @@ class HistoryPanel(Panel):
         commit = self._model.commit_at(self._view.indexAt(pos).row())
 
         if commit is not None:
-            self.menu_for(commit).exec(self._view.viewport().mapToGlobal(pos))
+            show_menu(self.menu_for(commit), self._view.viewport(), pos)
 
     def menu_for(self, commit: Commit) -> QMenu:
         """The right-click menu of ``commit``'s row."""

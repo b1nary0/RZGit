@@ -40,6 +40,7 @@ from rzgit.ui.layout.panel_frame import PanelFrame
 from rzgit.ui.panels.panel import Panel, PanelContext
 from rzgit.ui.panels.panel_registry import PANEL_TYPES, panel_type
 from rzgit.ui.theme.style_roles import Surface, set_surface
+from rzgit.ui.widgets.context_menu import show_menu
 
 _KNOWN_IDS = frozenset(t.panel_id for t in PANEL_TYPES)
 _ALWAYS_SHOWN = tuple(t.panel_id for t in PANEL_TYPES if t.always_shown)
@@ -814,8 +815,7 @@ class _PanelTabs(QTabWidget):
         menu = self.menu_for(self.tabBar().tabAt(pos))
 
         if menu is not None:
-            menu.exec(self.tabBar().mapToGlobal(pos))
-            menu.deleteLater()
+            show_menu(menu, self.tabBar(), pos)
 
     def add_panel(self, panel: Panel) -> None:
         self.addTab(panel, panel.header)

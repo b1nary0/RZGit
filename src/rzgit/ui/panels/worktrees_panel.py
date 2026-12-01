@@ -32,6 +32,7 @@ from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.column_header import ColumnHeader
+from rzgit.ui.widgets.context_menu import show_menu
 from rzgit.ui.widgets.exact_text import ExactText
 from rzgit.ui.widgets.plain_text import plain_tip
 from rzgit.ui.widgets.sort_menu import SortMenu
@@ -401,7 +402,7 @@ class WorktreesPanel(Panel):
         worktree = self.worktree_at(self._tree.itemAt(pos))
 
         if worktree is not None:
-            self.menu_for(worktree).exec(self._tree.viewport().mapToGlobal(pos))
+            show_menu(self.menu_for(worktree), self._tree.viewport(), pos)
 
     def menu_for(self, worktree: Worktree) -> QMenu:
         """The right-click menu of ``worktree``."""

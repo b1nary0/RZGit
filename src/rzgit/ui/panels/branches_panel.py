@@ -17,6 +17,7 @@ from rzgit.git.git_models import Branch
 from rzgit.ui.app_actions import BranchOp, WorktreeOp
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
+from rzgit.ui.widgets.context_menu import show_menu
 from rzgit.ui.widgets.exact_text import ExactText
 from rzgit.ui.widgets.grouped_tree import GroupedTree
 from rzgit.ui.widgets.sort_menu import SortMenu
@@ -166,7 +167,7 @@ class BranchesPanel(Panel):
         name = ExactText.of(item.data(0, _NAME)) if item is not None else None
 
         if name is not None:
-            self.menu_for(name).exec(self._list.viewport().mapToGlobal(pos))
+            show_menu(self.menu_for(name), self._list.viewport(), pos)
 
     def menu_for(self, name: str) -> QMenu:
         """The right-click menu of branch ``name``."""

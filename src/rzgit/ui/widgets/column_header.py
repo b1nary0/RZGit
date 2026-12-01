@@ -32,6 +32,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMenu, QStyle, QTo
 
 from rzgit.core.column_prefs import ColumnPrefs
 from rzgit.ui.theme.app_theme import AppTheme
+from rzgit.ui.widgets.context_menu import show_menu
 
 SHORT_SUFFIX = ".."  # "Status" → "S.."
 PADDING_X, PADDING_Y = 6, 4  # around a label's text
@@ -80,7 +81,7 @@ class ColumnHeader(QHeaderView):
         self.setMouseTracking(True)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(
-            lambda pos: self.columns_menu().popup(self.mapToGlobal(pos)))
+            lambda pos: show_menu(self.columns_menu(), self, pos))
         self.sectionCountChanged.connect(lambda *_: self.apply_prefs())
 
     # ---- labels ----------------------------------------------------------

@@ -31,6 +31,7 @@ from rzgit.ui.panels.commit_message_text import reflow
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
+from rzgit.ui.widgets.context_menu import show_menu
 from rzgit.ui.widgets.panel_segment import PanelSegment, PanelSegments
 from rzgit.ui.widgets.plain_text import plain_tip
 
@@ -176,7 +177,7 @@ class CommitDetailsPanel(Panel):
         for label in (self._summary, self._body):
             label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             label.customContextMenuRequested.connect(
-                lambda pos, lbl=label: self.message_menu(lbl).popup(lbl.mapToGlobal(pos)))
+                lambda pos, lbl=label: show_menu(self.message_menu(lbl), lbl, pos))
 
         self._summary_segment = summary
         self._details_segment = PanelSegment(details, header=DETAILS)
@@ -353,7 +354,7 @@ class CommitDetailsPanel(Panel):
 
             label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             label.customContextMenuRequested.connect(
-                lambda pos, lbl=label: self._parent_menu(lbl, pos).popup(lbl.mapToGlobal(pos)))
+                lambda pos, lbl=label: show_menu(self._parent_menu(lbl, pos), lbl, pos))
             self._parents_box.insertWidget(i, label)
             self._parents.append(label)
 
