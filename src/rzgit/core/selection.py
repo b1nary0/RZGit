@@ -8,13 +8,14 @@ need not know each other.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
 
+from rzgit.core.commit_index import index_of
 from rzgit.git.git_models import Commit, FileStatus, Stash
 
 if TYPE_CHECKING:  # repo_session imports FileSelection from here
@@ -58,22 +59,19 @@ class CommitPresence:
     isn't gone until it has been loaded once. Selection and the commit window's
     title use it. A stash isn't in the history: its owner checks the stashes."""
 
-    def __init__(self, commit: Commit, history: Iterable[Commit] = ()):
-        """``history``: the one shown when ``commit`` was selected."""
+    def __init__(self, commit: Commit, history: Container[str] = ()):
+        """``history``: the shas of the one shown when ``commit`` was selected (a
+        ``CommitIndex``, so nothing walks the history)."""
         self.commit = commit
-        self._loaded = _has(history, commit.sha)
+        self._loaded = commit.sha in history
 
-    def gone(self, history: Iterable[Commit]) -> bool:
-        """Whether the commit is gone, now that the history is ``history``."""
-        if _has(history, self.commit.sha):
+    def gone(self, history: Container[str]) -> bool:
+        """Whether the commit is gone, now that the history's shas are ``history``."""
+        if self.commit.sha in history:
             self._loaded = True
             return False
 
         return self._loaded
-
-
-def _has(history: Iterable[Commit], sha: str) -> bool:
-    return any(c.sha == sha for c in history)
 
 
 def other_source(source: FileSource) -> FileSource:
@@ -91,6 +89,7 @@ class Selection(QObject):
         super().__init__(parent)
         self._commit: Commit | None = None
         self._presence: CommitPresence | None = None  # the selected commit's, not a stash's
+        self._session = session
         self._history: tuple[Commit, ...] = ()  # the last history_changed's
         self._file: FileSelection | None = None
         self._files: tuple[FileSelection, ...] = ()
@@ -122,7 +121,8 @@ class Selection(QObject):
 
         self._commit = commit
         plain = commit is not None and not isinstance(commit, Stash)
-        self._presence = CommitPresence(commit, self._history) if plain else None
+        history = index_of(self._history, self._session.history_index)
+        self._presence = CommitPresence(commit, history) if plain else None
         self.files = tuple(f for f in self._files if kept(f))
 
         if self._file is not None and not kept(self._file):
@@ -184,7 +184,8 @@ class Selection(QObject):
         History's filter) stays. A stash isn't in the history."""
         self._history = history
 
-        if self._presence is not None and self._presence.gone(history):
+        if self._presence is not None and self._presence.gone(
+                index_of(history, self._session.history_index)):
             self.commit = None
 
     def _on_stashes(self, stashes: tuple[Stash, ...]) -> None:

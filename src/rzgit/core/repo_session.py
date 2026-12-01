@@ -18,6 +18,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QThreadPool, Signal
 
+from rzgit.core.commit_index import CommitIndex
 from rzgit.core.diff_patch import Line
 from rzgit.core.diff_request import GIT_CONTEXT, DiffRequest, load_diff
 from rzgit.core.git_commands import (
@@ -159,6 +160,7 @@ class RepoSession(QObject):
         self._relay = _Relay()
         self._relay.done.connect(self._on_done)
         self._values: dict[Refresh, object] = dict(_EMPTY)
+        self._history_index = CommitIndex()  # history's commits by sha (RZG-153)
         # Parts that must emit on their next store even if the value is equal:
         # after switching repos, equal data still belongs to a different repo.
         self._forced = Refresh(0)
@@ -216,6 +218,17 @@ class RepoSession(QObject):
     @property
     def history(self) -> tuple[Commit, ...]:
         return self._values[Refresh.HISTORY]  # type: ignore[return-value]
+
+    @property
+    def history_index(self) -> CommitIndex:
+        """Each commit in ``history`` by sha: a lookup that never walks the history.
+        Always the same object, brought up to date just before ``history_changed``;
+        check its ``commits`` against the history you show before trusting it."""
+        return self._history_index
+
+    def history_commit(self, sha: str) -> Commit | None:
+        """The commit ``sha`` if it's loaded in ``history``."""
+        return self._history_index.get(sha)
 
     @property
     def history_order(self) -> HistoryOrder:
@@ -866,6 +879,9 @@ class RepoSession(QObject):
             return
 
         self._values[part] = value
+
+        if part is Refresh.HISTORY:  # before history_changed, which listeners look up in
+            self._history_index.update(value)  # type: ignore[arg-type]
 
         if part is Refresh.HEAD:
             # (branch, sha): each has its own signal, emitted only for its own change.

@@ -555,6 +555,29 @@ class HistoryPagingTests(unittest.TestCase):
         self.assertEqual(self.subjects(), ["c6", "c5", "c4", "c3", "c2"])
         self.assertEqual(self.rec.names(), ["history_changed", "history_changed"])
 
+    def test_the_history_index_follows_pages_and_reloads(self):
+        # RZG-153: a loaded commit is found by sha, never by walking the history.
+        self.open()
+        index = self.session.history_index
+        seen = []
+        self.session.history_changed.connect(
+            lambda history: seen.append(self.session.history_index.commits is history))
+        self.assertIs(index.commits, self.session.history)
+        c4 = self.session.history[1]
+        self.assertIs(self.session.history_commit(c4.sha), c4)
+        self.more()
+        c2 = self.session.history[3]
+        self.assertEqual(index.position(c2.sha), 3)
+        commit_file(self.path, "a.txt", "6", "c6")
+        self.session.refresh()
+        wait_idle(self.session)
+        self.assertEqual(self.subjects()[0], "c6")
+        self.assertIs(self.session.history_index, index)  # the same object, up to date
+        self.assertEqual(index.position(c4.sha), 2)
+        self.assertIsNot(self.session.history_commit(c4.sha), c4)  # reloaded: new objects
+        self.assertIsNone(self.session.history_commit("0" * 40))
+        self.assertEqual(seen, [True, True])  # up to date before history_changed
+
     def test_switching_repos_starts_from_the_first_page(self):
         self.open()
         self.more()

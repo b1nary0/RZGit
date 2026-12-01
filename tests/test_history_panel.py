@@ -1173,6 +1173,52 @@ class HistoryGraphFitTests(unittest.TestCase):
         self.assertGreater(self.width(), before)
         self.assertEqual(self.width(), self.needed())
 
+    def test_a_fit_looks_up_only_the_labelled_rows(self):
+        # RZG-153: the graph keeps its widest row; no walk over the loaded commits.
+        self.branch(self.LONG, self.root)
+        self.open_panel()
+        graph = self.model.graph
+        labelled = sum(1 for labels in self.model.labels.values() if labels)
+        self.assertLess(labelled, len(self.model.commits))
+
+        with mock.patch.object(graph, "row", wraps=graph.row) as row:
+            self.panel._fit_graph()
+
+        self.assertEqual(row.call_count, labelled)
+
+    def test_unchanged_labels_fit_nothing_and_a_page_fits_once(self):
+        self.open_panel(page=2)
+
+        with mock.patch.object(self.panel, "_fit_graph") as fit:
+            self.panel._update_labels()  # the same refs: nothing to fit
+            fit.assert_not_called()
+            self.ctx.session.load_more_history()
+            self.settle()
+
+        self.assertEqual(fit.call_count, 1)
+
+    def test_a_reset_builds_its_rows_in_slices_keeping_the_width_until_done(self):
+        self.open_panel()
+        self.assertTrue(self.model.graph.complete)
+        wide = self.panel._graph_width
+        by_subject = {c.subject: c for c in self.model.commits}
+        narrow = (by_subject["m1"], by_subject["a"])  # new rows: one lane, no labels
+        patch = mock.patch("rzgit.ui.panels.history_panel._GRAPH_SLICE", 1)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.panel._render(narrow)
+        self.assertEqual(self.model.graph.rows_built, 1)
+        self.assertEqual(self.panel._graph_width, wide)  # kept while rows are missing
+
+        for _ in range(10):
+            if self.model.graph.complete:
+                break
+
+            self.app.processEvents()
+
+        self.assertTrue(self.model.graph.complete)
+        self.assertLess(self.panel._graph_width, wide)  # then fitted exactly
+
     def test_lanes_out_of_view_set_the_width_where_they_reach_further(self):
         repo = make_repo(Path(self._tmp.name) / "wide")
         commit_file(repo, "a.txt", "a", "root")

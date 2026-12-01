@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from rzgit.core.commit_index import CommitIndex
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import CommitPresence, FileSelection, FileSource, Selection, file_rows
 from rzgit.git.git_models import Commit, FileStatus, Stash
@@ -20,15 +21,15 @@ class CommitPresenceTests(unittest.TestCase):
         return Commit(str(n) * 40, "Test User", COMMIT.date, f"commit {n}")
 
     def test_a_loaded_commit_is_gone_once_the_history_drops_it(self):
-        presence = CommitPresence(COMMIT, (self.other(1), COMMIT))
-        self.assertFalse(presence.gone((self.other(2), COMMIT)))
-        self.assertTrue(presence.gone((self.other(2),)))
+        presence = CommitPresence(COMMIT, CommitIndex((self.other(1), COMMIT)))
+        self.assertFalse(presence.gone(CommitIndex((self.other(2), COMMIT))))
+        self.assertTrue(presence.gone(CommitIndex((self.other(2),))))
 
     def test_one_not_loaded_yet_is_gone_only_after_it_was_loaded_once(self):
-        presence = CommitPresence(COMMIT, (self.other(1),))  # from History's filter
-        self.assertFalse(presence.gone((self.other(2), self.other(1))))
-        self.assertFalse(presence.gone((self.other(2), COMMIT)))  # loaded now
-        self.assertTrue(presence.gone((self.other(3),)))
+        presence = CommitPresence(COMMIT, CommitIndex((self.other(1),)))  # from History's filter
+        self.assertFalse(presence.gone(CommitIndex((self.other(2), self.other(1)))))
+        self.assertFalse(presence.gone(CommitIndex((self.other(2), COMMIT))))  # loaded now
+        self.assertTrue(presence.gone(CommitIndex((self.other(3),))))
 
 
 class FileSelectionTests(unittest.TestCase):

@@ -15,7 +15,8 @@ import math
 import re
 from collections.abc import Sequence
 
-from PySide6.QtCore import QEvent, QModelIndex, QObject, QPersistentModelIndex, QPoint, QRect, Qt
+from PySide6.QtCore import (QEvent, QModelIndex, QObject, QPersistentModelIndex, QPoint, QRect, Qt,
+                            QTimer)
 from PySide6.QtGui import (QBrush, QColor, QFontMetrics, QKeyEvent, QKeySequence, QMouseEvent,
                            QPainter, QPaintEvent, QPalette, QShortcut)
 from PySide6.QtWidgets import (
@@ -37,7 +38,7 @@ from rzgit.git.git_models import Commit, Stash
 from rzgit.ui.app_actions import OPEN_COMMIT_TEXT
 from rzgit.ui.panels.back_to_top_button import BackToTopButton
 from rzgit.ui.panels.find_bar import INVALID, NO_RESULTS, FindBar
-from rzgit.ui.panels.graph_painter import GRAPH_MAX_LANES, GraphPainter
+from rzgit.ui.panels.graph_painter import GraphPainter
 from rzgit.ui.panels.find_query import FindQuery
 from rzgit.ui.panels.history_model import (AUTHOR_COLUMN, DATE_FORMAT, GRAPH_COLUMN,
                                            MUTED_COLUMNS, SUBJECT_COLUMN, HistoryModel)
@@ -49,6 +50,9 @@ from rzgit.ui.widgets.column_header import ColumnHeader
 
 # Column widths fit the first page of rows, as they did before paging.
 _MEASURED_ROWS = HISTORY_PAGE
+# Graph rows built ahead per slice (RZG-153): ~4 µs each, so ~10 ms on the UI thread,
+# and more than a page, so a page is built at once.
+_GRAPH_SLICE = 2000
 SEARCHING = "Searching…"
 _SHA_PREFIX = re.compile(r"[0-9a-fA-F]{4,40}")
 
@@ -117,6 +121,11 @@ class HistoryPanel(Panel):
         self._graph = GraphPainter(self.ctx.theme.current)
         self._refs = RefLabelPainter(self.ctx.theme.current)
         self._graph_width = -1  # the width the graph column was last fitted to
+        # Builds graph rows ahead a slice at a time, while some aren't built (RZG-153).
+        self._graph_builder = QTimer(self)
+        self._graph_builder.setSingleShot(True)
+        self._graph_builder.setInterval(0)
+        self._graph_builder.timeout.connect(self._build_graph)
         self._view = _HistoryView(self._graph, self._refs)
         self._labels = ColumnHeader(self.panel_id, self.ctx.columns, self.ctx.theme.current,
                                     main_column=SUBJECT_COLUMN)
@@ -157,7 +166,6 @@ class HistoryPanel(Panel):
         bar.valueChanged.connect(self._load_more_near_the_end)
         bar.rangeChanged.connect(self._load_more_near_the_end)
         bar.valueChanged.connect(self._forget_new_commits_at_the_top)
-        self._model.rowsInserted.connect(self._fit_graph)
         self.set_header_actions([self.ctx.actions.topo_order])
         self.ctx.selection.commit_changed.connect(self._follow_selection)
         session = self.ctx.session
@@ -203,8 +211,10 @@ class HistoryPanel(Panel):
         self._view.setAutoScroll(auto)
 
     def _render(self, commits: tuple[Commit, ...]) -> None:
+        index = self.ctx.session.history_index
+
         if self._model.filtered:  # kept for when the filter goes; a reset searches again
-            if not self._model.set_commits(commits):
+            if not self._model.set_commits(commits, index):
                 self._search()
 
             return
@@ -215,7 +225,7 @@ class HistoryPanel(Panel):
         self._quiet = True
 
         try:
-            appended = self._model.set_commits(commits)
+            appended = self._model.set_commits(commits, index)
 
             if not appended:  # reset: same selection, same commit at the top
                 self._restore(keep, top)
@@ -233,7 +243,7 @@ class HistoryPanel(Panel):
             self._view.fit_row_height()
             self._fit_columns()
 
-        self._fit_graph()
+        self._build_graph()
         self._sync_selection()
 
         if self._restore_sha is not None:
@@ -292,50 +302,60 @@ class HistoryPanel(Panel):
     def _update_labels(self, *_args: object) -> None:
         """Each commit's ref labels, from the session's refs, HEAD and stashes (RZG-77)."""
         session = self.ctx.session
-        self._model.set_labels(labels_by_commit(session.refs, session.head, session.head_sha,
-                                                session.stashes))
+
+        if self._model.set_labels(labels_by_commit(session.refs, session.head, session.head_sha,
+                                                   session.stashes)):
+            self._fit_graph()
+
+    def _build_graph(self) -> None:
+        """Build a slice of the graph rows not built yet, fit the column to them, and
+        come back for the next slice until every loaded row is built (RZG-153): a
+        page is one slice, a reset of 100k commits many, with the UI free between."""
+        if not self._model.graph.build(_GRAPH_SLICE):
+            self._graph_builder.start()
+
         self._fit_graph()
 
-    def _fit_graph(self, *_args: object) -> None:
+    def _fit_graph(self) -> None:
         """Size the graph column to every loaded commit (RZG-92; ``set_fitted``:
         unless the user sized it): the most lanes, up to the cap, or the widest ref
         label and its ``+N`` where that reaches further (RZG-86). A label is centred
         on its dot: where its left half wouldn't fit, the lanes move right (the
-        graph's inset). Not the rows in view, so scrolling never changes it."""
+        graph's inset). Not the rows in view, so scrolling never changes it.
+
+        Nothing here walks the commits (RZG-153): the graph keeps its widest row, and
+        only the labelled commits are looked up. While rows are still being built
+        (``_build_graph``, after a reset) the column only grows, so it keeps its
+        width until the build catches up, and then fits exactly."""
         view, model, graph, refs = self._view, self._model, self._graph, self._refs
 
         if model.filtered:
             return  # the column keeps the history's width while it's empty
 
-        lanes, inset, shown = 1, 0.0, []
+        rows = model.graph
+        lanes, inset, shown = max(1, rows.widest), 0.0, []
 
         if model.rowCount():
             view.ensurePolished()  # the stylesheet's list font
             refs.set_font(view.font())
-            by_sha, commits = model.labels, model.commits
-            first = model.rowCount() - len(commits)  # after Uncommitted changes
+            first = model.rowCount() - len(model.commits)  # after Uncommitted changes
 
-            for row, commit in enumerate(commits, first):
-                labels = by_sha.get(commit.sha)
+            for sha, labels in model.labels.items():
+                row = model.row_of(sha) if labels else -1
 
-                if lanes >= GRAPH_MAX_LANES and not labels:
-                    continue  # the lanes are at the cap: only labels can widen it
+                if row < first or row - first >= rows.rows_built:
+                    continue  # not loaded, or its row isn't built yet
 
-                graph_row = model.graph_row(row)
-
-                if graph_row is None:
-                    continue
-
-                lanes = max(lanes, graph_row.width)
-
-                if labels:
-                    x = graph.lane_x(graph_row.lane)
-                    inset = max(inset, refs.left_reach(labels) - x)
-                    shown.append((labels, x))
+                x = graph.lane_x(rows.row(row - first).lane)
+                inset = max(inset, refs.left_reach(labels) - x)
+                shown.append((labels, x))
 
         inset = math.ceil(inset)
         width = max([inset + graph.width(lanes)] +
                     [refs.needed_width(labels, inset + x) for labels, x in shown])
+
+        if not rows.complete:  # not yet every row: grow only
+            inset, width = max(inset, graph.inset), max(width, self._graph_width)
 
         if inset != graph.inset:
             graph.inset = inset
@@ -371,7 +391,7 @@ class HistoryPanel(Panel):
         self._graph.set_theme(theme)
         self._refs.set_theme(theme)
         self._graph_width = -1  # the lane and label widths may have changed: fit again
-        self._fit_graph()
+        self._build_graph()  # a new lane colour count builds the graph again
         self._view.set_pinned_line(QColor(theme.colors.border_light))
         self._view.back_to_top.set_colors(theme.colors)
         self._view.find_match = QColor(theme.colors.diff_find_match)
@@ -591,7 +611,7 @@ class HistoryPanel(Panel):
             self._quiet = False
 
         self._view.fit_row_height()
-        self._fit_graph()
+        self._build_graph()  # rows of a reset while filtered weren't built
         commit = self.ctx.selection.commit
 
         if isinstance(commit, Stash):

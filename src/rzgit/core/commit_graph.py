@@ -14,14 +14,16 @@ Going down the commits in order (every commit above its parents):
 Lanes never move sideways, and a free lane is reused. A new lane takes the next
 colour in turn that no open lane has, and keeps it until it ends.
 
-Rows are worked out when first asked for, and kept, so an appended page carries
-on from the open lanes and the rows already shown never change.
+Rows are worked out when first asked for, or ahead of that a slice at a time
+(``build``), and kept, so an appended page carries on from the open lanes and the
+rows already shown never change. The graph keeps the widest row built so far
+(``widest``), so nothing walks the rows to size the column (RZG-153).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from rzgit.git.git_models import Commit
 
@@ -37,11 +39,11 @@ class GraphRow:
     color: int  # its colour: an index into the theme's lane colours
     upper: tuple[Line, ...]  # the row's top half: the lane into the dot, and lanes passing by
     lower: tuple[Line, ...]  # its bottom half: the dot to its parents' lanes, and lanes passing by
+    width: int = field(init=False, compare=False)  # how many lanes the row spans
 
-    @property
-    def width(self) -> int:
-        """How many lanes the row spans."""
-        return 1 + max((self.lane, *(max(a, b) for a, b, _c in (*self.upper, *self.lower))))
+    def __post_init__(self) -> None:
+        width = 1 + max((self.lane, *(max(a, b) for a, b, _c in (*self.upper, *self.lower))))
+        object.__setattr__(self, "width", width)
 
 
 class CommitGraph:
@@ -55,6 +57,7 @@ class CommitGraph:
         self._lanes: list[str | None] = []  # the sha each lane waits for; None: free
         self._lane_colors: list[int] = []
         self._next_color = 0
+        self._widest = 0
 
     def __len__(self) -> int:
         return len(self._commits)
@@ -69,17 +72,39 @@ class CommitGraph:
         if not 0 <= index < len(self._commits):
             raise IndexError(index)
 
-        rows = self._rows
+        if index >= len(self._rows):
+            self.build(index + 1 - len(self._rows))
 
-        while len(rows) <= index:
-            rows.append(self._step(self._commits[len(rows)]))
+        return self._rows[index]
 
-        return rows[index]
+    def build(self, count: int) -> bool:
+        """Work out up to ``count`` more rows. Returns whether every row is built."""
+        rows, commits = self._rows, self._commits
+        end = min(len(commits), len(rows) + max(count, 0))
+        widest = self._widest
+
+        while len(rows) < end:
+            row = self._step(commits[len(rows)])
+            rows.append(row)
+            widest = max(widest, row.width)
+
+        self._widest = widest
+        return end == len(commits)
 
     @property
     def rows_built(self) -> int:
         """How many rows have been worked out so far."""
         return len(self._rows)
+
+    @property
+    def complete(self) -> bool:
+        """Whether every row is built."""
+        return len(self._rows) == len(self._commits)
+
+    @property
+    def widest(self) -> int:
+        """The most lanes any row built so far spans; 0 before the first."""
+        return self._widest
 
     # ---- the layout ------------------------------------------------------------
 

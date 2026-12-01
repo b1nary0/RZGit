@@ -55,7 +55,7 @@ class CommitWindow(QWidget):
         self.settings = settings
         self._main = main
         self._repo_name = repo.worktree_name
-        self._presence = CommitPresence(commit, main.session.history)
+        self._presence = CommitPresence(commit, main.session.history_index)
         self._gone = False
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
@@ -108,7 +108,7 @@ class CommitWindow(QWidget):
                 self.commit = same
                 self._update_title()
         else:
-            gone = self._presence.gone(main.history)
+            gone = self._presence.gone(main.history_index)
 
         if gone != self._gone:
             self._gone = gone

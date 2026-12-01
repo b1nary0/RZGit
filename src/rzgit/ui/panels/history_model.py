@@ -9,8 +9,10 @@ laying out rows, so it would load pages nobody scrolled to.
 
 The first column is the branch graph (RZG-58): the model keeps a
 ``CommitGraph`` of its commits, carried on by an appended page and built again on
-a reset, and the delegate draws its rows (``graph_row``). Over it, each commit's
-ref label (RZG-77, RZG-86): the panel gives the model each commit's labels by sha
+a reset, and the delegate draws its rows (``graph_row``); the panel builds them
+ahead, a slice at a time (``graph``). A commit's row is found by sha through a
+``CommitIndex``: the session's, which the panel hands over, or the model's own.
+Over it, each commit's ref label (RZG-77, RZG-86): the panel gives the model each commit's labels by sha
 (``set_labels``), and the delegate draws the first (``ref_labels``).
 
 While History is filtered (RZG-88, ``set_filter``), the model shows the matching
@@ -28,6 +30,7 @@ from PySide6.QtCore import (QAbstractTableModel, QDate, QDateTime, QLocale, QMod
 from PySide6.QtGui import QBrush, QColor, QFont
 
 from rzgit.core.commit_graph import CommitGraph, GraphRow
+from rzgit.core.commit_index import CommitIndex, is_append
 from rzgit.core.preferences import Setting, declare
 from rzgit.core.ref_labels import RefLabel, row_tooltip
 from rzgit.git.git_models import Commit
@@ -71,6 +74,8 @@ class HistoryModel(QAbstractTableModel):
         self._highlight: re.Pattern[str] | None = None  # filled in Subject and Author
         self._lane_colors = len(theme.graph.lanes)
         self._graph = CommitGraph(colors=self._lane_colors)
+        self._shared: CommitIndex | None = None  # the session's, for the history
+        self._own = CommitIndex()  # for whatever ``_shared`` doesn't index
         self._uncommitted: int | None = None  # changed files; None: no Uncommitted changes row
         self._labels: dict[str, tuple[RefLabel, ...]] = {}  # by sha (RZG-77)
         self._italic = QFont()
@@ -127,14 +132,16 @@ class HistoryModel(QAbstractTableModel):
         self._uncommitted = count
         self.dataChanged.emit(self.index(0, 0), self.index(0, 0), [Qt.ItemDataRole.DisplayRole])
 
-    def set_commits(self, commits: tuple[Commit, ...]) -> bool:
-        """Show ``commits``. Returns False if the model was reset.
+    def set_commits(self, commits: tuple[Commit, ...], index: CommitIndex | None = None) -> bool:
+        """Show ``commits``. Returns False if the model was reset. ``index``: the
+        session's ``history_index``, used while it indexes ``commits``.
 
         When ``commits`` only adds to the end of what's shown (a page, whose
         first part is the same objects), the new rows are inserted instead.
         """
         old, n = self._history, len(self._history)
-        appended = len(commits) >= n and all(a is b for a, b in zip(old, commits))
+        appended = is_append(old, commits)
+        self._shared = index
 
         if self._filter is not None:  # kept for later: the rows are the filter's
             if appended:
@@ -176,8 +183,7 @@ class HistoryModel(QAbstractTableModel):
 
         old = self._filter
 
-        if old is not None and len(commits) >= len(old) and all(
-                a is b for a, b in zip(old, commits)):
+        if old is not None and is_append(old, commits):
             if len(commits) > len(old):
                 self.beginInsertRows(QModelIndex(), len(old), len(commits) - 1)
                 self._filter = self._commits = commits
@@ -213,16 +219,24 @@ class HistoryModel(QAbstractTableModel):
         row -= self._offset
         return self._graph.row(row) if 0 <= row < len(self._commits) else None
 
-    def set_labels(self, labels: dict[str, tuple[RefLabel, ...]]) -> None:
-        """Each commit's ref labels, by sha; repaints only the Graph column."""
+    def set_labels(self, labels: dict[str, tuple[RefLabel, ...]]) -> bool:
+        """Each commit's ref labels, by sha; repaints only the Graph column.
+        Returns whether they changed."""
         if labels == self._labels:
-            return
+            return False
 
         self._labels = labels
 
         if self.rowCount():
             self.dataChanged.emit(self.index(0, GRAPH_COLUMN),
                                   self.index(self.rowCount() - 1, GRAPH_COLUMN))
+
+        return True
+
+    @property
+    def graph(self) -> CommitGraph:
+        """The history's branch graph, filtered or not."""
+        return self._graph
 
     @property
     def labels(self) -> dict[str, tuple[RefLabel, ...]]:
@@ -270,11 +284,18 @@ class HistoryModel(QAbstractTableModel):
 
     def row_of(self, sha: str) -> int:
         """The row of the commit ``sha``, or -1."""
-        for row, commit in enumerate(self._commits, self._offset):
-            if commit.sha == sha:
-                return row
+        i = self._index().position(sha)
+        return i + self._offset if i >= 0 else -1
 
-        return -1
+    def _index(self) -> CommitIndex:
+        """The shown commits by sha: the session's index while it has them."""
+        commits, shared = self._commits, self._shared
+
+        if shared is not None and shared.commits is commits:
+            return shared
+
+        self._own.update(commits)
+        return self._own
 
     def set_date_format(self, date_format: str) -> None:
         """Show dates in ``date_format`` (one of ``DATE_FORMAT``'s choices)."""

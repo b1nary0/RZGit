@@ -92,6 +92,7 @@ src/rzgit/
     sort_prefs.py               SortPrefs: each panel's chosen sort order and grouping
     preferences.py              Setting, Preferences: the settings the Settings window shows (§8.2)
     commit_graph.py             CommitGraph, GraphRow: History's branch graph lanes (plain Python)
+    commit_index.py             CommitIndex: loaded commits by sha, never a walk (plain Python)
     ref_labels.py               RefLabel, labels_by_commit: History's ref labels (plain Python)
     selection.py                Selection: what the user has selected (commit, file)
     repo_watcher.py             RepoWatcher: refreshes the session when the repository changes on disk
@@ -348,6 +349,12 @@ class RepoSession(QObject):
     The **Topological Order** action (§8) sets it; `AppSettings.topo_order` keeps it.
   - `history` holds every commit loaded so far; `history_complete` is True once the oldest
     commit is in it (and with no repo, so nothing asks for more).
+  - `history_index` (a `CommitIndex`, `core/commit_index.py`, RZG-153) finds a loaded
+    commit by sha without walking `history`: `history_commit(sha)`, `position(sha)`,
+    `sha in index`. It is one object, brought up to date just before `history_changed`:
+    a page carries its dict on, a reload builds it again on first use. A user checks
+    its `commits` is the history it shows (`index_of`). History's rows, Selection's
+    `CommitPresence` and the details panel's parent links use it.
   - `load_more_history()` queues the next page on the worker. It does nothing when history
     is complete, or a page is already queued or loading. A page job runs
     `git log --skip=<loaded>` and emits `history_changed` with the longer tuple, whose first
@@ -947,11 +954,12 @@ Files row is `FileSelection(path, COMMIT, sha)`.
   if there is none (popped, dropped), `commit` is set to None.
 - **A selected commit that disappears** (amend, reset, rebase): Selection listens to
   `history_changed` (before any panel) and sets `commit` to None when the history had it
-  and the new one doesn't, which is back to Uncommitted changes. A reload keeps every
-  commit down to the oldest loaded (§4.1), so a loaded commit missing from it is gone. A
-  commit selected in History's filter (RZG-88) may be older than the loaded pages: it
-  stays selected until it has been loaded once (`Selection` remembers the last history
-  it saw, and checks a new commit against it at the next `history_changed`). The rule is
+  and the new one doesn't (looked up in `history_index`, §4.1), which is back to
+  Uncommitted changes. A reload keeps every commit down to the oldest loaded (§4.1), so
+  a loaded commit missing from it is gone. A commit selected in History's filter
+  (RZG-88) may be older than the loaded pages: it stays selected until it has been
+  loaded once (`Selection` remembers the last history it saw, and checks a new commit
+  against it at the next `history_changed`). The rule is
   `CommitPresence` (`core/selection.py`), which a commit window's title uses too (§8.1).
 
 ### 4.4 WorktreeReader
@@ -1523,7 +1531,8 @@ can't collapse), it shows the placeholder "No commit selected".
   (Ctrl+C; disabled with nothing selected), **Copy Message (Git Format)** (the whole
   message as git has it, its line breaks too) and **Select All**. Copy puts the full
   sha on the clipboard. Right-clicking a parent offers *Copy SHA* (its full sha).
-- **Parents** are links when that commit is loaded in `session.history`: a click sets
+- **Parents** are links when that commit is loaded in `session.history`
+  (`history_commit`, no walk): a click sets
   `selection.commit` to it, and History selects and scrolls to it. Others are plain text.
   The links are worked out again on `history_changed`.
 - **Column labels** (RZG-41): **Name** and **Status** (§5.2); in tree mode **Name**
@@ -1590,8 +1599,12 @@ theme when Qt asks, so a theme change is one `dataChanged`.
 - **Uncommitted changes:** while a repo is open, row 0 is "Uncommitted changes (N)", N
   the changed files in the status, in italics, with the other columns empty. It's
   selected by default, and selecting it sets `selection.commit` to None. Commits start at
-  row 1: `commit_at(row)` and `row_of(sha)` account for it, and an appended page
-  inserts after it. A reset that can't find the selected commit selects it.
+  row 1: `commit_at(row)` and `row_of(sha)` account for it, and an appended page inserts
+  after it. `row_of` looks the sha up in the session's `history_index`, which the panel
+  hands over with the commits, or while filtered in the model's own index of the matches
+  (RZG-153). A page is told from a reset by its ends (`is_append`): its first and last
+  old commits are the same objects. A reset that can't find the selected commit selects
+  it.
 - **Stripes** (RZG-63): commit rows alternate between the content background and
   `row_alt_bg` (§7.1), counted from the first commit. The model answers the stripe as
   the cell's `BackgroundRole` (every second commit), not through Qt's alternating rows,
@@ -1696,11 +1709,14 @@ theme when Qt asks, so a theme change is one `dataChanged`.
     of the theme's lane colours that no open lane has, and keeps it down to where it
     ends. On RZE (2,422 commits) the graph is at most 6 lanes wide in date order and 33 in
     topological order (a run of merges from one branch), as wide as git's own.
-  - **Built a page at a time.** Rows are worked out when first asked for, and kept. Fitting
-    the column (below) asks for every loaded row, so a page's rows are built when it
-    loads: about 4 ms for 500 commits on RZE, 10 ms for all 2,422. An appended page adds
-    commits to the same `CommitGraph`, which carries on with its open lanes: rows already
-    shown don't change. A reset builds a new one.
+  - **Built a slice at a time** (RZG-153). Rows are worked out when first asked for (a
+    row drawn), or ahead of that: the panel builds the rows not built yet in slices of
+    2,000 (`CommitGraph.build`, about 4 µs a row), one slice right away and the rest from
+    a zero-delay timer, so the UI stays free between them. A page is one slice; a reset
+    of 100k commits is fifty. Rows are kept, and `CommitGraph.widest` is the most lanes
+    any row built so far spans, so fitting the column (below) never walks the rows. An
+    appended page adds commits to the same `CommitGraph`, which carries on with its open
+    lanes: rows already shown don't change. A reset builds a new one.
   - **Drawing:** the delegate draws the graph over the cell's stripe, hover and selection,
     antialiased: straight lines down a lane, a short curve where a line changes lane,
     and a dot at the commit. Uncommitted changes has a hollow dot above HEAD's, in its
@@ -1710,9 +1726,13 @@ theme when Qt asks, so a theme change is one `dataChanged`.
     (`set_fitted`, unless the user sized it): the most lanes any row has, up to
     `GRAPH_MAX_LANES` (8), after the inset for the ref labels, or the widest label and its
     `+N` (RZG-86) where they reach further. So the width stays put while scrolling, and a
-    label is never cut off by the column's edge. It is fitted again when a page loads,
-    the labels change and the theme or font changes, and it shrinks as well as grows: a
-    deleted branch's label gives its room back. A width the user drags is kept (saved in
+    label is never cut off by the column's edge. It is fitted again after each slice of
+    rows (so when a page loads), when the labels change and when the theme or font
+    changes, and it shrinks as well as grows: a deleted branch's label gives its room
+    back. A fit costs the labelled commits, not the loaded ones: the lanes come from
+    `widest`, and each label's row from the session's `history_index`. While a reset's
+    rows are still being built, the column only grows: it keeps its width until the
+    build catches up, then fits exactly. A width the user drags is kept (saved in
     `ctx.columns`, §5.2) and fitting stops; double-clicking its separator or **Reset Column
     Widths** fits it again. A row with more lanes is cut off there and its
     last lane fades out (a gradient to transparent, so nothing past it shows). The graph
@@ -3274,7 +3294,8 @@ cheap to fix **later**, without paying for them now:
 | git on the UI thread | large repos, network ops | **done:** one worker thread inside RepoSession (§4.1) | push-based signals (§4.1); panels never run git (§5.2) |
 | Network commands blocking loads | a fetch over a slow link | **done:** a second worker for them, cancellable (§4.1, RZG-62) | network commands never touch the working tree or the index |
 | History rebuilds as item widgets | 10k+ commits | **done:** `QAbstractTableModel` + paging (§4.1, §5.4) | HistoryPanel is the only place that changes |
-| The branch graph's layout | 100k+ commits loaded | **done:** rows worked out as they're drawn, and kept; a page carries on from the last row (§5.4) | `CommitGraph` is plain Python, apart from the model |
+| The branch graph's layout | 100k+ commits loaded | **done:** rows worked out as they're drawn or ahead in idle slices, and kept; a page carries on from the last row; the widest row is kept as rows are built (§5.4, RZG-153) | `CommitGraph` is plain Python, apart from the model |
+| Finding a loaded commit | 100k+ commits loaded | **done:** `RepoSession.history_index`, sha → position, carried on per page (§4.1, RZG-153) | lookups go through `CommitIndex`, never a walk over `history` |
 | Full rebuild on every refresh | frequent refreshes | granular signals, emitted only on change | §4.1 (done now: cheap, and the right semantics anyway) |
 | Layout changes recreating panels | layout switching | panel reuse in `LayoutHost.apply` | §6.2 (done now: needed to keep panel state anyway) |
 | Restyling | theme switch | one app-wide stylesheet | §7.3 |

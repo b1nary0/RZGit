@@ -127,7 +127,7 @@ class CommitDetailsPanel(Panel):
 
     def _loaded(self, sha: str) -> Commit | None:
         """The commit ``sha`` if History has it loaded."""
-        return next((c for c in self.ctx.session.history if c.sha == sha), None)
+        return self.ctx.session.history_commit(sha)
 
     # ---- widgets ----------------------------------------------------------------
 

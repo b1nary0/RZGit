@@ -120,6 +120,24 @@ class CommitGraphTests(unittest.TestCase):
         with self.assertRaises(IndexError):
             graph.row(4)
 
+    def test_build_works_out_rows_a_slice_at_a_time_and_keeps_the_widest(self):
+        # m merges x: rows m, b and x span two lanes; a and the tip t one.
+        graph = CommitGraph(commits("t:m m:b,x b:a x:a a:"))
+        self.assertEqual((graph.widest, graph.complete), (0, False))
+        self.assertFalse(graph.build(1))
+        self.assertEqual((graph.rows_built, graph.widest), (1, 1))
+        self.assertFalse(graph.build(2))
+        self.assertEqual((graph.rows_built, graph.widest), (3, 2))
+        self.assertTrue(graph.build(10))  # stops at the last row
+        self.assertEqual((graph.rows_built, graph.widest), (5, 2))
+        self.assertTrue(graph.complete)
+        self.assertEqual(graph.widest, max(r.width for r in rows(graph)))
+
+    def test_asking_for_a_row_counts_towards_the_widest(self):
+        graph = CommitGraph(commits("m:b,x b:a x:a a:"))
+        graph.row(2)
+        self.assertEqual((graph.rows_built, graph.widest), (3, 2))
+
     def test_a_page_carries_on_where_the_last_ended(self):
         spec = commits("m:b,x b:c x:c c:d,y d:e y:e e:")
         whole = rows(CommitGraph(spec))
