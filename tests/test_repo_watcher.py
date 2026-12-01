@@ -1,3 +1,4 @@
+import shutil
 import sys
 import tempfile
 import time
@@ -7,7 +8,7 @@ from unittest import mock
 
 from rzgit.core.repo_session import Refresh, RepoSession
 from rzgit.core import repo_watcher
-from rzgit.core.repo_watcher import REF_PARTS, RepoWatcher
+from rzgit.core.repo_watcher import REF_PARTS, RepoWatcher, _FolderTree
 from tests.support import SignalRecorder, commit_file, git, make_repo, pump, qt_app, wait_idle
 
 SETTLE_MS = 80  # quiet time after which nothing more is on its way (delay is 30 ms)
@@ -177,6 +178,37 @@ class RepoWatcherTests(unittest.TestCase):
         self.assertEqual(self.watcher.folder_count, 1)
         self.assertEqual(self.status_paths(), ["src/b.txt"])
 
+    def watched(self):
+        """The working tree folders watched, and the ones inotify still watches."""
+        rels = (self.watcher._rel(folder) for folder in self.watcher._inotify._wds)
+        in_inotify = sorted(r for r in rels
+                            if r is not None and r != ".git" and not r.startswith(".git/"))
+        return sorted(self.watcher._worktree), in_inotify
+
+    def test_a_deleted_tree_of_two_thousand_folders(self):
+        # rm -rf reports each folder bottom-up; each is unwatched in its own size (RZG-133).
+        for i in range(40):
+            for j in range(50):
+                (self.path / "big" / f"d{i}" / f"e{j}").mkdir(parents=True)
+
+        (self.path / "big" / "d0" / "e0" / "f.txt").write_text("f")
+        (self.path / "big2").mkdir()  # a name that starts like it
+        self.settle()
+        self.assertEqual(self.watcher.folder_count, 2 + 1 + 40 + 2_000 + 1)
+        shutil.rmtree(self.path / "big")
+        self.settle()
+        self.assertEqual(self.watched(), (["", "big2", "src"],) * 2)
+
+    def test_a_tree_moved_away(self):
+        # Only the moved folder reports it; the folders under it go with it.
+        (self.path / "n" / "m" / "k").mkdir(parents=True)
+        (self.path / "n2").mkdir()
+        self.settle()
+        self.assertEqual(self.watcher.folder_count, 6)
+        (self.path / "n").rename(Path(self._tmp.name) / "away")
+        self.settle()
+        self.assertEqual(self.watched(), (["", "n2", "src"],) * 2)
+
     def test_a_changed_gitignore_rebuilds_the_watch_set(self):
         (self.path / "tmp").mkdir()
         self.settle()
@@ -311,3 +343,55 @@ class RepoWatcherTests(unittest.TestCase):
         (self.path / "a.txt").write_text("changed")
         self.settle()
         self.assertEqual(self.calls, [])
+
+
+class FolderTreeTests(unittest.TestCase):
+    """The watched folders, indexed by parent (RZG-133)."""
+
+    def tree(self, *folders):
+        tree = _FolderTree()
+
+        for rel in folders:
+            tree.add(rel)
+
+        return tree
+
+    def test_a_subtree_goes_and_a_name_that_starts_like_it_stays(self):
+        tree = self.tree("", "src", "src/a", "src/a/b", "src2", "src2/c")
+        self.assertEqual(sorted(tree.discard_tree("src")), ["src", "src/a", "src/a/b"])
+        self.assertEqual(sorted(tree), ["", "src2", "src2/c"])
+        self.assertEqual(len(tree), 3)
+        self.assertNotIn("src/a", tree)
+
+    def test_folders_under_an_unwatched_folder_are_found_through_it(self):
+        tree = self.tree("x/y/z", "x/w")  # x and x/y aren't watched
+        self.assertEqual(sorted(tree.discard_tree("x")), ["x/w", "x/y/z"])
+        self.assertEqual(len(tree), 0)
+
+    def test_one_folder_goes_and_the_ones_under_it_stay(self):
+        tree = self.tree("a", "a/b", "a/b/c")
+        tree.discard("a")
+        self.assertEqual(sorted(tree), ["a/b", "a/b/c"])
+        self.assertEqual(sorted(tree.discard_tree("a")), ["a/b", "a/b/c"])
+
+    def test_bottom_up_one_at_a_time_as_rm_reports_them(self):
+        tree = self.tree("", "big", *(f"big/d{i}" for i in range(3)),
+                         *(f"big/d{i}/e" for i in range(3)))
+
+        for rel in [*(f"big/d{i}/e" for i in range(3)), *(f"big/d{i}" for i in range(3)), "big"]:
+            self.assertEqual(tree.discard_tree(rel), [rel])
+
+        self.assertEqual(sorted(tree), [""])
+
+    def test_no_links_are_left_once_their_folders_are_gone(self):
+        tree = self.tree("a/b/c", "a/d", "e")
+        tree.discard_tree("a/b")
+        tree.discard("a/d")
+        tree.discard_tree("e")
+        self.assertFalse(any(tree._children.values()))
+        self.assertLessEqual(set(tree._children), {""})  # at most the root's, empty
+
+    def test_clear(self):
+        tree = self.tree("", "a", "a/b")
+        tree.clear()
+        self.assertEqual((len(tree), tree.discard_tree("a")), (0, []))

@@ -48,6 +48,80 @@ class _CheckResult:
     watch_set: _WatchSet | None  # rebuilt, if asked
 
 
+class _FolderTree:
+    """The watched working tree folders (relative; "" is the root), indexed by
+    parent so that a folder's subtree is found in its own size (RZG-133). A folder
+    whose parent isn't watched is still linked to it, through the parent's own
+    parents: the links reach every watched folder from the root."""
+
+    def __init__(self) -> None:
+        self._folders: set[str] = set()
+        self._children: dict[str, set[str]] = {}  # linked folder → its linked children
+
+    def __len__(self) -> int:
+        return len(self._folders)
+
+    def __contains__(self, rel: object) -> bool:
+        return rel in self._folders
+
+    def __iter__(self):
+        return iter(self._folders)
+
+    def add(self, rel: str) -> None:
+        self._folders.add(rel)
+        child = rel
+
+        while child:  # link it, and any parents not linked yet
+            kids = self._children.setdefault(_parent(child), set())
+
+            if child in kids:
+                break
+
+            kids.add(child)
+            child = _parent(child)
+
+    def discard(self, rel: str) -> None:
+        """Stop watching one folder; the ones under it stay."""
+        self._folders.discard(rel)
+        self._unlink(rel)
+
+    def discard_tree(self, rel: str) -> list[str]:
+        """Stop watching ``rel`` and every folder under it; those that were watched."""
+        gone: list[str] = []
+        stack = [rel]
+
+        while stack:
+            folder = stack.pop()
+            stack += self._children.pop(folder, ())
+
+            if folder in self._folders:
+                self._folders.remove(folder)
+                gone.append(folder)
+
+        self._unlink(rel)
+        return gone
+
+    def clear(self) -> None:
+        self._folders.clear()
+        self._children.clear()
+
+    def _unlink(self, rel: str) -> None:
+        """Drop the links no watched folder needs any more, from ``rel`` up."""
+        while rel and rel not in self._folders and not self._children.get(rel):
+            self._children.pop(rel, None)
+            parent = _parent(rel)
+            kids = self._children.get(parent)
+
+            if kids is not None:
+                kids.discard(rel)
+
+            rel = parent
+
+
+def _parent(rel: str) -> str:
+    return rel.rpartition("/")[0]
+
+
 class _Relay(QObject):
     done = Signal(object)  # (generation, callback, result, error)
 
@@ -71,7 +145,7 @@ class RepoWatcher(QObject):
         self._common_dir = ""
         self._refs = ""
         self._git_folders: set[str] = set()  # absolute
-        self._worktree: set[str] = set()  # relative folders watched
+        self._worktree = _FolderTree()  # relative folders watched
         self._known: set[str] = set()
         self._polling = False
         self._active = False
@@ -168,10 +242,9 @@ class RepoWatcher(QObject):
         self._known = set(ws.known)
         wanted = set(ws.worktree or ())
 
-        for rel in self._worktree - wanted:
+        for rel in [r for r in self._worktree if r not in wanted]:
             self._inotify.remove(self._abs(rel))
-
-        self._worktree &= wanted
+            self._worktree.discard(rel)
 
         if ws.worktree is None:
             self._over_cap()
@@ -179,7 +252,7 @@ class RepoWatcher(QObject):
 
         self._set_polling(False)
 
-        for rel in sorted(wanted - self._worktree):
+        for rel in sorted(wanted.difference(self._worktree)):
             if not self._watch(rel):
                 return
 
@@ -198,9 +271,8 @@ class RepoWatcher(QObject):
         return True
 
     def _unwatch_tree(self, rel: str) -> None:
-        for folder in [f for f in self._worktree if f == rel or f.startswith(rel + "/")]:
+        for folder in self._worktree.discard_tree(rel):  # in its own size (RZG-133)
             self._inotify.remove(self._abs(folder))
-            self._worktree.discard(folder)
 
     def _over_cap(self) -> None:
         for rel in self._worktree:

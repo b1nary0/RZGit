@@ -860,7 +860,10 @@ class RepoWatcher(QObject):
   A working tree name the last listing didn't have is checked with `git check-ignore`
   (`Repo.ignored`) in the background first, so an ignored file causes no refresh. A new
   folder that isn't ignored is walked (pruning ignored subfolders) and watched. A folder
-  moved or deleted stops being watched. A changed `.gitignore` rebuilds the watch set.
+  moved or deleted stops being watched, with every watched folder under it. The watched
+  folders are kept as a parent → children index, so that costs the folder's own subtree,
+  not every watched folder: an `rm -rf` reports each folder bottom-up, and each costs
+  O(1) (RZG-133). A changed `.gitignore` rebuilds the watch set.
   `HISTORY` after a ref change is cheap: with HEAD unchanged it runs no `git log` (§4.1).
   Every stash change rewrites `refs/stash`, dropping an older stash too (git rewrites the
   ref with its reflog), so the reflog in `logs/` needn't be watched.
@@ -3302,7 +3305,7 @@ cheap to fix **later**, without paying for them now:
 | Full rebuild on every refresh | frequent refreshes | granular signals, emitted only on change | §4.1 (done now: cheap, and the right semantics anyway) |
 | Layout changes recreating panels | layout switching | panel reuse in `LayoutHost.apply` | §6.2 (done now: needed to keep panel state anyway) |
 | Restyling | theme switch | one app-wide stylesheet | §7.3 |
-| Refresh storms from the watcher | builds, checkouts, huge trees | **done:** changes merged over 300 ms; ignored files filtered; polling past 10,000 folders | §4.3 |
+| Refresh storms from the watcher | builds, checkouts, huge trees | **done:** changes merged over 300 ms; ignored files filtered; polling past 10,000 folders; a deleted tree unwatched in its own size (RZG-133) | §4.3 |
 
 ## 10. Testing
 
