@@ -370,9 +370,9 @@ class RepoSessionTests(unittest.TestCase):
         seen_when_counting = []
         real_count = Repo.commit_count
 
-        def count(repo):
+        def count(repo, sha=None):
             seen_when_counting.append(list(self.rec.names()))
-            return real_count(repo)
+            return real_count(repo, sha)
 
         with mock.patch.object(Repo, "commit_count", count):
             self.session.open(self.path)
@@ -597,6 +597,89 @@ class HistoryPagingTests(unittest.TestCase):
         self.session.close()
         self.assertTrue(self.session.history_complete)
         self.assertEqual(self.session.history, ())
+
+
+class RefWalkTests(unittest.TestCase):
+    """The count and --merged walk the history: only when HEAD or a tip moved (RZG-154)."""
+
+    REFS = Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY | Refresh.STASHES | Refresh.COUNT
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = make_repo(Path(self._tmp.name) / "repo")
+        commit_file(self.path, "a.txt", "1", "first")
+        git(self.path, "branch", "old")
+        self.session = RepoSession()
+        self.addCleanup(self.session.shutdown)
+        self.walks = []
+        real = Repo.git
+        walks = self.walks
+
+        def spy(repo, *args, **kwargs):
+            if "--count" in args:
+                walks.append("count")
+            elif "--merged" in args:
+                walks.append("merged")
+
+            return real(repo, *args, **kwargs)
+
+        patch = mock.patch.object(Repo, "git", spy)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.session.open(self.path)
+        wait_idle(self.session)
+
+    def refresh(self, parts, **kwargs):
+        self.walks.clear()
+        self.session.refresh(parts, **kwargs)
+        wait_idle(self.session)
+        return sorted(self.walks)
+
+    def test_the_first_load_walks_both(self):
+        self.assertEqual(sorted(self.walks), ["count", "merged"])
+        self.assertEqual(self.session.commit_count, 1)
+
+    def test_nothing_moved_walks_nothing(self):
+        self.assertEqual(self.refresh(self.REFS), [])
+        self.assertEqual(self.refresh(Refresh.ALL), [])  # the focus refresh too
+        self.assertEqual(self.session.commit_count, 1)
+        self.assertEqual({b.name: b.merged for b in self.session.branches},
+                         {"main": True, "old": True})
+
+    def test_a_new_commit_walks_both_and_a_new_tip_only_merged(self):
+        commit_file(self.path, "a.txt", "2", "second")
+        self.assertEqual(self.refresh(self.REFS), ["count", "merged"])
+        self.assertEqual(self.session.commit_count, 2)
+        git(self.path, "branch", "-f", "old", "HEAD")
+        self.assertEqual(self.refresh(self.REFS), ["merged"])
+        self.assertEqual(self.session.commit_count, 2)
+
+    def test_recount_walks_both_even_in_a_later_job(self):
+        # REF_PARTS loads HISTORY, so its count waits for the next job: the recount waits too.
+        self.assertEqual(self.refresh(self.REFS, recount=True), ["count", "merged"])
+        self.assertEqual(self.refresh(self.REFS), [])  # once
+
+    def test_a_reopened_repository_counts_again(self):
+        self.walks.clear()
+        self.session.open(self.path)
+        wait_idle(self.session)
+        self.assertEqual(sorted(self.walks), ["count", "merged"])
+        self.assertEqual(self.session.commit_count, 1)
+
+    def test_a_new_tag_reads_the_shown_commits_refs_again(self):
+        sha = self.session.head_sha
+        self.session.request_commit_details(sha)
+        wait_idle(self.session)
+        self.assertNotIn("tag: v1", self.session.commit_details.refs)
+        git(self.path, "tag", "v1")
+        self.session.refresh(Refresh.REFS)  # what the watcher asks for a tag
+        wait_idle(self.session)
+        self.assertIn("tag: v1", self.session.commit_details.refs)
 
 
 class HistoryOrderTests(unittest.TestCase):

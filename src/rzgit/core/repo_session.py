@@ -164,6 +164,12 @@ class RepoSession(QObject):
         # Parts that must emit on their next store even if the value is equal:
         # after switching repos, equal data still belongs to a different repo.
         self._forced = Refresh(0)
+        # RZG-154: the HEAD sha the count was made at (None: count next time), and the
+        # parts whose skip a ``recount`` turned off until they load (COUNT, BRANCHES).
+        # Neither is reset with the repository: a forced part (after open) is walked
+        # anyway, and a count made at the same commit is the same count.
+        self._count_sha: str | None = None
+        self._recount = Refresh(0)
         self._signals = {
             Refresh.HEAD: self.head_changed,
             Refresh.BRANCHES: self.branches_changed,
@@ -498,18 +504,24 @@ class RepoSession(QObject):
 
     # ---- loading ------------------------------------------------------------
 
-    def refresh(self, parts: Refresh = Refresh.ALL) -> None:
+    def refresh(self, parts: Refresh = Refresh.ALL, *, recount: bool = False) -> None:
         """Reload ``parts`` from git in the background; changed ones are emitted.
 
         A request made while another job is waiting merges into it. A job
         stops at the first part that fails and sends one ``error_occurred``.
         Parts already loaded keep their new values; the rest keep the old.
         History reloads as many commits as are loaded, in whole pages.
+        The count and the branches' ``merged`` aren't walked again while HEAD and
+        the tips are where they were (RZG-154); ``recount`` walks them anyway, for
+        what changes them without moving those (replace refs, a shallow clone's grafts).
         """
         if self._repo is None:
             return
 
         self._pending |= parts
+
+        if recount:
+            self._recount |= Refresh.COUNT | Refresh.BRANCHES
 
         if not self._running:
             self._start_next()
@@ -772,7 +784,9 @@ class RepoSession(QObject):
         if refs_may_change:
             parts |= Refresh.REFS  # whatever moves a branch or HEAD may move a ref (spec §4.1)
 
-        details_sha = self._details_sha if self._details_pending or refs_may_change else None
+        # A ref read again may be a new tag on the commit shown: its %D (RZG-154).
+        details_sha = (self._details_sha if self._details_pending or Refresh.REFS in parts
+                       else None)
         self._details_pending = False
         commands, self._commands = tuple(self._commands), []
         self._job_commands = commands
@@ -782,6 +796,12 @@ class RepoSession(QObject):
             parts &= ~Refresh.COUNT
             self._pending |= Refresh.COUNT
 
+        # Walk the count and --merged again unless what they depend on is known (RZG-154).
+        walk = (self._recount | self._forced) & parts
+        self._recount &= ~parts
+        count_at = None if Refresh.COUNT in walk else self._count_sha
+        branches = () if Refresh.BRANCHES in walk else self.branches
+
         # The first load of a repo starts from nothing, not the old repo's history;
         # so does the first in another order.
         fresh = Refresh.HISTORY in self._forced or self._loaded_order is not self._history_order
@@ -790,7 +810,8 @@ class RepoSession(QObject):
         job = _Job(self._repo, self._generation, parts, loaded, more,  # type: ignore[arg-type]
                    diff, self._diff_generation, self.status, commands,
                    files_sha, self._files_generation, known,
-                   details_sha, self._details_generation, files_stash, self._history_order)
+                   details_sha, self._details_generation, files_stash, self._history_order,
+                   count_at, branches)
         relay = self._relay
         self._running = True
         self._loading_more = more
@@ -810,6 +831,9 @@ class RepoSession(QObject):
                 self._loaded_order = result.history_order
 
             for part, value in result.values:
+                if part is Refresh.COUNT:
+                    self._count_sha = result.count_sha
+
                 self._store(part, value)
 
             if result.files_generation == self._files_generation and self._files_sha:
@@ -946,6 +970,8 @@ class _Job:
     details_generation: int = 0
     files_stash: Stash | None = None  # files_sha's stash, if it is one
     history_order: HistoryOrder = HistoryOrder.DATE
+    count_at: str | None = None  # the HEAD sha the count was made at: not counted again
+    known_branches: tuple[Branch, ...] = ()  # their merged flags hold while HEAD and tips do
 
 
 @dataclass(frozen=True)
@@ -972,6 +998,7 @@ class _JobResult:
     notices: tuple[str, ...] = ()  # the commands'
     diverged: tuple[tuple[GitCommand, PullDiverged], ...] = ()  # pulls that found it diverged
     history_order: HistoryOrder = HistoryOrder.DATE  # the job's (history_complete says if it loaded)
+    count_sha: str | None = None  # the HEAD sha COUNT was made at, if it's in values
 
 
 class _Relay(QObject):
@@ -1023,6 +1050,16 @@ def _run_job(job: _Job) -> _JobResult:
         try:
             if part is Refresh.HISTORY:
                 value, complete = _load_history(job)
+            elif part is Refresh.BRANCHES:
+                value = tuple(job.repo.branches(job.known_branches))
+            elif part is Refresh.COUNT:
+                head = job.repo.head_sha()
+
+                if head is not None and head == job.count_at:
+                    continue  # counted at this commit already: the value stands (RZG-154)
+
+                value = job.repo.commit_count(head) if head is not None else 0
+                diff["count_sha"] = head
             else:
                 value = _load(job.repo, part)
         except Exception as exc:

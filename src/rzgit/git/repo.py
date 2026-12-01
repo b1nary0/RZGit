@@ -207,6 +207,13 @@ def _ahead_behind(upstream: str, track: str) -> tuple[int | None, int | None]:
     return int(counts.get("ahead", 0)), int(counts.get("behind", 0))
 
 
+def merged_key(branches: Sequence[Branch]) -> tuple[str, tuple[tuple[str, str | None], ...]] | None:
+    """What every ``Branch.merged`` depends on: the current branch, so HEAD's commit, and
+    each branch's tip. None without a current branch (HEAD detached or unborn)."""
+    current = next((b.name for b in branches if b.is_current), None)
+    return None if current is None else (current, tuple((b.name, b.sha) for b in branches))
+
+
 def run_git(
     cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,), input: str | None = None,
     fsmonitor: str | None = "false",
@@ -368,28 +375,36 @@ class Repo:
 
             raise
 
-    def branches(self) -> list[Branch]:
+    def branches(self, known: Sequence[Branch] = ()) -> list[Branch]:
+        """The local branches. ``known``: an earlier read; when HEAD's commit and every
+        tip are the same as in it, its ``merged`` flags are kept instead of walking the
+        history again (``--merged``, RZG-154)."""
         out = self.git(
             "for-each-ref",
             "--format=%(HEAD)%00%(refname)%00%(upstream)%00%(upstream:track,nobracket)"
-            "%00%(committerdate:iso-strict)%00%(upstream:remotename)",
+            "%00%(committerdate:iso-strict)%00%(upstream:remotename)%00%(objectname)",
             "refs/heads",
         )
         rows = [line.split("\0") for line in out.splitlines()]
+        tips = [(_short(ref), sha) for _head, ref, *_rest, sha in rows]
+        current = next((_short(ref) for head, ref, *_rest in rows if head == "*"), None)
         merged: set[str] = set()
 
-        if rows:
+        if current is not None and merged_key(known) == (current, tuple(tips)):
+            merged = {b.name for b in known if b.merged}
+        elif rows:
             try:
-                merged = set(self.git("for-each-ref", "--merged", "HEAD",
-                                      "--format=%(refname)", "refs/heads").splitlines())
+                merged = {_short(ref) for ref in self.git(
+                    "for-each-ref", "--merged", "HEAD", "--format=%(refname)",
+                    "refs/heads").splitlines()}
             except GitError:  # HEAD has no commit yet: nothing is merged into it
                 pass
 
-        return [Branch(_short(ref), head == "*", ref in merged, _short(upstream) or None,
-                       *_ahead_behind(upstream, track),
+        return [Branch(_short(ref), head == "*", _short(ref) in merged,
+                       _short(upstream) or None, *_ahead_behind(upstream, track),
                        date=datetime.fromisoformat(date) if date else None,
-                       remote=(remote or None) if upstream else None)
-                for head, ref, upstream, track, date, remote in rows]
+                       remote=(remote or None) if upstream else None, sha=sha or None)
+                for head, ref, upstream, track, date, remote, sha in rows]
 
     def remotes(self) -> list[str]:
         """The remotes' names, in git's order (spec §4.1)."""
@@ -442,12 +457,12 @@ class Repo:
                           "--format=%(refname)", "refs/remotes").strip()
         return LastCommit(sha, message, bool(pushed))
 
-    def commit_count(self) -> int:
-        """How many commits HEAD reaches (0 before the first commit)."""
-        if not self.has_commits():
+    def commit_count(self, sha: str | None = None) -> int:
+        """How many commits HEAD (or the commit ``sha``) reaches; 0 before the first commit."""
+        if sha is None and not self.has_commits():
             return 0
 
-        return int(self.git("rev-list", "--count", "HEAD"))
+        return int(self.git("rev-list", "--count", sha or "HEAD", "--"))
 
     def log(self, limit: int = 500, skip: int = 0,
             order: HistoryOrder = HistoryOrder.DATE) -> list[Commit]:

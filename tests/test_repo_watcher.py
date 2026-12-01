@@ -55,16 +55,18 @@ class RepoWatcherTests(unittest.TestCase):
         self.settle()
         self.rec.clear()
         self.calls = []
+        self.recounts = []
 
         if "refresh" not in vars(self.session):
             real = self.session.refresh
 
-            def spy(parts=Refresh.ALL):
+            def spy(parts=Refresh.ALL, *, recount=False):
                 # Only the watcher's calls: commands call refresh() themselves.
                 if sys._getframe(1).f_code.co_filename == repo_watcher.__file__:
                     self.calls.append(parts)
+                    self.recounts.append(recount)
 
-                real(parts)
+                real(parts, recount=recount)
 
             self.session.refresh = spy
 
@@ -247,6 +249,63 @@ class RepoWatcherTests(unittest.TestCase):
         git(self.path, "stash", "drop", "-q", "stash@{1}")
         self.settle()
         self.assertEqual([s.message for s in self.session.stashes], ["newer"])
+
+    def changed(self, *args):
+        """Run git outside the app; what the watcher asked for, and whether to recount."""
+        self.calls.clear()
+        self.recounts.clear()
+        git(self.path, *args)
+        self.settle()
+        return self.calls[:], any(self.recounts)
+
+    def test_each_ref_namespace_reloads_only_what_it_affects(self):
+        # RZG-154: a fetch, a tag or maintenance's prefetch can't move HEAD.
+        head = self.session.head_sha
+        remote = Refresh.BRANCHES | Refresh.REFS
+        self.assertEqual(self.changed("update-ref", "refs/remotes/origin/main", head),
+                         ([remote], False))
+        self.assertEqual(self.changed("tag", "v1"), ([Refresh.REFS], False))
+        self.assertEqual(self.changed("update-ref", "refs/prefetch/remotes/origin/main", head),
+                         ([], False))
+        self.assertEqual(self.changed("update-ref", "refs/notes/commits", head),
+                         ([REF_PARTS], False))  # not on the list: it may move anything
+        self.assertEqual(self.changed("branch", "side"), ([REF_PARTS], False))
+        commit_file(self.path, "a.txt", "2", "second")
+        self.settle()
+        self.assertEqual(self.changed("update-ref", f"refs/replace/{self.session.head_sha}",
+                                      head), ([REF_PARTS], True))  # same HEAD, fewer commits
+
+    def test_a_stash_reloads_the_stashes_and_the_status_only(self):
+        (self.path / "a.txt").write_text("changed")
+        self.settle()
+        calls, _ = self.changed("stash", "push", "-q")
+        parts = Refresh(0)
+
+        for p in calls:
+            parts |= p
+
+        self.assertEqual(parts, Refresh.STASHES | Refresh.STATUS)
+
+    def test_a_shallow_clone_deepened_recounts(self):
+        self.calls.clear()
+        (self.path / ".git" / "shallow").write_text(self.session.head_sha + "\n")
+        self.settle()
+        self.assertEqual((self.calls, any(self.recounts)), ([REF_PARTS], True))
+
+    def test_a_network_commands_remote_and_tag_changes_are_its_own(self):
+        # RZG-154: the session refreshes BRANCHES when it ends; HEAD's moves still count.
+        head = self.session.head_sha
+        self.session.network_changed.emit(object())  # a fetch starts
+        self.assertEqual(self.changed("update-ref", "refs/remotes/origin/main", head), ([], False))
+        self.assertEqual(self.changed("tag", "v1"), ([], False))
+        self.assertEqual(self.changed("branch", "side"), ([REF_PARTS], False))
+        self.calls.clear()
+        git(self.path, "update-ref", "refs/remotes/origin/side", head)  # still in the kernel's queue
+        self.session.network_changed.emit(None)  # it ends: read first, so dropped too
+        self.settle()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.changed("update-ref", "refs/remotes/origin/x", head),
+                         ([Refresh.BRANCHES | Refresh.REFS], False))  # counts again
 
     def test_branches_and_checkout_outside_the_app(self):
         git(self.path, "branch", "feature/x")

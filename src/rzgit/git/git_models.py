@@ -89,6 +89,7 @@ class Branch:
     behind: int | None = None  # the upstream's commits not in it
     date: datetime | None = None  # its tip's committer date (Branches' Last commit sort)
     remote: str | None = None  # the upstream's remote, "." for a local branch (Pull fetches it)
+    sha: str | None = None  # its tip (RZG-154: with HEAD's, what ``merged`` depends on)
 
 
 @dataclass(frozen=True)

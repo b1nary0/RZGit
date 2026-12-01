@@ -27,6 +27,19 @@ log = logging.getLogger(__name__)
 # refs/stash is rewritten by every stash change, dropping an older one too.
 REF_PARTS = Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY | Refresh.STASHES | Refresh.COUNT
 _REF_FILES = frozenset({"HEAD", "packed-refs"})  # in the git dir or the common dir
+# What a change under refs/ reloads, by its namespace (spec §4.3, RZG-154). One not
+# listed may move what HEAD reaches, so it reloads all of REF_PARTS.
+_REF_NAMESPACES = {
+    "heads": REF_PARTS,
+    "remotes": Refresh.BRANCHES | Refresh.REFS,  # upstream counts, remote labels
+    "tags": Refresh.REFS,
+    "stash": Refresh.STASHES,
+    "prefetch": Refresh(0),  # git maintenance's copies of the remotes: never shown
+}
+# Change what HEAD reaches without moving it: the count and --merged are walked again.
+_RECOUNT_REFS = frozenset({"replace"})
+# Written by a fetch or a push, whose own refresh covers them when it ends (§4.1).
+_NETWORK_REFS = frozenset({"remotes", "tags"})
 _WRITES_WORKTREE = frozenset({CommandKind.DISCARD, CommandKind.DISCARD_LINES})
 
 
@@ -152,10 +165,12 @@ class RepoWatcher(QObject):
         self._was_active = False
         # The change being collected.
         self._parts = Refresh(0)
+        self._recount = False  # a replace ref or shallow changed (RZG-154)
         self._unknown: set[str] = set()  # names to check with check-ignore
         self._new_folders: set[str] = set()
         self._rebuild = False
         self._first_change = 0.0
+        self._network = False  # a fetch or push runs: its ref changes are its own
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._flush)
@@ -170,6 +185,7 @@ class RepoWatcher(QObject):
         self._flush_waiting = False  # the timer fired while a task ran
         session.repo_changed.connect(self._on_repo_changed)
         session.command_finished.connect(self._on_command_finished)
+        session.network_changed.connect(self._on_network_changed)
 
         if session.repo is not None:
             self._on_repo_changed(session.repo)
@@ -217,6 +233,7 @@ class RepoWatcher(QObject):
         self._worktree.clear()
         self._known.clear()
         self._parts = Refresh(0)
+        self._recount = False
         self._unknown.clear()
         self._new_folders.clear()
         self._rebuild = False
@@ -310,6 +327,13 @@ class RepoWatcher(QObject):
         # command still counts as in flight, so they are dropped as its own.
         self._inotify.read_now()
 
+    def _on_network_changed(self, command: object) -> None:
+        if command is None:
+            # Its ref changes waiting in the kernel are its own too: read them first.
+            self._inotify.read_now()
+
+        self._network = command is not None
+
     def _on_overflow(self) -> None:
         self._rebuild = True
         self._parts |= Refresh.ALL
@@ -337,25 +361,37 @@ class RepoWatcher(QObject):
 
     def _on_git_event(self, event: InotifyEvent, own: bool) -> bool:
         name, folder = event.name, event.folder
+        recount = False
 
         if folder == self._refs or folder.startswith(self._refs + "/"):
-            if event.is_dir and event.appeared:
-                self._watch_refs(os.path.join(folder, name))
+            path = os.path.join(folder, name)
 
-            parts = REF_PARTS
+            if event.is_dir and event.appeared:
+                self._watch_refs(path)
+
+            namespace = path[len(self._refs) + 1:].partition("/")[0]
+
+            if self._network and namespace in _NETWORK_REFS:
+                return False
+
+            parts = _REF_NAMESPACES.get(namespace, REF_PARTS)
+            recount = namespace in _RECOUNT_REFS
         elif name == "index":
             parts = Refresh.STATUS
         elif name in _REF_FILES:
             parts = REF_PARTS
+        elif name == "shallow":  # a shallow clone deepened: grafts change what HEAD reaches
+            parts, recount = REF_PARTS, True
         elif name == "config":  # remotes and upstreams (spec §4.3)
             parts = Refresh.BRANCHES | Refresh.REMOTES
         else:
             return False  # locks, logs, FETCH_HEAD, objects/…
 
-        if name.endswith(".lock") or own:
+        if name.endswith(".lock") or own or not parts:
             return False
 
         self._parts |= parts
+        self._recount |= recount
         return True
 
     def _watch_refs(self, path: str) -> None:
@@ -421,21 +457,22 @@ class RepoWatcher(QObject):
             return
 
         parts, self._parts = self._parts, Refresh(0)
+        recount, self._recount = self._recount, False
         unknown, self._unknown = tuple(sorted(self._unknown)), set()
         new, self._new_folders = tuple(sorted(self._new_folders)), set()
         rebuild, self._rebuild = self._rebuild, False
 
         if not (unknown or new or rebuild):
             if parts:
-                self._session.refresh(parts)
+                self._session.refresh(parts, recount=recount)
 
             return
 
         repo, max_folders = self._repo, self._max_folders
         self._start_task(lambda: _check(repo, unknown, new, rebuild, max_folders),
-                         lambda result: self._apply_check(result, parts))
+                         lambda result: self._apply_check(result, parts, recount))
 
-    def _apply_check(self, result: _CheckResult, parts: Refresh) -> None:
+    def _apply_check(self, result: _CheckResult, parts: Refresh, recount: bool = False) -> None:
         if result.watch_set is not None:
             self._apply_watch_set(result.watch_set)
         elif not self._polling:
@@ -449,7 +486,7 @@ class RepoWatcher(QObject):
             parts |= Refresh.STATUS
 
         if parts:
-            self._session.refresh(parts)
+            self._session.refresh(parts, recount=recount)
 
     # ---- background tasks (read-only git, so they can't clash with the session) --
 

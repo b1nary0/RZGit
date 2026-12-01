@@ -239,7 +239,7 @@ class RepoSession(QObject):
                                           # load: what to read at once (none for a commit window, RZG-84)
                                           # (the parts not read keep their values: empty in a new session)
     def close(self) -> None
-    def refresh(self, parts: Refresh = Refresh.ALL) -> None   # Flag: HEAD|BRANCHES|REFS|HISTORY|STATUS|STASHES|COUNT|REMOTES|WORKSPACE_FILES
+    def refresh(self, parts: Refresh = Refresh.ALL, *, recount: bool = False) -> None   # Flag: HEAD|BRANCHES|REFS|HISTORY|STATUS|STASHES|COUNT|REMOTES|WORKSPACE_FILES
     def load_more_history(self) -> None   # the next page of history, in the background
     def set_history_order(self, order: HistoryOrder) -> None   # DATE or TOPO; reloads history
     def request_diff(self, file: FileSelection | None, full: bool = False,
@@ -389,7 +389,11 @@ class RepoSession(QObject):
 - **The commit count** (`git rev-list --count HEAD`, 0 before the first commit) is exact
   however little history is loaded. It never runs in the same job as `HISTORY`: when both
   are due, the count waits for the next job, so the first page isn't delayed by it (0.1 s
-  for 200k commits). `commit_count` is None until it arrives; parts still queued aren't
+  for 200k commits). **Counted once per HEAD** (RZG-154): the job carries the sha the
+  last count was made at, and the worker skips the walk when HEAD is still there (the
+  value stays, so nothing is emitted). `refresh(parts, recount=True)` drops that sha,
+  and the `--merged` key below: replace refs and shallow grafts change both without
+  moving HEAD (§4.3). `commit_count` is None until it arrives; parts still queued aren't
   reported as empty after a job.
 - **The last commit is asked for** (RZG-27): `Refresh.LAST_COMMIT` is a part like the
   others, loaded after them, but not in `Refresh.ALL`, so only a `refresh(LAST_COMMIT)`
@@ -576,7 +580,9 @@ class RepoSession(QObject):
       abort. The app has no conflict view yet.
     - `Branch.merged`: whether the branch's tip is in HEAD (`git for-each-ref --merged
       HEAD`, a second read in `BRANCHES`; all False if HEAD has no commit). The Delete
-      confirmation uses it (§8).
+      confirmation uses it (§8). The answer depends only on HEAD's commit and the tips
+      (`Branch.sha`, `%(objectname)`), so the job carries the last ones read with it and
+      skips the walk while both are the same (RZG-154).
     - `Branch.upstream`, `ahead`, `behind` (RZG-62): the branch's upstream
       (`%(upstream:short)`, e.g. `origin/main`, None without one) and how many commits
       it is ahead of and behind it (`%(upstream:track,nobracket)`: "ahead 2, behind 1",
@@ -852,7 +858,13 @@ class RepoWatcher(QObject):
   | Changed | Parts |
   |---|---|
   | `index` (git dir) | `STATUS` |
-  | `HEAD`, `packed-refs`, anything under `refs/` | `HEAD \| BRANCHES \| HISTORY \| STASHES \| COUNT` |
+  | `HEAD`, `packed-refs`, `refs/heads/**` (`REF_PARTS`) | `HEAD \| BRANCHES \| HISTORY \| STASHES \| COUNT` |
+  | `refs/remotes/**` (upstream counts, remote labels) | `BRANCHES \| REFS` |
+  | `refs/tags/**` | `REFS` |
+  | `refs/stash` | `STASHES` |
+  | `refs/prefetch/**` (`git maintenance`) | nothing |
+  | `refs/replace/**`, `shallow` | `REF_PARTS`, with `recount` |
+  | any other namespace under `refs/` | `REF_PARTS` |
   | `config` (remotes and upstreams, RZG-62) | `BRANCHES \| REMOTES` |
   | a working tree file or folder git doesn't ignore | `STATUS` |
   | `*.lock`, `objects/`, logs, anything else in `.git` | nothing |
@@ -864,7 +876,10 @@ class RepoWatcher(QObject):
   folders are kept as a parent → children index, so that costs the folder's own subtree,
   not every watched folder: an `rm -rf` reports each folder bottom-up, and each costs
   O(1) (RZG-133). A changed `.gitignore` rebuilds the watch set.
-  `HISTORY` after a ref change is cheap: with HEAD unchanged it runs no `git log` (§4.1).
+  `HISTORY` after a ref change is cheap: with HEAD unchanged it runs no `git log`, and
+  the count and `--merged` aren't read again while HEAD and the local tips stay put
+  (§4.1, RZG-154). Replace refs and a shallow clone's grafts change both with the same
+  HEAD, so they ask for a `recount`.
   Every stash change rewrites `refs/stash`, dropping an older stash too (git rewrites the
   ref with its reflog), so the reflog in `logs/` needn't be watched.
 - **Merged:** changes are collected until 300 ms pass without one, at most 2 s after the
@@ -878,6 +893,12 @@ class RepoWatcher(QObject):
   changes are dropped even if they arrive after it. Any other working tree change still
   counts. A git command run outside the app in that same moment is missed; the focus
   refresh catches it.
+- **Network commands** (a fetch, a push, RZG-154): while one runs (`network_changed`),
+  changes to `refs/remotes/**` and `refs/tags/**` are dropped: the session refreshes
+  `BRANCHES` when it ends (§4.1), the one refresh that also works without inotify. On
+  `network_changed(None)` the watcher reads the events already waiting first, so they
+  are dropped too. `HEAD`, `refs/heads/**` and `packed-refs` still count, so a commit in
+  a terminal during a long fetch is seen.
 - **The cap:** past `max_folders` working tree folders (or when inotify runs out of
   watches), the working tree isn't watched, only `.git`. Instead `STATUS` is refreshed
   every 3 s while the window is active (`polling`).

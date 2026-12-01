@@ -1,7 +1,9 @@
+import dataclasses
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from rzgit.git.git_models import (Commit, DiffLine, DiffSource, FileStatus, HistoryOrder,
                                         LineKind, Ref)
@@ -806,6 +808,31 @@ class RepoBranchTests(unittest.TestCase):
         git(self.path, "switch", "-q", "main")
         self.assertEqual(self.names(), {"ahead": (False, False), "main": (True, True),
                                         "old": (False, True)})
+
+    def test_merged_flags_are_kept_while_head_and_the_tips_stay_put(self):
+        # RZG-154: --merged walks the history; its answer depends on HEAD and the tips only.
+        git(self.path, "branch", "old")
+        first = self.repo.branches()
+        self.assertEqual({b.name: b.sha for b in first},
+                         dict.fromkeys(("main", "old"), git(self.path, "rev-parse", "HEAD").strip()))
+        known = [dataclasses.replace(b, merged=False) for b in first]  # tells a reuse apart
+        walks = []
+        real = self.repo.git
+
+        def spy(*args, **kwargs):
+            walks.extend(["merged"] if "--merged" in args else [])
+            return real(*args, **kwargs)
+
+        with mock.patch.object(self.repo, "git", spy):
+            self.assertEqual({b.merged for b in self.repo.branches(known)}, {False})  # reused
+            self.assertEqual(walks, [])
+            git(self.path, "branch", "newer")  # a new tip: walked again
+            self.assertEqual({b.merged for b in self.repo.branches(known)}, {True})
+            self.assertEqual(walks, ["merged"])
+            git(self.path, "checkout", "-q", "--detach")  # no current branch: always walked
+            detached = self.repo.branches()
+            self.repo.branches(detached)
+            self.assertEqual(walks, ["merged"] * 3)
 
     def test_branches_know_their_upstream_and_how_far_from_it_they_are(self):
         remote = Path(self._tmp.name) / "remote.git"
