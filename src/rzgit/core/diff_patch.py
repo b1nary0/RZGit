@@ -69,12 +69,16 @@ def build_patch(diff: FileDiff, lines: Collection[Line], *, reverse: bool = Fals
     if (reason := can_patch(diff)) is not None:
         raise GitError(reason)
 
-    chosen = set(lines)
+    chosen: dict[int, set[int]] = {}  # by hunk, grouped once: linear time (RZG-132)
+
+    for h, i in lines:
+        chosen.setdefault(h, set()).add(i)
+
     hunks: list[str] = []
     delta = 0  # how far the side being changed has moved, from the hunks before
 
     for h, hunk in enumerate(diff.hunks):
-        built = _hunk(hunk, {i for hh, i in chosen if hh == h}, reverse, delta, context)
+        built = _hunk(hunk, chosen.get(h, set()), reverse, delta, context)
 
         if built is not None:
             texts, hunk_delta = built
@@ -146,11 +150,14 @@ def _hunk(hunk: Hunk, chosen: set[int], reverse: bool, delta: int,
     base_first = (hunk.new_start if reverse else hunk.old_start) + (base_total == 0)
     texts: list[str] = []
     moved = 0
+    counted = old_before = new_before = 0  # the entries before a piece, and their lines per side
 
     for first, end in _pieces(entries, context):
-        before = entries[:first]
-        old_before = sum(mark != "+" for mark, _ in before)
-        new_before = sum(mark != "-" for mark, _ in before)
+        for mark, _ in entries[counted:first]:  # running counts, so linear time (RZG-132)
+            old_before += mark != "+"
+            new_before += mark != "-"
+
+        counted = first
         on_base = base_first + (new_before if reverse else old_before)
         shift = delta + new_before - old_before
         old_first, new_first = (on_base - shift, on_base) if reverse else (on_base, on_base + shift)

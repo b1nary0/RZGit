@@ -516,6 +516,9 @@ class RepoSession(QObject):
       An added file's patch is a new-file patch (`--- /dev/null`) with that mode, also with
       only some lines chosen; a patch that removes every line of a deleted file is a
       deletion (`deleted file mode <m>`, `+++ /dev/null`). Staging's patches don't trim.
+    - **Linear time** (RZG-132): Copy runs on the UI thread, so a patch takes time in
+      proportion to the diff's lines. The chosen lines are grouped by hunk once, and a split
+      hunk's pieces are numbered from running counts, not by recounting what came before.
   - Paths are passed with `--literal-pathspecs`, so a file named `:x` or `*.c` means itself.
   - **Results:** after a job, `command_finished(command, ok)` is sent for each of its
     commands, in order, after the parts and the error: `ok` is False for the one that

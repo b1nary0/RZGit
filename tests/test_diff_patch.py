@@ -487,6 +487,47 @@ class CopyPatchTests(PatchCase):
         self.assertEqual(self.diff("n.txt", DiffSource.INDEX).new_mode, "100644")
         self.assertIsNone(self.diff("n.txt", DiffSource.WORKTREE).new_mode)
 
+    # ---- big patches (RZG-132: linear time; no time asserts) ------------------------
+
+    def heads(self, patch: str) -> list[str]:
+        """The hunk heads without git's function context."""
+        return [head.split(" @@")[0] + " @@" for head in self.hunk_heads(patch)]
+
+    def test_two_thousand_hunks(self):
+        old = lines_of(20_000).splitlines(True)
+        doubled = {f"line {n}\n" for n in range(5, 20_000, 10)}  # each moves the next hunk
+        self.commit("f.txt", "".join(old))
+        self.write("f.txt", "".join(x + x if x in doubled else x for x in old))
+        diff = self.diff("f.txt")
+        self.assertEqual(len(diff.hunks), 2_000)
+        patch = copy_patch(diff, all_lines(diff))
+        self.assertEqual(self.heads(patch), [h.header.split(" @@")[0] + " @@" for h in diff.hunks])
+
+        half = {x for h in range(0, 2_000, 2) for x in hunk_lines(diff, h)}
+        self.stage(diff, half)  # every other hunk: each after a skipped one still fits
+        staged = {f"line {n}\n" for n in range(5, 20_000, 20)}
+        self.assertEqual(self.index("f.txt").decode(),
+                         "".join(x + x if x in staged else x for x in old))
+
+    def test_sparse_picks_in_a_rewritten_file_split_into_many_hunks(self):
+        # One hunk (every line replaced), and every 8th replacement chosen: the unchosen
+        # removed lines between become 7 lines of context, so Copy splits there.
+        self.commit("f.txt", lines_of(4_000))
+        self.write("f.txt", lines_of(4_000, "new"))
+        diff = self.diff("f.txt")
+        self.assertEqual(len(diff.hunks), 1)
+        picked = range(1, 4_001, 8)
+        chosen = self.pick(diff, *[(LineKind.REMOVED, f"line {n}") for n in picked],
+                           *[(LineKind.ADDED, f"new {n}") for n in picked])
+        patch = copy_patch(diff, chosen)
+        self.assertEqual(len(self.hunk_heads(patch)), 500)
+
+        git(self.path, "checkout", "--", "f.txt")
+        self.git_apply(patch)
+        self.assertEqual((self.path / "f.txt").read_text(), "".join(
+            f"new {n}\n" if n % 8 == 1 else f"line {n}\n" for n in range(1, 4_001)))
+        self.assertEqual(self.heads(patch), self.heads(git(self.path, "diff", "f.txt")))
+
 
 if __name__ == "__main__":
     unittest.main()
