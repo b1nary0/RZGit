@@ -37,7 +37,7 @@ one names the sections below that it covers.
   ↑
  core/  application state. QtCore only (QObject, Signal). No widgets.
   ↑
- ui/    widgets. theme/ → app_icon → widgets/ → save_dialog → settings_window
+ ui/    widgets. theme/ → app_icon → widgets/ → save_dialog → trust_dialog → settings_window
         → (vscode_launcher, vscode_extension_installer, vscode_definition, vscode)
         → app_actions → panels/ → layout/
         → (branch_dialogs, stash_dialogs, pull_dialogs, push_dialogs, worktree_dialogs,
@@ -79,7 +79,9 @@ src/rzgit/
   git/
     git_models.py               Commit, HistoryOrder, Stash, Branch, Ref, Remotes, FileStatus, FileDiff, Hunk, DiffLine, Worktree, WorktreeState
     repo.py                     Repo: runs git, returns models; canonical_path; worktree_state
+    repo_trust.py               inspect, Risk: what in a repository's own config and hooks runs programs (§4.1)
   core/
+    trust_gate.py               TrustGate: opens a repository only if trusted, asking first (§4.1)
     repo_session.py             RepoSession: the open repo, its data, git commands
     diff_request.py             DiffRequest, the size limit, load_diff (the worker side of diffs)
     diff_patch.py               build_patch, copy_patch: a patch of chosen lines of a FileDiff (plain Python)
@@ -122,6 +124,7 @@ src/rzgit/
     vscode.py                   VSCode: the window's VS Code service, in PanelContext: Open with VS Code, Go to Definition (§8)
     vscode_launcher.py          VSCodeLauncher: Open with VS Code (the command setting, starting it)
     save_dialog.py              SaveDialog: asks where to save, saves with FileSaver, says if it failed (§8.3)
+    trust_dialog.py             TrustDialog: Trust and Open / Cancel for a repository whose settings run programs (§4.1)
     vscode_definition.py        VSCodeDefinition: Go to Definition in VS Code, through the extension's socket (§8)
     vscode_extension_installer.py  VSCodeExtensionInstaller: builds and installs the RZGit VS Code extension (§8, §8.2)
     app_icon.py                 app_icon(): the app's QIcon, built from assets/icon (app.py sets it)
@@ -702,16 +705,67 @@ class RepoSession(QObject):
     (`_HOOK_COMMANDS`: commit, merge, rebase, switch, push, pull, add, reset, stash,
     `worktree add`, …). Hooks run as in a terminal on what the user does, never on a
     read (a worktree `git diff` refreshes the index and would run `post-index-change`).
-  - Diffs pass `--no-textconv`, so a `diff.<driver>.textconv` doesn't run (until a
-    trusted-repository check, RZG-122, can allow it).
+  - Diffs pass `--no-textconv`, so a `diff.<driver>.textconv` doesn't run. Trusted
+    repositories (below) keep it too: Stage Selected Lines builds patches from the diff,
+    and a textconv's output can't be applied back.
+  - `safe.directory=<folder>` for each folder owned by another user that the user
+    trusted (below; `allow_directories`), so git's ownership check lets RZGit in without
+    the global config being edited. git honours this scope for it.
 
   The repository variables of the app's own environment (`GIT_DIR`, `GIT_WORK_TREE`,
   `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`) are
   dropped, so RZGit started from a hook acts on the repository it opened. A filter
-  (`filter.<driver>.clean`) can't be turned off by name: that needs RZG-122.
+  (`filter.<driver>.clean`) can't be turned off by name: the trust check below covers it.
   **git 2.31 or later** (the first with `GIT_CONFIG_COUNT`): `Repo()` checks
   `git --version` once per run and refuses an older git ("RZGit needs git 2.31 or
   later (found X)"), since the overrides would be ignored silently.
+- **Trusted repositories** (RZG-122). The overrides can't name everything: filters,
+  hooks on what the user does (Stage runs `post-index-change`, Switch `post-checkout`),
+  `hook.<name>.command`, the network keys (`core.sshCommand`, credential helpers,
+  `remote.<name>.uploadpack`, `url.<base>.insteadOf`) and `include.path` bringing any of
+  them in. So a folder is checked once, before its first load:
+  - **`git/repo_trust.py`** (pure, no Qt): `inspect(top, common_dir) -> list[Risk]`,
+    each `Risk` a line in plain words ("filter.lfs.clean = ./x (.git/config)"). It reads:
+    - `git config --list -z --show-scope --show-origin --includes`, keeping scope
+      `local` and `worktree` (an included file has its includer's scope), so the user's
+      global and system config are never listed. Each key is checked against an
+      **allowlist** of harmless keys (`ALLOWED`, `ALLOWED_PATTERNS`: the plain `core.*`
+      keys that run nothing, every `branch.<name>.*`, `remote.<name>.url/pushurl/fetch/
+      push/prune/…`, `user.*`, `pull.rebase`, `extensions.*`, `submodule.<name>.url/
+      path/…`, …). Anything else is a risk, so a key git adds later (as
+      `hook.<name>.command` was) is listed rather than missed.
+    - the hooks folder, `<common>/hooks`, read directly (reads run with
+      `core.hooksPath=/dev/null`, so git would report that): each executable file not
+      ending `.sample`.
+    - each linked worktree's `config.worktree` (`<common>/worktrees/*/`), with the same
+      allowlist; and each worktree record whose folder holds a repository of its own (a
+      `.git` folder, or a `.git` file naming another git dir): the Worktrees panel runs
+      `git status` there, with that folder's config.
+    - submodules: each git dir under `<common>/modules/`, its `config` and its hooks.
+  - **`core/trust_gate.py`**: `TrustGate(settings)`, one for the app, shared by every
+    window's session. `repo(path, ask) -> Repo | None` is `Repo(path)` plus the check:
+    - a trusted repository (its canonical common dir in `AppSettings.trusted_repos`, so
+      every worktree of it is) opens as before, never inspected again;
+    - an untrusted one is inspected. Nothing found: it opens and is trusted, silently.
+      Risks found: `ask(TrustRequest)` (the UI's prompt). Yes trusts and opens it; No
+      opens nothing (None, and no error: the user chose). With no `ask` (a session
+      without a window), it opens nothing.
+    - **git's ownership refusal** ("detected dubious ownership in repository at
+      '<top>'", `ownership_refusal`): the same prompt, saying the folder belongs to
+      another user and listing what it found (inspected with a one-off
+      `safe.directory`). Yes keeps `<top>` in `AppSettings.safe_directories`, which the
+      gate hands to `allow_directories` at start and on each trust.
+  - **Every route** goes through it: `RepoSession.open(path)` uses its `trust_gate`
+    (set by `AppWindows` for each window's session) and asks with its `ask_trust` (set
+    by its `MainWindow`); a session without a gate (tests, a commit window, whose
+    repository is open already) opens as before, and `AppWindows.open` and `MainWindow.open_repo`, which read the folder
+    first to find a window, call `gate.repo` too. So the command line, the last
+    repository, Open, Open in New Window, Recent and the Worktrees panel all ask.
+  - **`ui/trust_dialog.py`**: `TrustDialog.ask(parent, request) -> bool`, a
+    `MessageBox`: "<name>'s own settings can run programs when RZGit reads or changes
+    it" (or "This folder belongs to another user"), the risks below it, **Trust and
+    Open** and **Cancel** (the default).
+  - Restricted mode (open, but run nothing) is not in this version.
 - **Output decoding** (RZG-120). git writes UTF-8 whatever the locale, but a cloned
   repository can hold any bytes in a file name, ref name, author or message. `_run`
   reads bytes and decodes them in one place, `_decode()`: UTF-8 with
@@ -2388,7 +2442,9 @@ typed accessors (`last_repo`, `layout`, `layout_preset`, `window_geometry`, `com
 One `AppSettings` is shared by every window. What panels save goes through a small object
 in `ctx` that holds only that: the commit draft through `CommitDrafts` (§5.4), column
 choices through `ColumnPrefs`, sort orders through `SortPrefs`, the last folder of each
-kind of save through `FileSaver` (`save_folders`, §8.3).
+kind of save through `FileSaver` (`save_folders`, §8.3). The trusted repositories
+(`trusted_repos`, canonical common dirs) and the trusted folders of other users
+(`safe_directories`) are `TrustGate`'s (§4.1, RZG-122), as JSON lists.
 
 **Where they are stored** (RZG-59): `app.py` names the app `RZGit` (organisation and
 application), so `QSettings` is `~/.config/RZGit/RZGit.conf` and the app's data folder
@@ -2478,7 +2534,8 @@ class RecentRepos(QObject):
 It is reopened at startup by `MainWindow.open_last_repo()`, quietly:
 if it was moved, deleted or is no longer a repository, the window starts with none, the
 status bar says "Last repository not found: <path>", and the setting is kept (the drive
-may be back next time). `RepoSession.open(path, report=False)` is the quiet open. A path
+may be back next time). If the user didn't trust it (§4.1, `session.trust_declined`), it
+says "Last repository not opened: <path>". `RepoSession.open(path, report=False)` is the quiet open. A path
 given on the command line is opened as usual and shows its error.
 
 On close, the window saves the host's `state()` (as JSON, so the format is ours) and its

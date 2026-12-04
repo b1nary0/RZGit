@@ -33,6 +33,7 @@ from rzgit.core.network_worker import (
     pushes_to_upstream,
 )
 from rzgit.core.selection import FileSelection
+from rzgit.core.trust_gate import Ask, TrustGate
 from rzgit.git.git_models import (
     Branch,
     Commit,
@@ -119,6 +120,11 @@ class RepoSession(QObject):
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
         self._repo: Repo | None = None
+        # Who may open (spec §4.1, RZG-122): the app's gate and the window's question.
+        # A session without a gate (tests, a commit window) opens as before.
+        self.trust_gate: TrustGate | None = None
+        self.ask_trust: Ask | None = None
+        self.trust_declined = False  # the last open() was one the user didn't trust
         # Bumped by open() and close(); results of older jobs are dropped.
         self._generation = 0
         self._pending = Refresh(0)  # parts waiting for the next job
@@ -346,13 +352,29 @@ class RepoSession(QObject):
         current repository open and returns False. ``load``: the parts read at
         once; a commit window reads none (spec §8.1, RZG-84). The others aren't
         emitted for the new repository: they keep their values (empty in a new session).
+
+        With a ``trust_gate``, a repository the user doesn't trust isn't opened: the
+        gate asks first (``ask_trust``), and no is a False with no error (spec §4.1).
         """
+        gate = self.trust_gate
+        self.trust_declined = False
+
         try:
-            repo = path if isinstance(path, Repo) else Repo(path)
+            repo: Repo | None
+
+            if isinstance(path, Repo):
+                trusted = gate is None or gate.check(path, self.ask_trust)
+                repo = path if trusted else None
+            else:
+                repo = Repo(path) if gate is None else gate.repo(path, self.ask_trust)
         except GitError as exc:
             if report:
                 self.error_occurred.emit(str(exc))
 
+            return False
+
+        if repo is None:  # the user didn't trust it
+            self.trust_declined = True
             return False
 
         self._repo = repo

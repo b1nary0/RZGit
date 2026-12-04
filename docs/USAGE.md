@@ -61,6 +61,24 @@ instead. The window's title is the repository's name, and the status bar at the 
 shows its folder, the current branch, the number of commits and the number of changed
 files.
 
+### Repositories you trust
+
+A repository's own settings and hooks can run programs: a filter when RZGit reads a file,
+a hook when you stage or switch, a command when you fetch. That is fine in your own work,
+but not in a folder you just downloaded. So the first time you open a repository, RZGit
+looks at its settings first:
+
+- If nothing in them runs a program, it opens as usual and is remembered as trusted. You
+  see nothing.
+- Otherwise RZGit asks first, listing what it found (such as "hook post-checkout" or
+  "core.sshcommand = ./ssh"). **Trust and Open** opens it and remembers it; **Cancel**,
+  the default, opens nothing.
+- A folder that belongs to another user gets the same question. Trusting it lets RZGit
+  in without changing your git settings.
+
+Trust is kept per repository, so all its worktrees share it, and you are asked only once.
+Your own git settings (in your home folder) are never listed.
+
 ## The window, its panels and its layout
 
 ![The main window with its parts numbered](screenshots/overview.png)

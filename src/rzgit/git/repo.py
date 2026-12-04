@@ -12,7 +12,8 @@ import functools
 import os
 import re
 import subprocess
-from collections.abc import Collection, Generator, Iterator, Sequence
+from collections.abc import Collection, Generator, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -81,6 +82,41 @@ _BOOLEAN = re.compile(r"(?i)(?:true|yes|on|false|no|off|-?\d+)")
 _USER_SCOPES = frozenset({"system", "global", "command"})
 
 
+# Folders owned by another user that the user trusted: every command passes them as
+# safe.directory, so git's ownership check lets RZGit in (spec §4.1, RZG-122).
+_safe_directories: list[str] = []
+
+# git's refusal of a folder another user owns (LC_ALL=C).
+_OWNERSHIP = re.compile(r"detected dubious ownership in repository at '(.+?)'")
+
+
+def allow_directories(folders: Iterable[str | Path]) -> None:
+    """Let git into each of ``folders`` though another user owns it (spec §4.1)."""
+    for folder in folders:
+        if str(folder) not in _safe_directories:
+            _safe_directories.append(str(folder))
+
+
+@contextmanager
+def allowing_directory(folder: str | Path) -> Iterator[None]:
+    """``folder`` allowed for the commands run inside, then not again (unless it was)."""
+    added = str(folder) not in _safe_directories
+    allow_directories([folder])
+
+    try:
+        yield
+    finally:
+        if added:
+            _safe_directories.remove(str(folder))
+
+
+def ownership_refusal(exc: GitError) -> Path | None:
+    """The folder git refused because another user owns it, or None if ``exc`` is
+    another error."""
+    found = _OWNERSHIP.search(str(exc))
+    return Path(found.group(1)) if found else None
+
+
 def _subcommand(args: Sequence[str]) -> tuple[str, str]:
     """git's command in ``args`` and the word after it ("" if none), past the
     options before it (``--literal-pathspecs``, ``--git-dir=…``)."""
@@ -110,20 +146,23 @@ def _git_env(args: Sequence[str] = (), fsmonitor: str | None = "false") -> dict[
     env["GIT_OPTIONAL_LOCKS"] = "0"
     # The repository's own config names no command that a read runs (spec §4.1).
     # Command scope beats the local config and whatever it includes.
-    overrides = {"log.showSignature": "false", "safe.bareRepository": "explicit"}
+    overrides = [("log.showSignature", "false"), ("safe.bareRepository", "explicit")]
 
     if fsmonitor is not None:
-        overrides["core.fsmonitor"] = fsmonitor
+        overrides.append(("core.fsmonitor", fsmonitor))
 
     if not runs_hooks(args):
-        overrides["core.hooksPath"] = os.devnull
+        overrides.append(("core.hooksPath", os.devnull))
+
+    # Folders of other users the user trusted (RZG-122): git honours this scope for it.
+    overrides += [("safe.directory", folder) for folder in _safe_directories]
 
     try:
         count = int(env.get("GIT_CONFIG_COUNT") or 0)
     except ValueError:  # git would refuse it anyway
         count = 0
 
-    for key, value in overrides.items():  # after the environment's own, so they win
+    for key, value in overrides:  # after the environment's own, so they win
         env[f"GIT_CONFIG_KEY_{count}"] = key
         env[f"GIT_CONFIG_VALUE_{count}"] = value
         count += 1

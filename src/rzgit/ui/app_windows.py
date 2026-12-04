@@ -24,8 +24,9 @@ from rzgit.core.repo_session import RepoSession
 from rzgit.core.repo_watcher import RepoWatcher
 from rzgit.core.selection import Selection
 from rzgit.core.sort_prefs import SortPrefs
+from rzgit.core.trust_gate import TrustGate
 from rzgit.core.worktree_reader import WorktreeReader
-from rzgit.git.repo import GitError, Repo, canonical_path
+from rzgit.git.repo import GitError, canonical_path
 from rzgit.ui.app_actions import AppActions
 from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.main_window import MainWindow
@@ -33,6 +34,7 @@ from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.settings_window import SettingsWindow, show_window
 from rzgit.ui.theme.theme_manager import ThemeManager
+from rzgit.ui.trust_dialog import TrustDialog
 from rzgit.ui.vscode import VSCode
 from rzgit.ui.widgets.message_box import MessageBox
 
@@ -79,6 +81,8 @@ class AppWindows(QObject):
         self._drafts = drafts
         self._columns = columns
         self._sorts = sorts
+        # One for the app: no window opens a repository the user doesn't trust (§4.1).
+        self.gate = TrustGate(settings)
         self._open: list[_Window] = []
         # Every window follows its repository while the app is active (spec §4.3).
         app.applicationStateChanged.connect(self._on_app_state)
@@ -104,11 +108,15 @@ class AppWindows(QObject):
     def open(self, path: str | Path, *,
              from_window: MainWindow | None = None) -> MainWindow | None:
         """The window showing the worktree at ``path``, raised; else a new window
-        opened on it. None if ``path`` isn't a repository (the error is shown)."""
+        opened on it. None if ``path`` isn't a repository (the error is shown), or
+        the user doesn't trust it (spec §4.1)."""
         try:
-            repo = Repo(path)
+            repo = self.gate.repo(path, lambda request: TrustDialog.ask(from_window, request))
         except GitError as exc:
             MessageBox.error(from_window, "Git error", str(exc))
+            return None
+
+        if repo is None:
             return None
 
         if (window := self.window_for(repo.root)) is not None:
@@ -126,6 +134,7 @@ class AppWindows(QObject):
         opened from (``from_window``, else the active one)."""
         anchor = from_window or self._anchor()
         session = RepoSession()
+        session.trust_gate = self.gate  # every route that opens a repository asks (§4.1)
         watcher = RepoWatcher(session)
         worktrees = WorktreeReader(session)
         selection = Selection(session)

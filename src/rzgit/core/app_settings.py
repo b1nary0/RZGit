@@ -39,6 +39,8 @@ _COLUMN_PREFS = "columns/prefs"
 _SORT_PREFS = "sort/prefs"
 _RECENT_REPOS = "recent/repos"
 _SAVE_FOLDERS = "save/folders"  # FileSaver's last folder of each kind (spec §8.3)
+_TRUSTED_REPOS = "trust/repos"  # TrustGate's trusted common dirs (spec §4.1)
+_SAFE_DIRECTORIES = "trust/safe_directories"  # trusted folders of other users (spec §4.1)
 _PREFS = "prefs/"  # the Settings window's settings, by key (spec §8.2)
 
 
@@ -305,6 +307,37 @@ class AppSettings:
     @save_folders.setter
     def save_folders(self, folders: dict[str, str]) -> None:
         self._set(_SAVE_FOLDERS, json.dumps(folders) if folders else None)
+
+    @property
+    def trusted_repos(self) -> list[str]:
+        """The repositories the user trusts, by canonical common dir (spec §4.1)."""
+        return self._paths(_TRUSTED_REPOS)
+
+    @trusted_repos.setter
+    def trusted_repos(self, paths: list[str]) -> None:
+        self._set(_TRUSTED_REPOS, json.dumps(paths) if paths else None)
+
+    @property
+    def safe_directories(self) -> list[str]:
+        """Folders owned by another user that the user trusts (spec §4.1)."""
+        return self._paths(_SAFE_DIRECTORIES)
+
+    @safe_directories.setter
+    def safe_directories(self, paths: list[str]) -> None:
+        self._set(_SAFE_DIRECTORIES, json.dumps(paths) if paths else None)
+
+    def _paths(self, key: str) -> list[str]:
+        """The JSON list of strings at ``key``; [] if none, or not one (a list that
+        isn't valid trusts nothing)."""
+        raw = self._settings.value(key, "", str)
+
+        try:
+            data = json.loads(raw) if raw else []
+        except ValueError as exc:
+            log.warning("Saved %s isn't valid JSON (%s); ignoring it", key, exc)
+            return []
+
+        return [p for p in data if isinstance(p, str)] if isinstance(data, list) else []
 
     def pref(self, key: str) -> object | None:
         """The stored value of the setting ``key`` (spec §8.2), as QSettings gives it

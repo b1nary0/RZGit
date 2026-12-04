@@ -36,6 +36,7 @@ from rzgit.ui.push_dialogs import PushDialogs
 from rzgit.ui.recent_repos_menu import RecentReposMenu
 from rzgit.ui.settings_window import SettingsWindow, show_window
 from rzgit.ui.stash_dialogs import StashDialogs
+from rzgit.ui.trust_dialog import TrustDialog
 from rzgit.ui.widgets.message_box import MessageBox
 from rzgit.ui.widgets.plain_text import plain_label
 from rzgit.ui.worktree_dialogs import WorktreeDialogs
@@ -65,6 +66,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.ctx = ctx
         self.session = session = ctx.session
+        # A repository the user doesn't trust is asked about here (spec §4.1).
+        session.ask_trust = lambda request: TrustDialog.ask(self, request)
         self.settings = settings
         self.windows = windows
         self.layouts = layouts if layouts is not None else SavedLayouts(settings, self)
@@ -313,11 +316,15 @@ class MainWindow(QMainWindow):
 
     def open_last_repo(self) -> None:
         """Reopen the last repository, quietly: if it's gone, say so in the status bar
-        and keep the setting (its drive may be back next time; spec §6.3)."""
+        and keep the setting (its drive may be back next time; spec §6.3). If the user
+        didn't trust it (§4.1), say that instead."""
         path = self.settings.last_repo
 
         if path and not self.session.open(path, report=False):
-            self.statusBar().showMessage(f"Last repository not found: {path}")
+            if self.session.trust_declined:
+                self.statusBar().showMessage(f"Last repository not opened: {path}")
+            else:
+                self.statusBar().showMessage(f"Last repository not found: {path}")
 
     def choose_repo(self) -> None:
         if path := self._ask_for_repo():
@@ -335,14 +342,20 @@ class MainWindow(QMainWindow):
 
     def open_repo(self, path: str | Path) -> bool:
         """Open ``path`` here, unless another window shows that worktree: then raise
-        that one and leave this window as it is (§8.1). False if it isn't a repo."""
+        that one and leave this window as it is (§8.1). False if it isn't a repo, or
+        the user doesn't trust it (§4.1)."""
         if self.windows is None:
             return self.session.open(path)
 
+        gate = self.session.trust_gate
+
         try:
-            repo = Repo(path)
+            repo = Repo(path) if gate is None else gate.repo(path, self.session.ask_trust)
         except GitError as exc:
             self._show_error(str(exc))
+            return False
+
+        if repo is None:  # the user didn't trust it (spec §4.1)
             return False
 
         other = self.windows.window_for(repo.root)
