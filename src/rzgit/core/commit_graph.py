@@ -32,6 +32,10 @@ from rzgit.git.git_models import Commit
 # from the dot's height to the bottom edge. Its lanes differ where it changes lane.
 Line = tuple[int, int, int]
 
+# At most this many lanes are drawn (spec §5.4); a wider row fades out at the last one.
+# A row keeps only the lines with a lane below it (RZG-158).
+GRAPH_MAX_LANES = 8
+
 
 @dataclass(frozen=True, slots=True)
 class GraphRow:
@@ -39,11 +43,17 @@ class GraphRow:
     color: int  # its colour: an index into the theme's lane colours
     upper: tuple[Line, ...]  # the row's top half: the lane into the dot, and lanes passing by
     lower: tuple[Line, ...]  # its bottom half: the dot to its parents' lanes, and lanes passing by
-    width: int = field(init=False, compare=False)  # how many lanes the row spans
+    # How many lanes the row spans, past the cap too (so it fades); 0: from its lines.
+    width: int = field(default=0, compare=False)
 
     def __post_init__(self) -> None:
-        width = 1 + max((self.lane, *(max(a, b) for a, b, _c in (*self.upper, *self.lower))))
-        object.__setattr__(self, "width", width)
+        if not self.width:
+            object.__setattr__(self, "width", _span(self.lane, self.upper, self.lower))
+
+
+def _span(lane: int, upper: Iterable[Line], lower: Iterable[Line]) -> int:
+    """How many lanes a row with these lines spans."""
+    return 1 + max((lane, *(max(a, b) for a, b, _c in upper), *(max(a, b) for a, b, _c in lower)))
 
 
 class CommitGraph:
@@ -58,6 +68,9 @@ class CommitGraph:
         self._lane_colors: list[int] = []
         self._next_color = 0
         self._widest = 0
+        # Each line and each row's tuple of lines, once (RZG-158): a lane passing many
+        # rows repeats the same line and, while no lane changes, the same tuple.
+        self._shared: dict[object, object] = {}
 
     def __len__(self) -> int:
         return len(self._commits)
@@ -157,7 +170,16 @@ class CommitGraph:
             lanes.pop()
             colors.pop()
 
-        return GraphRow(lane, color, upper, tuple(lower))
+        return GraphRow(lane, color, self._drawn(upper), self._drawn(lower),
+                        _span(lane, upper, lower))
+
+    def _drawn(self, lines: Iterable[Line]) -> tuple[Line, ...]:
+        """The lines that are drawn (a lane below the cap), each shared, as a shared
+        tuple (RZG-158)."""
+        shared = self._shared
+        kept = tuple(shared.setdefault(line, line) for line in lines  # type: ignore[misc]
+                     if line[0] < GRAPH_MAX_LANES or line[1] < GRAPH_MAX_LANES)
+        return shared.setdefault(kept, kept)  # type: ignore[return-value]
 
     def _waiting_for(self, sha: str) -> int:
         """The lane waiting for ``sha``, or -1."""

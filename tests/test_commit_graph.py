@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timezone
 
-from rzgit.core.commit_graph import CommitGraph, GraphRow
+from rzgit.core.commit_graph import GRAPH_MAX_LANES, CommitGraph, GraphRow
 from rzgit.git.git_models import Commit
 
 DATE = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -132,6 +132,32 @@ class CommitGraphTests(unittest.TestCase):
         self.assertEqual((graph.rows_built, graph.widest), (5, 2))
         self.assertTrue(graph.complete)
         self.assertEqual(graph.widest, max(r.width for r in rows(graph)))
+
+    def test_a_row_keeps_only_drawn_lines_and_its_full_width(self):
+        # RZG-158: an octopus merge of ten parents opens ten lanes side by side.
+        wide = GRAPH_MAX_LANES + 2
+        parents = [f"p{i}" for i in range(wide)]
+        graph = CommitGraph(commits(f"m:{','.join(parents)} " + " ".join(f"{p}:r" for p in parents)
+                                    + " r:"))
+        m, p0 = graph.row(0), graph.row(1)
+        self.assertEqual(m.width, wide)  # its lines into lanes 8 and 9 start in lane 0: kept
+        self.assertEqual(len(m.lower), wide)
+        self.assertEqual(p0.width, wide)  # the full width, so the row fades
+        self.assertEqual([a for a, _b, _c in p0.upper], list(range(GRAPH_MAX_LANES)))
+        self.assertTrue(all(min(a, b) < GRAPH_MAX_LANES for a, b, _c in p0.lower))
+        self.assertEqual(graph.widest, wide)
+
+    def test_rows_share_their_lines(self):
+        # b and c pass x's lane by, with the same lanes open: the same line, the same tuple.
+        graph = CommitGraph(commits("x:r a:b b:c c:r r:"))
+        _x, _a, b, c, _r = rows(graph)
+        self.assertIs(b.upper, c.upper)
+        self.assertEqual(b.lower[1], (0, 0, b.upper[0][2]))
+        self.assertIs(b.lower[1], c.lower[1])
+
+    def test_a_row_made_directly_works_out_its_width(self):
+        self.assertEqual(GraphRow(1, 0, ((0, 0, 0),), ((1, 3, 2),)).width, 4)
+        self.assertEqual(GraphRow(1, 0, (), (), 9).width, 9)
 
     def test_asking_for_a_row_counts_towards_the_widest(self):
         graph = CommitGraph(commits("m:b,x b:a x:a a:"))

@@ -1779,6 +1779,13 @@ theme when Qt asks, so a theme change is one `dataChanged`.
     any row built so far spans, so fitting the column (below) never walks the rows. An
     appended page adds commits to the same `CommitGraph`, which carries on with its open
     lanes: rows already shown don't change. A reset builds a new one.
+  - **Memory** (RZG-158): a row keeps only the lines that are drawn, those with a lane
+    below `GRAPH_MAX_LANES` (`core/commit_graph.py`), and its `width` is the full one, so
+    a wider row still fades out. Each line, and each row's tuple of lines, is shared within
+    a graph: a lane passing many rows is one tuple, not one per row. Rows are immutable, so
+    sharing is safe. Per row: RZE in date order (6 lanes) 495 → 101 B, in topological order
+    (33 lanes) 724 → 110 B; 100k synthetic rows of 30 lanes 170 → 8.4 MiB in all (what is
+    left is the row object itself).
   - **Drawing:** the delegate draws the graph over the cell's stripe, hover and selection,
     antialiased: straight lines down a lane, a short curve where a line changes lane,
     and a dot at the commit. Uncommitted changes has a hollow dot above HEAD's, in its

@@ -15,10 +15,9 @@ import math
 from PySide6.QtCore import QPointF, QRect, Qt
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
 
-from rzgit.core.commit_graph import GraphRow
+from rzgit.core.commit_graph import GRAPH_MAX_LANES, GraphRow
 from rzgit.ui.theme.app_theme import AppTheme
 
-GRAPH_MAX_LANES = 8
 PADDING_X = 4  # left and right of the lanes
 
 
