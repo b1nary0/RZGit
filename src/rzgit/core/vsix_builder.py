@@ -43,9 +43,11 @@ class ExtensionInfo:
 def extension_info(folder: Path) -> ExtensionInfo:
     """The identity in the folder's ``package.json``."""
     package = json.loads((folder / "package.json").read_text(encoding="utf-8"))
-    return ExtensionInfo(package["publisher"], package["name"], package["version"],
-                         package.get("displayName", package["name"]),
-                         package.get("description", ""), package["engines"]["vscode"])
+    return ExtensionInfo(publisher=package["publisher"], name=package["name"],
+                         version=package["version"],
+                         display_name=package.get("displayName", package["name"]),
+                         description=package.get("description", ""),
+                         engine=package["engines"]["vscode"])
 
 
 def manifest(info: ExtensionInfo) -> str:

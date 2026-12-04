@@ -7,11 +7,12 @@ credential helpers, SSH keys and hooks all behave exactly as in a terminal.
 from __future__ import annotations
 
 import codecs
+import dataclasses
 import functools
 import os
 import re
 import subprocess
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Generator, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -217,10 +218,12 @@ def _details(fields: list[str]) -> CommitDetails:
     """A ``CommitDetails`` from the 10 fields of ``_DETAILS_FORMAT``."""
     full, parents, an, ae, ad, cn, ce, cd, refs, message = fields
     return CommitDetails(
-        full, tuple(parents.split()), display_text(an), display_text(ae),
-        datetime.fromisoformat(ad), display_text(cn), display_text(ce),
-        datetime.fromisoformat(cd), tuple(r for r in refs.split(", ") if r),
-        display_text(message.rstrip("\n"), MESSAGE_LIMIT))
+        sha=full, parents=tuple(parents.split()), author=display_text(an),
+        author_email=display_text(ae), author_date=datetime.fromisoformat(ad),
+        committer=display_text(cn), committer_email=display_text(ce),
+        committer_date=datetime.fromisoformat(cd),
+        refs=tuple(r for r in refs.split(", ") if r),
+        message=display_text(message.rstrip("\n"), MESSAGE_LIMIT))
 
 
 def _name_status(fields: list[str]) -> list[FileStatus]:
@@ -262,27 +265,27 @@ def run_git(
     """git's output as text (newlines normalised). Raises GitError for any
     exit code not in ``ok_codes``. ``input`` is written to git's stdin, which
     is otherwise closed. ``fsmonitor``: as ``_git_env``."""
-    return _run(cwd, args, ok_codes, text=True, input=input, fsmonitor=fsmonitor)
+    return _decode(_run(cwd, args, ok_codes, input=input, fsmonitor=fsmonitor))
 
 
 def run_git_bytes(cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,),
                   input: bytes | None = None, fsmonitor: str = "false") -> bytes:
     """git's output exactly as written, e.g. a diff whose CRLF line ends matter.
     ``input`` is written to git's stdin as it is."""
-    return _run(cwd, args, ok_codes, text=False, input=input, fsmonitor=fsmonitor)
+    return _run(cwd, args, ok_codes, input=input, fsmonitor=fsmonitor)
 
 
-def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *, text: bool,
-         input: str | bytes | None = None, fsmonitor: str | None = "false"):
+def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *,
+         input: str | bytes | None = None, fsmonitor: str | None = "false") -> bytes:
     if isinstance(input, str):  # a path or message from git goes back as it came
         input = input.encode("utf-8", "surrogateescape")
 
     # With no input, stdin is closed: git can never wait on the app's terminal.
-    stdin = {"input": input} if input is not None else {"stdin": subprocess.DEVNULL}
+    stdin = subprocess.DEVNULL if input is None else None
 
     try:
         proc = subprocess.run(["git", *args], cwd=cwd, env=_git_env(args, fsmonitor),
-                              capture_output=True, **stdin)
+                              capture_output=True, input=input, stdin=stdin)
     except OSError as exc:  # missing cwd, git not installed, …
         raise GitError(f"Can't run git in {cwd}: {exc.strerror or exc}") from exc
 
@@ -295,7 +298,7 @@ def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *, t
             proc.returncode,
         )
 
-    return _decode(proc.stdout) if text else proc.stdout
+    return proc.stdout
 
 
 def _decode(raw: bytes) -> str:
@@ -369,9 +372,9 @@ class Repo:
         # One process: the top level, and the dirs that tell a linked worktree (spec §6.3).
         out = run_git(path, "rev-parse", "--show-toplevel", "--path-format=absolute",
                       "--git-dir", "--git-common-dir")
-        top, git_dir, common_dir = out.splitlines()[:3]
+        top, git_path, common_path = out.splitlines()[:3]
         self.root = canonical_path(top)
-        git_dir, common_dir = canonical_path(git_dir), canonical_path(common_dir)
+        git_dir, common_dir = canonical_path(git_path), canonical_path(common_path)
         linked = git_dir != common_dir
         self.git_dir = git_dir  # this worktree's: HEAD, index
         self.common_dir = common_dir  # shared by every worktree of the repository
@@ -457,11 +460,17 @@ class Repo:
             except GitError:  # HEAD has no commit yet: nothing is merged into it
                 pass
 
-        return [Branch(_short(ref), head == "*", _short(ref) in merged,
-                       _short(upstream) or None, *_ahead_behind(upstream, track),
-                       date=datetime.fromisoformat(date) if date else None,
-                       remote=(remote or None) if upstream else None, sha=sha or None)
-                for head, ref, upstream, track, date, remote, sha in rows]
+        branches = []
+
+        for head, ref, upstream, track, date, remote, sha in rows:
+            ahead, behind = _ahead_behind(upstream, track)
+            branches.append(Branch(
+                name=_short(ref), is_current=head == "*", merged=_short(ref) in merged,
+                upstream=_short(upstream) or None, ahead=ahead, behind=behind,
+                date=datetime.fromisoformat(date) if date else None,
+                remote=(remote or None) if upstream else None, sha=sha or None))
+
+        return branches
 
     def remotes(self) -> list[str]:
         """The remotes' names, in git's order (spec §4.1)."""
@@ -556,7 +565,7 @@ class Repo:
                 for sha, parents, author, date, subject in _records(out, 5)]
 
     def search_log(self, order: HistoryOrder = HistoryOrder.DATE,
-                   ) -> Iterator[tuple[Commit, str, str, str]]:
+                   ) -> Generator[tuple[Commit, str, str, str], None, None]:
         """Every commit reachable from HEAD, in ``order``, as ``(commit, author
         email, refs, message)``: git's ``%D`` and ``%B`` (History's filter, spec
         §4.1). Streamed as git writes it; closing the iterator early kills git."""
@@ -824,8 +833,9 @@ class Repo:
             branch, message = _stash_subject(subject)
             author, message = display_text(author), display_text(message)
             shas = tuple(parents.split())  # its base commit first (History's labels, RZG-77)
-            result.append(Stash(sha, author, datetime.fromisoformat(date), message,
-                                index, branch, message, len(shas) > 2, parents=shas))
+            result.append(Stash(sha=sha, author=author, date=datetime.fromisoformat(date),
+                                subject=message, index=index, branch=branch, message=message,
+                                untracked=len(shas) > 2, parents=shas))
 
         return result
 
@@ -1005,7 +1015,7 @@ class Repo:
         each change (git's default, 3, when None).
         """
         paths = (old_path, path) if old_path else (path,)
-        ok_codes = (0,)
+        ok_codes: tuple[int, ...] = (0,)
         options = _DIFF_OPTIONS if context is None else (*_DIFF_OPTIONS, f"--unified={context}")
 
         match source:
@@ -1160,7 +1170,7 @@ def parse_diff(
         if line.startswith("\\"):  # "\ No newline at end of file"
             if lines:
                 last = lines[-1]
-                lines[-1] = DiffLine(last.kind, last.old_no, last.new_no, last.text, True)
+                lines[-1] = dataclasses.replace(last, no_newline=True)
 
             continue
 

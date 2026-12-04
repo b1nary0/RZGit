@@ -73,7 +73,9 @@ def find_matches(rows: Sequence[DiffRow], pattern: re.Pattern[str] | None,
     if pattern is None:
         return []
 
-    lines = [(n, None, row.text) for n, row in enumerate(rows) if row.kind in _SEARCHED]
+    # (row, hidden line in a fold row or None, text)
+    lines: list[tuple[int, int | None, str]] = [
+        (n, None, row.text) for n, row in enumerate(rows) if row.kind in _SEARCHED]
 
     if any(row.kind is RowKind.FOLD for row in rows):
         lines += [(n, i, line.text) for n, row in enumerate(rows) if row.kind is RowKind.FOLD

@@ -146,7 +146,7 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
             now = time.monotonic()
 
             if len(found) > sent and now - last >= BATCH_INTERVAL:
-                relay.found.emit(token, HistoryMatches(token.search_id, tuple(found), False))
+                relay.found.emit(token, HistoryMatches(token.search_id, tuple(found), done=False))
                 sent, last = len(found), now
     except GitError as exc:
         error = str(exc)
@@ -162,4 +162,5 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
     if error is not None:
         relay.failed.emit(token, error)
 
-    relay.found.emit(token, HistoryMatches(token.search_id, tuple(found), True, capped))
+    relay.found.emit(token, HistoryMatches(token.search_id, tuple(found), done=True,
+                                           capped=capped))

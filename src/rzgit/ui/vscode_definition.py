@@ -11,7 +11,7 @@ The window's ``VSCode`` makes it, with its VSCodeLauncher. It runs no git.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -189,7 +189,7 @@ class VSCodeDefinition(QObject):
         box.setDefaultButton(QMessageBox.StandardButton.Yes)
         return box.exec() == QMessageBox.StandardButton.Yes
 
-    def list_extensions(self, done) -> None:
+    def list_extensions(self, done: Callable[[bool | None], None]) -> None:
         """``done(installed)``, from ``code --list-extensions`` in the background:
         True or False, or None if it couldn't run."""
         argv = self._launcher.command()
@@ -201,7 +201,7 @@ class VSCodeDefinition(QObject):
         process = QProcess(self)
         timer = QTimer(process)
         timer.setSingleShot(True)
-        answered = []
+        answered: list[bool | None] = []
 
         def answer(installed: bool | None) -> None:
             if answered:
@@ -237,9 +237,11 @@ class _Exchange(QObject):
     opens), send the line, read the reply line. ``done(reply)`` once; None if no
     window listened or it didn't answer."""
 
-    def __init__(self, parent: QObject, path: Path, request: DefinitionRequest, done):
+    def __init__(self, parent: QObject, path: Path, request: DefinitionRequest,
+                 done: Callable[[Reply | None], None]):
         super().__init__(parent)
-        self._path, self._data, self._done = str(path), request.data(), done
+        self._path, self._data = str(path), request.data()
+        self._done: Callable[[Reply | None], None] | None = done  # None once called
         self._connect_ms, self._buffer = CONNECT_MS, b""
         self._socket = QLocalSocket(self)
         self._socket.connected.connect(self._on_connected)

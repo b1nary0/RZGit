@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -315,7 +316,8 @@ class WorktreeReader(QObject):
         self._request(changed)
 
 
-def _run_job(repo: Repo, common: str, paths: set[str] | None, known: frozenset[str]):
+def _run_job(repo: Repo, common: str, paths: set[str] | None,
+             known: frozenset[str]) -> Iterator[tuple[str, object]]:
     """The worker side: list, then read the states asked for, one at a time.
     Yields ``(kind, payload)``; always ends with ``("done", None)``."""
     try:
@@ -329,7 +331,8 @@ def _run_job(repo: Repo, common: str, paths: set[str] | None, known: frozenset[s
     yield "done", None
 
 
-def _read_worktrees(common: str, paths: set[str] | None, known: frozenset[str]):
+def _read_worktrees(common: str, paths: set[str] | None,
+                    known: frozenset[str]) -> Iterator[tuple[str, object]]:
     """``_run_job``'s work: the listing, then each state asked for."""
     worktrees = tuple(list_worktrees(common))
     yield "list", _Listing(worktrees, _watch_folders(common), _admin_dirs(common))

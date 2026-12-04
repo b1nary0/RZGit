@@ -22,6 +22,7 @@ class StagedPanel(Panel):
 
     # Built when something is first staged: the panel starts collapsed (no
     # repo yet), and the list would only cost startup time (6 ms).
+    _layout: QVBoxLayout
     _list: FileList | None
     sort: SortMenu  # made now: the header menu has it while the list isn't built
 
@@ -29,8 +30,8 @@ class StagedPanel(Panel):
         self._list = None
         self.sort = SortMenu(self.panel_id, SORTS, self.ctx.sorts, self)
         self.set_header_actions(self.sort.header_actions())
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
         self.set_collapsed(True)
         self.ctx.session.status_changed.connect(self._on_status)
         self.ctx.selection.commit_changed.connect(self._update_collapsed)
@@ -42,7 +43,7 @@ class StagedPanel(Panel):
             self._list = FileList(self.ctx, FileSource.INDEX,
                                   ([actions.unstage], [actions.unstage_all]), self.panel_id,
                                   self.sort)
-            self.layout().addWidget(self._list)
+            self._layout.addWidget(self._list)
             # Styled before its first rows: a tree made after the window was
             # shown would size them before the stylesheet's row padding applies.
             self._list.ensurePolished()

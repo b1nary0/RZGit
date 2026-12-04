@@ -578,7 +578,9 @@ class RepoSession(QObject):
         Jobs that load the status read the target again.
         """
         self._diff_generation += 1
-        self._diff_request = DiffRequest(file, full, whole, max_lines, context) if file is not None else None
+        self._diff_request = (DiffRequest(file=file, full=full, whole=whole, max_lines=max_lines,
+                                          context=context)
+                              if file is not None else None)
         self._diff_pending = file is not None and self._repo is not None
 
         if file is None:
@@ -794,6 +796,7 @@ class RepoSession(QObject):
         self._store_commit_details(None, None)
 
     def _start_next(self) -> None:
+        assert self._repo is not None  # each caller starts a job only while a repo is open
         parts, self._pending = self._pending, Refresh(0)
         more, self._more_pending = self._more_pending, False
         diff = self._diff_request
@@ -835,12 +838,15 @@ class RepoSession(QObject):
         fresh = Refresh.HISTORY in self._forced or self._loaded_order is not self._history_order
         loaded = () if fresh else self.history
         known = self.commit_files or ()
-        job = _Job(self._repo, self._generation, parts, loaded, more,  # type: ignore[arg-type]
-                   diff, self._diff_generation, self.status, commands,
-                   files_sha, self._files_generation, known,
-                   details_sha, self._details_generation, files_stash, self._history_order,
-                   count_at, branches, details_if_refs_changed, self.refs,
-                   self._values[Refresh.HEAD])  # type: ignore[arg-type]
+        job = _Job(repo=self._repo, generation=self._generation, parts=parts, loaded=loaded,
+                   more=more, diff=diff, diff_generation=self._diff_generation,
+                   status=self.status, commands=commands, files_sha=files_sha,
+                   files_generation=self._files_generation, commit_files=known,
+                   details_sha=details_sha, details_generation=self._details_generation,
+                   files_stash=files_stash, history_order=self._history_order,
+                   count_at=count_at, known_branches=branches,
+                   details_if_refs_changed=details_if_refs_changed, refs=self.refs,
+                   head=self._values[Refresh.HEAD])  # type: ignore[arg-type]
         relay = self._relay
         self._running = True
         self._loading_more = more
@@ -1045,12 +1051,13 @@ class _Relay(QObject):
 def _run_job(job: _Job) -> _JobResult:
     values: list[tuple[Refresh, object]] = []
     complete: bool | None = None
-    diff: dict[str, object] = {"diff_generation": job.diff_generation,
-                               "diff_wanted": job.diff is not None,
-                               "files_generation": job.files_generation,
-                               "files_wanted": job.files_sha is not None,
-                               "details_generation": job.details_generation,
-                               "details_wanted": job.details_sha is not None}
+    # What the job was asked to read; each step below adds what it read.
+    result = _JobResult(generation=job.generation, values=(),
+                        diff_generation=job.diff_generation, diff_wanted=job.diff is not None,
+                        files_generation=job.files_generation,
+                        files_wanted=job.files_sha is not None,
+                        details_generation=job.details_generation,
+                        details_wanted=job.details_sha is not None)
     notices: list[str] = []
     diverged: list[tuple[GitCommand, PullDiverged]] = []
 
@@ -1092,12 +1099,16 @@ def _run_job(job: _Job) -> _JobResult:
         if not wanted:
             continue
 
+        value: object
+
         try:
             if part is Refresh.HEAD:
-                value = job.repo.head()
-                head = value[1]
+                head_pair = job.repo.head()
+                head = head_pair[1]
+                value = head_pair
             elif part is Refresh.HISTORY:
-                value, complete = _load_history(job, head_sha())
+                history, complete = _load_history(job, head_sha())
+                value = history
             elif part is Refresh.BRANCHES:
                 value = tuple(job.repo.branches(job.known_branches))
             elif part is Refresh.COUNT:
@@ -1107,23 +1118,25 @@ def _run_job(job: _Job) -> _JobResult:
                     continue  # counted at this commit already: the value stands (RZG-154)
 
                 value = job.repo.commit_count(head) if head is not None else 0
-                diff["count_sha"] = head
+                result = dataclasses.replace(result, count_sha=head)
             else:
                 value = _load(job.repo, part)
         except Exception as exc:
-            return _JobResult(job.generation, tuple(values), complete, _error(exc, part), **diff)
+            return dataclasses.replace(result, values=tuple(values), history_complete=complete,
+                                       error=_error(exc, part))
 
         values.append((part, value))
 
+    result = dataclasses.replace(result, values=tuple(values), history_complete=complete)
     commit_files = job.commit_files
     details_sha = job.details_sha
-    loaded = dict(values)
+    parts_read = dict(values)
 
     if (details_sha is not None and job.details_if_refs_changed
-            and loaded.get(Refresh.REFS, job.refs) == job.refs
-            and loaded.get(Refresh.HEAD, job.head) == job.head):
+            and parts_read.get(Refresh.REFS, job.refs) == job.refs
+            and parts_read.get(Refresh.HEAD, job.head) == job.head):
         details_sha = None  # its %D names nothing that changed (RZG-156)
-        diff["details_wanted"] = False
+        result = dataclasses.replace(result, details_wanted=False)
 
     # One `git show` for both when they're the same commit's (RZG-156).
     both = details_sha is not None and details_sha == job.files_sha and job.files_stash is None
@@ -1135,37 +1148,36 @@ def _run_job(job: _Job) -> _JobResult:
             elif both:
                 files, details = job.repo.commit_files_and_details(job.files_sha)
                 commit_files = tuple(files)
-                diff.update(details_read=True, details=details)
+                result = dataclasses.replace(result, details_read=True, details=details)
                 details_sha = None
             else:
                 commit_files = tuple(job.repo.commit_files(job.files_sha))
         except Exception as exc:
-            return _JobResult(job.generation, tuple(values), complete,
-                              _error(exc, "the commit's files"), **diff, files_read=True)
+            return dataclasses.replace(result, error=_error(exc, "the commit's files"),
+                                       files_read=True)
 
-        diff.update(files_read=True, files=commit_files)
+        result = dataclasses.replace(result, files_read=True, files=commit_files)
 
     if details_sha is not None:
         try:
             details = job.repo.commit_details(details_sha)
         except Exception as exc:
-            return _JobResult(job.generation, tuple(values), complete,
-                              _error(exc, "the commit's details"), **diff, details_read=True)
+            return dataclasses.replace(result, error=_error(exc, "the commit's details"),
+                                       details_read=True)
 
-        diff.update(details_read=True, details=details)
+        result = dataclasses.replace(result, details_read=True, details=details)
 
     if job.diff is None:
-        return _JobResult(job.generation, tuple(values), complete, **diff)
+        return result
 
-    status = dict(values).get(Refresh.STATUS, job.status)
+    status = parts_read.get(Refresh.STATUS, job.status)
 
     try:
-        value = load_diff(job.repo, job.diff, status, commit_files)  # type: ignore[arg-type]
+        loaded_diff = load_diff(job.repo, job.diff, status, commit_files)  # type: ignore[arg-type]
     except Exception as exc:
-        return _JobResult(job.generation, tuple(values), complete, _error(exc, "the diff"),
-                          **diff, diff_read=True)
+        return dataclasses.replace(result, error=_error(exc, "the diff"), diff_read=True)
 
-    return _JobResult(job.generation, tuple(values), complete, **diff, diff_read=True, diff=value)
+    return dataclasses.replace(result, diff_read=True, diff=loaded_diff)
 
 
 def _error(exc: Exception, what: object) -> str:

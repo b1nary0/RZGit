@@ -112,7 +112,7 @@ def _install_from_settings(window: SettingsWindow) -> None:
     if any(i.running for i in window.findChildren(VSCodeExtensionInstaller)):
         return  # one at a time
 
-    command = find_vscode(str(window.prefs.value(VSCODE_COMMAND)))
+    command = find_vscode(window.prefs.value(VSCODE_COMMAND))
     VSCodeExtensionInstaller(window, command).install()  # the window keeps it
 
 

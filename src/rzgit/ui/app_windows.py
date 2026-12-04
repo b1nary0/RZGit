@@ -147,7 +147,8 @@ class AppWindows(QObject):
         if anchor is not None:
             place_beside(window, anchor)
 
-        record = _Window(window, session, watcher, worktrees, selection, actions)
+        record = _Window(window=window, session=session, watcher=watcher, worktrees=worktrees,
+                         selection=selection, actions=actions)
         self._open.append(record)
         window.closed.connect(lambda: self._on_closed(record))
         active = self._app.applicationState() == Qt.ApplicationState.ApplicationActive

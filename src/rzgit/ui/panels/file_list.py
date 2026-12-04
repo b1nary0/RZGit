@@ -15,7 +15,7 @@ each with its own folder tree; a heading is selected like a folder.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, QRect, Qt, Signal
@@ -352,10 +352,11 @@ class FileList(QWidget):
         self.count_changed.emit(len(changes))
 
     @staticmethod
-    def _tree_items(folder: FolderNode, file_item, muted: QColor) -> list[QTreeWidgetItem]:
+    def _tree_items(folder: FolderNode[Row], file_item: Callable[[FileStatus, str], QTreeWidgetItem],
+                    muted: QColor) -> list[QTreeWidgetItem]:
         """The rows of ``folder``'s contents: its folders' rows (muted, so the
         files stand out), then its files'."""
-        items = []
+        items: list[QTreeWidgetItem] = []
 
         for sub in folder.folders:
             item = QTreeWidgetItem([sub.name, ""])

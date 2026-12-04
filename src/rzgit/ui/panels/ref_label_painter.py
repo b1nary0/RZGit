@@ -148,7 +148,7 @@ class RefLabelPainter:
         if self._text_width(text, label.current) > room:
             text = QFontMetrics(font).elidedText(text, Qt.TextElideMode.ElideMiddle, room)
 
-        return Pill(x, width, text, label, label.current)
+        return Pill(x=x, width=width, text=text, label=label, bold=label.current)
 
     # ---- painting ----------------------------------------------------------
 

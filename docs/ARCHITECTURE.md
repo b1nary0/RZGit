@@ -3434,7 +3434,15 @@ on it. The README links to it at the top.
 
 - **The name** (RZG-59): the app is **RZGit**, its package `rzgit`, its command `rzgit`,
   its desktop file name `rzgit`. The text the app shows says "RZGit".
-- Type hints everywhere, with `from __future__ import annotations`.
+- Type hints everywhere, with `from __future__ import annotations`. A hint says what the
+  code does, and a checker can follow it (RZG-114):
+  - `None` ruled out by an invariant is narrowed where the value is used:
+    `assert x is not None  # why`. A Qt event used as its subclass is narrowed with
+    `assert isinstance(event, QMouseEvent)`, or the override names the subclass.
+    Our own objects are checked with `isinstance`, never read with `getattr(…, default)`.
+  - One name holds one type in a function; a value of another type gets its own name.
+  - Our dataclasses are built with keywords for every bool and for any call with more than
+    four arguments.
 - Value types are `@dataclass(frozen=True)`. State with signals is a `QObject`.
 - Signals are named `<thing>_changed` / `<thing>_occurred` and carry the new value.
 - No module-level mutable state. Constants and presets are immutable.

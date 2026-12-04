@@ -76,11 +76,12 @@ class ThemeManager(QObject):
         self._hints.colorSchemeChanged.connect(self._on_color_scheme_changed)
         # The desktop's fonts changed (or Qt filled its own in): put the theme's back.
         app.fontChanged.connect(self._on_font_changed)
-        self._mode = ThemeMode.DARK if theme.dark else ThemeMode.LIGHT
         self._colour_blind = colour_blind
-        self._current = self._variant(theme)
 
-        if mode is not None:
+        if mode is None:  # ``theme`` as given
+            self._mode = ThemeMode.DARK if theme.dark else ThemeMode.LIGHT
+            self._current = self._variant(theme)
+        else:
             self._mode = mode
             self._current = self._theme_for_mode()
 

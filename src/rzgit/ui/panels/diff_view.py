@@ -528,11 +528,11 @@ class DiffView(QPlainTextEdit):
             self.gutter.set_hover(None)
 
         if event.type() is QEvent.Type.ToolTip and self._hunk_tooltip and not self._link:
-            help_event: QHelpEvent = event  # type: ignore[assignment]
-            row = self.row_at(help_event.pos())
+            assert isinstance(event, QHelpEvent)
+            row = self.row_at(event.pos())
 
             if row is not None and row.kind is RowKind.HUNK:
-                QToolTip.showText(help_event.globalPos(), plain_tip(self._hunk_tooltip),
+                QToolTip.showText(event.globalPos(), plain_tip(self._hunk_tooltip),
                                   self.viewport())
             else:
                 QToolTip.hideText()

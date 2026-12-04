@@ -130,7 +130,7 @@ def default_anchor(panel_id: str, shown: Collection[str] | None = None) -> Ancho
                 reference = remove_panel(reference, other)[0]
 
     anchor = anchor_of(reference, panel_id) if reference is not None else None
-    return dataclasses.replace(anchor or Anchor((), None, False), area=area)
+    return dataclasses.replace(anchor or Anchor((), orientation=None, before=False), area=area)
 
 
 def matching_preset(state: LayoutState) -> str | None:

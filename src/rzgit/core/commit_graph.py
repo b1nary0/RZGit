@@ -170,8 +170,8 @@ class CommitGraph:
             lanes.pop()
             colors.pop()
 
-        return GraphRow(lane, color, self._drawn(upper), self._drawn(lower),
-                        _span(lane, upper, lower))
+        return GraphRow(lane=lane, color=color, upper=self._drawn(upper),
+                        lower=self._drawn(lower), width=_span(lane, upper, lower))
 
     def _drawn(self, lines: Iterable[Line]) -> tuple[Line, ...]:
         """The lines that are drawn (a lane below the cap), each shared, as a shared

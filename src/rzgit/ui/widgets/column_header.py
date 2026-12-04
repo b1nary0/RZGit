@@ -27,7 +27,7 @@ from collections.abc import Iterable
 
 from PySide6.QtCore import QAbstractItemModel, QEvent, QPointF, QRect, QSize, Qt, Signal
 from PySide6.QtGui import (QColor, QHelpEvent, QMouseEvent, QPainter, QPainterPath,
-                           QPaintEvent, QResizeEvent)
+                           QPaintEvent, QResizeEvent, QSinglePointEvent)
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMenu, QStyle, QToolTip, QWidget
 
 from rzgit.core.column_prefs import ColumnPrefs
@@ -414,11 +414,13 @@ class ColumnHeader(QHeaderView):
         kind = event.type()
 
         if kind == QEvent.Type.ToolTip:
-            self._show_tooltip(event)  # type: ignore[arg-type]
+            assert isinstance(event, QHelpEvent)
+            self._show_tooltip(event)
             return True
 
         if kind in (QEvent.Type.MouseMove, QEvent.Type.HoverMove, QEvent.Type.HoverEnter):
-            self._set_hover(self.logicalIndexAt(int(event.position().x())))  # type: ignore[attr-defined]
+            assert isinstance(event, QSinglePointEvent)  # a QMouseEvent or a QHoverEvent
+            self._set_hover(self.logicalIndexAt(int(event.position().x())))
         elif kind in (QEvent.Type.Leave, QEvent.Type.HoverLeave):
             self._set_hover(-1)
 

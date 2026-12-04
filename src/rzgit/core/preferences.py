@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Any, Generic, TypeVar, cast
 
 from PySide6.QtCore import QObject, Signal
 
@@ -18,19 +19,21 @@ from rzgit.core.app_settings import AppSettings
 log = logging.getLogger(__name__)
 
 Value = bool | int | float | str
+# A setting's kind. bool comes first, so a bool default makes a Setting[bool], not [int].
+T = TypeVar("T", bool, int, float, str)
 
 
 @dataclass(frozen=True)
-class Setting:
+class Setting(Generic[T]):
     """One setting: its type is its default's."""
 
     key: str  # saved as prefs/<key>
-    default: Value
+    default: T
     label: str
     page: str = "General"
-    minimum: int | float | None = None
-    maximum: int | float | None = None
-    step: int | float | None = None
+    minimum: T | None = None  # for a number: its range, and the editor's step
+    maximum: T | None = None
+    step: T | None = None
     special: str = ""  # a text field's placeholder: "Automatic"
     choices: tuple[tuple[str, str], ...] = ()  # (value, label), for a str
     # "font": a monospaced font family; "font_size": its size. Their default ("", 0)
@@ -39,18 +42,20 @@ class Setting:
     help: str = ""  # the editor's tooltip
 
     @property
-    def kind(self) -> type:
+    def kind(self) -> type[T]:
         return type(self.default)
 
-    def check(self, value: object) -> Value | None:
+    def check(self, value: object) -> T | None:
         """``value`` as this setting's type, clamped to its range; None if it isn't
         one (or isn't one of its choices)."""
         kind = self.kind
 
+        result: Value | None
+
         try:
             if kind is bool:
                 if isinstance(value, bool):
-                    result: Value = value
+                    result = value
                 elif isinstance(value, str) and value.lower() in ("true", "false"):
                     result = value.lower() == "true"
                 else:
@@ -85,13 +90,13 @@ class Setting:
         if self.choices and result not in {v for v, _label in self.choices}:
             return None
 
-        return result
+        return cast(T, result)  # each branch above made it ``kind``
 
 
-_DECLARED: dict[str, Setting] = {}
+_DECLARED: dict[str, Setting[Any]] = {}
 
 
-def declare(setting: Setting) -> Setting:
+def declare(setting: Setting[T]) -> Setting[T]:
     """Add ``setting`` to the ones the Settings window shows; returns it."""
     if setting.key in _DECLARED:
         raise ValueError(f"setting {setting.key!r} is declared twice")
@@ -102,7 +107,7 @@ def declare(setting: Setting) -> Setting:
     return setting
 
 
-def declared() -> tuple[Setting, ...]:
+def declared() -> tuple[Setting[Any], ...]:
     """Every declared setting, in declaration order."""
     return tuple(_DECLARED.values())
 
@@ -116,7 +121,7 @@ class Preferences(QObject):
         self._settings = settings
         self._values: dict[str, Value] = {}
 
-    def value(self, setting: Setting) -> Value:
+    def value(self, setting: Setting[T]) -> T:
         if setting.key not in self._values:
             raw = self._settings.pref(setting.key) if self._settings is not None else None
             value = setting.check(raw) if raw is not None else setting.default
@@ -128,9 +133,9 @@ class Preferences(QObject):
 
             self._values[setting.key] = value
 
-        return self._values[setting.key]
+        return cast(T, self._values[setting.key])  # set only from check() or the default
 
-    def set(self, setting: Setting, value: object) -> None:
+    def set(self, setting: Setting[T], value: object) -> None:
         """Save ``value`` (checked; an invalid one is ignored, logged) and emit
         ``changed`` if it is new."""
         checked = setting.check(value)
@@ -149,7 +154,7 @@ class Preferences(QObject):
 
         self.changed.emit(setting.key, checked)
 
-    def reset(self, settings: Iterable[Setting]) -> None:
+    def reset(self, settings: Iterable[Setting[Any]]) -> None:
         """Set each of ``settings`` back to its default."""
         for setting in settings:
             self.set(setting, setting.default)

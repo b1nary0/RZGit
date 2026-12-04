@@ -115,7 +115,8 @@ class LayoutState:
         """Each area normalized (see ``normalize``), with one set of seen ids: a
         panel in two areas keeps its first place. Hidden panels that are shown
         or unknown are dropped."""
-        known, seen = frozenset(known_ids), set()
+        known = frozenset(known_ids)
+        seen: set[str] = set()
         areas = {a: _normalize(t, known, seen) if t is not None else None
                  for a, t in self.areas.items()}
         hidden = {pid: a for pid, a in self.hidden.items() if pid in known and pid not in seen}
@@ -129,8 +130,11 @@ class LayoutState:
         if area is None:
             return self
 
-        tree, anchor = remove_panel(self.areas[area], panel_id)
-        anchor = dataclasses.replace(anchor or Anchor((), None, False), area=area)
+        source = self.areas[area]
+        assert source is not None  # area_of found the panel in it
+        tree, anchor = remove_panel(source, panel_id)
+        anchor = dataclasses.replace(anchor or Anchor((), orientation=None, before=False),
+                                     area=area)
         return dataclasses.replace(self.with_tree(area, tree),
                                    hidden={**self.hidden, panel_id: anchor})
 
@@ -196,16 +200,18 @@ class LayoutState:
         if source is None or area is None:
             return self
 
+        target_tree, source_tree = self.areas[area], self.areas[source]
+        assert target_tree is not None and source_tree is not None  # area_of found them there
+
         if source == area:
-            tree = self.areas[area]
-            moved = move_panel(tree, panel_id, target, zone)
-            return self if moved is tree else self.with_tree(area, moved)
+            moved = move_panel(target_tree, panel_id, target, zone)
+            return self if moved is target_tree else self.with_tree(area, moved)
 
         if panel_id == target:
             return self
 
-        rest = remove_panel(self.areas[source], panel_id)[0]
-        tree = insert_panel(self.areas[area], panel_id, zone_anchor(target, zone))
+        rest = remove_panel(source_tree, panel_id)[0]
+        tree = insert_panel(target_tree, panel_id, zone_anchor(target, zone))
         return self.with_tree(source, rest).with_tree(area, tree)
 
     def move_to_area(self, panel_id: str, area: Area) -> LayoutState:
@@ -215,7 +221,9 @@ class LayoutState:
         if source is None or source == area or self.areas[area] is not None:
             return self
 
-        rest = remove_panel(self.areas[source], panel_id)[0]
+        source_tree = self.areas[source]
+        assert source_tree is not None  # area_of found the panel in it
+        rest = remove_panel(source_tree, panel_id)[0]
         return self.with_tree(source, rest).with_tree(area, PanelNode(panel_id))
 
 
@@ -245,13 +253,13 @@ def flatten(state: LayoutState) -> LayoutNode | None:
     if sizes is not None and order[0] is Area.MAIN:
         sizes = (sizes[1], sizes[0])
 
-    body = [state.areas[a] for a in order]
+    body = [t for a in order if (t := state.areas[a]) is not None]
     below: LayoutNode | None
 
-    if all(t is not None for t in body):
+    if len(body) == len(order):
         below = SplitNode(area_orientation(state.arrangement), tuple(body), sizes)
     else:
-        below = next((t for t in body if t is not None), None)
+        below = body[0] if body else None
 
     parts = tuple(t for t in (state.areas[Area.CONTROLS], below) if t is not None)
 
@@ -361,7 +369,8 @@ def anchor_of(root: LayoutNode, panel_id: str) -> Anchor | None:
             share = round(mine / (mine + theirs), 4)
 
     orientation = parent.orientation if isinstance(parent, SplitNode) else None
-    return Anchor(tuple(panel_ids(parent.children[j])), orientation, j > i, share)
+    return Anchor(tuple(panel_ids(parent.children[j])), orientation=orientation, before=j > i,
+                  share=share)
 
 
 def remove_panel(root: LayoutNode, panel_id: str) -> tuple[LayoutNode | None, Anchor | None]:
@@ -429,8 +438,8 @@ def insert_panel(
         if a is not None and (present := [n for n in a.neighbors if n in shown]):
             return _insert(root, panel_id, a, present, make_current)
 
-    return _insert(root, panel_id, Anchor(tuple(shown), Orientation.HORIZONTAL, False), shown,
-                   make_current)
+    right_edge = Anchor(tuple(shown), orientation=Orientation.HORIZONTAL, before=False)
+    return _insert(root, panel_id, right_edge, shown, make_current)
 
 
 class DropZone(StrEnum):
@@ -467,7 +476,7 @@ def zone_anchor(target: str, zone: DropZone) -> Anchor:
     """Where a panel dropped on ``target``'s ``zone`` goes: beside it, sharing its
     space evenly, or a tab after it."""
     if zone is DropZone.CENTER:
-        return Anchor((target,), None, False)
+        return Anchor((target,), orientation=None, before=False)
 
     orientation, before = _ZONE_SPLITS[zone]
     return Anchor((target,), orientation, before, 0.5)
@@ -692,12 +701,12 @@ def from_dict(data: Any,
     if version != FORMAT_VERSION:
         raise LayoutError(f"unsupported layout version: {version!r}")
 
-    name = _field(data, "arrangement", str)
+    arrangement_name = _field(data, "arrangement", str)
 
     try:
-        arrangement = Arrangement(name)
+        arrangement = Arrangement(arrangement_name)
     except ValueError as exc:
-        raise LayoutError(f"unknown arrangement: {name!r}") from exc
+        raise LayoutError(f"unknown arrangement: {arrangement_name!r}") from exc
 
     raw = _field(data, "areas", dict)
     areas: dict[Area, LayoutNode | None] = {}
@@ -748,9 +757,10 @@ def _anchor_from_dict(data: dict[str, Any]) -> Anchor:
     if not (type(share) in (int, float) and 0 < share < 1):
         share = None
 
-    area = data.get("area")
-    area = Area(area) if area in tuple(Area) else None  # unknown: its default area
-    return Anchor(tuple(neighbors), orientation, before, share, area)
+    saved_area = data.get("area")
+    area = Area(saved_area) if saved_area in tuple(Area) else None  # unknown: its default area
+    return Anchor(tuple(neighbors), orientation=orientation, before=before, share=share,
+                  area=area)
 
 
 # ---- migration (spec §6.3) -----------------------------------------------------
@@ -783,10 +793,10 @@ def migrate_tree(root: LayoutNode, hidden: Mapping[str, Anchor],
     anchors = {}
 
     for pid, anchor in hidden.items():
-        area = default_area(pid)
+        home = default_area(pid)
 
-        if area is not None and any(default_area(n) is area for n in anchor.neighbors):
-            anchors[pid] = dataclasses.replace(anchor, area=area)
+        if home is not None and any(default_area(n) is home for n in anchor.neighbors):
+            anchors[pid] = dataclasses.replace(anchor, area=home)
 
     return LayoutState(areas, arrangement, sizes, anchors)
 

@@ -16,7 +16,7 @@ from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QWidget
 
-from rzgit.ui.panels.diff_rows import DiffRow, RowKind
+from rzgit.ui.panels.diff_rows import DiffRow, FoldKey, RowKind
 from rzgit.ui.theme.app_theme import AppTheme
 
 if TYPE_CHECKING:
@@ -117,7 +117,7 @@ class DiffGutter(QWidget):
     def mark_rect(self, top: float, height: float) -> QRect:
         return QRect(self.marks_left(), int(top), self.mark_width(), int(height))
 
-    def fold_at(self, pos: QPoint) -> object | None:
+    def fold_at(self, pos: QPoint) -> FoldKey | None:
         """The FoldKey a click at ``pos`` folds or unfolds: a fold row's, or a
         fold mark's (on the mark itself); None elsewhere."""
         for n, row, top, height in self._view.visible_rows(self.rect()):

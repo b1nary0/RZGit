@@ -24,6 +24,7 @@ class CommitFilesPanel(Panel):
     title = "Commit Files"
 
     # Built when a commit is first selected: the panel starts collapsed.
+    _layout: QVBoxLayout
     _list: FileList | None
     sort: SortMenu  # made now: the header menu has it while the list isn't built
 
@@ -31,8 +32,8 @@ class CommitFilesPanel(Panel):
         self._list = None
         self.sort = SortMenu(self.panel_id, SORTS, self.ctx.sorts, self)
         self.set_header_actions(self.sort.header_actions())
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
         self.set_collapsed(True)
         self.ctx.selection.commit_changed.connect(self._on_commit)
         self.ctx.session.commit_files_changed.connect(self._update_header)
@@ -44,7 +45,7 @@ class CommitFilesPanel(Panel):
         if commit is not None and self._list is None:
             self._list = FileList(self.ctx, FileSource.COMMIT, ([], []), self.panel_id,
                                   self.sort)
-            self.layout().addWidget(self._list)
+            self._layout.addWidget(self._list)
             self._list.ensurePolished()  # styled before its first rows (see StagedPanel)
             self._list.render()
 

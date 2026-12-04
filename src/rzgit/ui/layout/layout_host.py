@@ -254,13 +254,14 @@ class LayoutHost(QWidget):
 
             return False
 
-        if kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+        if (kind == QEvent.Type.MouseButtonPress and isinstance(event, QMouseEvent)
+                and event.button() == Qt.MouseButton.LeftButton):
             point = event.position().toPoint()
             panel_id = _drag_source(watched, point)
             index = watched.tabAt(point) if isinstance(watched, QTabBar) else -1
             self._press = (point, panel_id, index) if panel_id is not None else None
-        elif kind == QEvent.Type.MouseMove and self._press is not None \
-                and event.buttons() & Qt.MouseButton.LeftButton:
+        elif (kind == QEvent.Type.MouseMove and self._press is not None
+                and isinstance(event, QMouseEvent) and event.buttons() & Qt.MouseButton.LeftButton):
             start, panel_id, index = self._press
             pos, distance = event.position().toPoint(), QApplication.startDragDistance()
 
@@ -466,7 +467,8 @@ class LayoutHost(QWidget):
             splitter = frame.parentWidget() if isinstance(frame, PanelFrame) else None
 
             # Gone, moved into tabs, or rebuilt as it is now by an apply since.
-            if not isinstance(splitter, QSplitter) or frame.isHidden() == collapsed:
+            if (panel is None or not isinstance(frame, PanelFrame)
+                    or not isinstance(splitter, QSplitter) or frame.isHidden() == collapsed):
                 continue
 
             changes.setdefault(splitter, []).append((panel, collapsed))
@@ -670,7 +672,7 @@ class LayoutHost(QWidget):
 def _drag_source(watched: QObject, pos: QPoint) -> str | None:
     """The movable panel whose header or tab ``watched`` is (the tab at ``pos``)."""
     parent = watched.parentWidget() if isinstance(watched, QWidget) else None
-    panel: Panel | None = None
+    panel: QWidget | None = None  # a tab's page may be any widget
 
     if isinstance(parent, PanelFrame) and watched is parent.header:
         panel = parent.panel

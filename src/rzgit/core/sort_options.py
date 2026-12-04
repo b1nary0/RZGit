@@ -49,7 +49,7 @@ class GroupOption(Generic[T]):
     order: tuple[str, ...] = ()  # these groups first, in this order; then the rest by name
     last: tuple[str, ...] = ()  # these groups after all others ("Other")
 
-    def rank(self, name: str) -> tuple:
+    def rank(self, name: str) -> tuple[int | str, ...]:
         """Where the group ``name`` comes among the others."""
         if name in self.order:
             return (0, self.order.index(name))
@@ -65,7 +65,7 @@ class Group(Generic[T]):
 
     key: str  # the grouping's key, so the same name under two groupings differs
     name: str
-    items: list = field(default_factory=list)
+    items: list[T] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

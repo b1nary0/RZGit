@@ -17,8 +17,8 @@ from collections.abc import Sequence
 
 from PySide6.QtCore import (QEvent, QModelIndex, QObject, QPersistentModelIndex, QPoint, QRect, Qt,
                             QTimer)
-from PySide6.QtGui import (QBrush, QColor, QFontMetrics, QKeyEvent, QKeySequence, QMouseEvent,
-                           QPainter, QPaintEvent, QPalette, QShortcut)
+from PySide6.QtGui import (QBrush, QColor, QEnterEvent, QFontMetrics, QHoverEvent, QKeyEvent,
+                           QKeySequence, QMouseEvent, QPainter, QPaintEvent, QPalette, QShortcut)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -723,7 +723,7 @@ class _HistoryView(QTableView):
     def pinned_active(self) -> bool:
         """Uncommitted changes is drawn pinned: it exists, and the table is scrolled."""
         model = self.model()
-        return (model is not None and getattr(model, "has_uncommitted", False)
+        return (isinstance(model, HistoryModel) and model.has_uncommitted
                 and self.verticalScrollBar().value() > 0)
 
     def top_row(self) -> int:
@@ -752,7 +752,9 @@ class _HistoryView(QTableView):
     def back_to_top_wanted(self) -> bool:
         """The first commit is more than a screen above the view, or new commits
         arrived above it; never at the top."""
-        if getattr(self.model(), "filtered", False):
+        model = self.model()
+
+        if isinstance(model, HistoryModel) and model.filtered:
             return False  # off while History is filtered (RZG-88)
 
         bar = self.verticalScrollBar()
@@ -785,7 +787,7 @@ class _HistoryView(QTableView):
                  hint: QAbstractItemView.ScrollHint = QAbstractItemView.ScrollHint.EnsureVisible,
                  ) -> None:
         model = self.model()
-        pinned = model is not None and getattr(model, "has_uncommitted", False)
+        pinned = isinstance(model, HistoryModel) and model.has_uncommitted
 
         if pinned and index.isValid() and index.row() == 0:
             return  # always in view: at the top, or pinned there
@@ -826,6 +828,7 @@ class _HistoryView(QTableView):
         kind = event.type()
 
         if kind in (QEvent.Type.HoverEnter, QEvent.Type.HoverMove):
+            assert isinstance(event, QHoverEvent)
             y = int(event.position().y())
             under_pin = self.pinned.isVisible() and y < self.pinned.height()
             button = self.back_to_top
@@ -909,7 +912,7 @@ class _PinnedRow(QWidget):
 
         event.accept()
 
-    def enterEvent(self, event: QEvent) -> None:
+    def enterEvent(self, event: QEnterEvent) -> None:
         self._view._set_hover_row(0)
         super().enterEvent(event)
 

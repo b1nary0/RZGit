@@ -74,8 +74,8 @@ FOLD_KEPT = declare(Setting(
     minimum=0, maximum=100,
     help="The unchanged lines still shown on each side of a change when a stretch is folded."))
 FOLD_ON_OPEN = declare(Setting(
-    "diff/fold_on_open", False, "Fold unchanged stretches when a whole file opens",
-    page="Diff"))
+    "diff/fold_on_open", default=False,
+    label="Fold unchanged stretches when a whole file opens", page="Diff"))
 TAB_SPACES = declare(Setting(
     "diff/tab_width", TAB_WIDTH, "Tab width", page="Diff", minimum=1, maximum=16,
     help="How many spaces wide a tab is."))

@@ -1,5 +1,6 @@
 import dataclasses
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +10,7 @@ from rzgit.git.git_models import (Commit, DiffLine, DiffSource, FileStatus, Hist
                                         LineKind, Ref)
 from rzgit.git.git_models import Remotes, Worktree, WorktreeState
 from rzgit.git.repo import (GitError, Repo, canonical_path, parse_diff, parse_worktree_status,
-                                  parse_worktrees, worktree_state)
+                                  parse_worktrees, run_git, run_git_bytes, worktree_state)
 from tests.support import commit_file, git, make_branched_repo, make_repo
 
 
@@ -409,6 +410,37 @@ class ParseDiffTests(unittest.TestCase):
         raw = (b"diff --git a/x b/y\nsimilarity index 90%\n"
                b'rename from "sp\\303\\251cial.txt"\nrename to y\n')
         self.assertEqual(parse_diff(raw, "y").old_path, "sp\u00e9cial.txt")
+
+
+class RunGitTests(unittest.TestCase):
+    """git's stdin: closed with no input, so git never waits on the app's terminal;
+    the input as it is, otherwise."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.calls = []
+        real = subprocess.run
+
+        def spy(*args, **kwargs):
+            self.calls.append(kwargs)
+            return real(*args, **kwargs)
+
+        patcher = mock.patch("rzgit.git.repo.subprocess.run", side_effect=spy)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_no_input_closes_stdin(self):
+        run_git(self.tmp, "--version")
+        self.assertIs(self.calls[-1]["stdin"], subprocess.DEVNULL)
+        self.assertIsNone(self.calls[-1]["input"])
+
+    def test_input_is_written(self):
+        out = run_git(self.tmp, "hash-object", "--stdin", input="caf\udce9\n")
+        self.assertEqual(self.calls[-1]["input"], b"caf\xe9\n")  # as it came from git
+        self.assertIsNone(self.calls[-1]["stdin"])
+        self.assertEqual(out.strip(), run_git_bytes(self.tmp, "hash-object", "--stdin",
+                                                    input=b"caf\xe9\n").decode().strip())
 
 
 class RepoCommandTests(unittest.TestCase):

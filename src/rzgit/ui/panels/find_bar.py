@@ -86,8 +86,8 @@ class FindBar(QWidget):
         self.keep.toggled.connect(self._remember)
 
     def query(self) -> FindQuery:
-        return FindQuery(self.field.text(), self.case.isChecked(), self.word.isChecked(),
-                         self.regex.isChecked())
+        return FindQuery(self.field.text(), case=self.case.isChecked(),
+                         word=self.word.isChecked(), regex=self.regex.isChecked())
 
     def open(self, text: str | None = None) -> None:
         """Show the bar and focus the field, all of it selected; with ``text``, fill
@@ -148,12 +148,12 @@ class FindBar(QWidget):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self.field and event.type() is QEvent.Type.KeyPress:
-            key_event: QKeyEvent = event  # type: ignore[assignment]
-            key = key_event.key()
+            assert isinstance(event, QKeyEvent)
+            key = event.key()
 
             if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 if not self.flush():  # a waiting search goes to the first match itself
-                    shift = key_event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                    shift = event.modifiers() & Qt.KeyboardModifier.ShiftModifier
                     (self.previous_requested if shift else self.next_requested).emit()
 
                 return True

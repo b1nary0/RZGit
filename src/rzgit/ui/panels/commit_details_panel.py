@@ -71,7 +71,9 @@ class CommitDetailsPanel(Panel):
     title = "Commit Details"
 
     # Built when a commit is first selected: the panel starts collapsed.
+    _layout: QVBoxLayout
     _content: QWidget | None  # holds the segments, in one stack or two
+    _content_box: QHBoxLayout  # _content's
     _stacks: tuple[PanelSegments, ...]  # (all three) narrow; (message, details) wide
     _wide: bool
     _placeholder: QLabel
@@ -94,12 +96,12 @@ class CommitDetailsPanel(Panel):
     def _setup(self) -> None:
         self._content = None
         self._parents = []
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
         self._placeholder = QLabel(NO_COMMIT)
         self._placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         set_role(self._placeholder, Role.PLACEHOLDER)
-        layout.addWidget(self._placeholder)
+        self._layout.addWidget(self._placeholder)
         self.set_collapsed(True)
         self.ctx.selection.commit_changed.connect(self._on_commit)
         self.ctx.session.commit_details_changed.connect(self._render)
@@ -182,12 +184,12 @@ class CommitDetailsPanel(Panel):
         self._summary_segment = summary
         self._details_segment = PanelSegment(details, header=DETAILS)
         self._content = QWidget()
-        box = QHBoxLayout(self._content)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(0)
+        self._content_box = QHBoxLayout(self._content)
+        self._content_box.setContentsMargins(0, 0, 0, 0)
+        self._content_box.setSpacing(0)
         self._stacks = ()
         self._arrange(self._likely_width() > WIDE)
-        self.layout().addWidget(self._content)
+        self._layout.addWidget(self._content)
         self.apply_theme(self.ctx.theme.current)
 
     @property
@@ -207,8 +209,7 @@ class CommitDetailsPanel(Panel):
             return
 
         self._wide = wide
-        assert self._content is not None
-        box = self._content.layout()
+        box = self._content_box
 
         for old in self._stacks:
             box.removeWidget(old)

@@ -12,6 +12,7 @@ import logging
 import os
 import time
 from collections.abc import Callable
+from typing import Any, TypeVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +24,10 @@ from rzgit.core.repo_session import Refresh, RepoSession
 from rzgit.git.repo import GitError, Repo
 
 log = logging.getLogger(__name__)
+
+R = TypeVar("R")  # a background task's result
+# What a task sends back: its generation, its done, and its result or error.
+_TaskDone = tuple[int, Callable[[Any], None], object, Exception | None]
 
 # refs/stash is rewritten by every stash change, dropping an older one too.
 REF_PARTS = Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY | Refresh.STASHES | Refresh.COUNT
@@ -517,11 +522,14 @@ class RepoWatcher(QObject):
 
     # ---- background tasks (read-only git, so they can't clash with the session) --
 
-    def _start_task(self, work: Callable[[], object], done: Callable[[object], None]) -> None:
+    def _start_task(self, work: Callable[[], R], done: Callable[[R], None]) -> None:
         generation, relay = self._generation, self._relay
         self._tasks += 1
 
         def run() -> None:
+            result: R | None
+            error: Exception | None
+
             try:
                 result, error = work(), None
             except (GitError, OSError) as exc:
@@ -534,7 +542,7 @@ class RepoWatcher(QObject):
 
         self._pool.start(run)
 
-    def _on_task_done(self, payload: tuple) -> None:
+    def _on_task_done(self, payload: _TaskDone) -> None:
         generation, done, result, error = payload
         self._tasks -= 1
 
@@ -568,8 +576,9 @@ def _build(repo: Repo, max_folders: int) -> _WatchSet:
             folder = folder.rpartition("/")[0]
 
     worktree = tuple(sorted(folders)) if len(folders) <= max_folders else None
-    return _WatchSet(str(git_dir), str(common_dir), tuple(dict.fromkeys(git_folders)),
-                     worktree, frozenset(files) | frozenset(folders))
+    return _WatchSet(git_dir=str(git_dir), common_dir=str(common_dir),
+                     git_folders=tuple(dict.fromkeys(git_folders)), worktree=worktree,
+                     known=frozenset(files) | frozenset(folders))
 
 
 def _check(repo: Repo | None, unknown: tuple[str, ...], new: tuple[str, ...],

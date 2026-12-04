@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtGui import QFont, QFontDatabase, QFontInfo
+from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -144,16 +144,16 @@ class SettingsWindow(QWidget):
         frame_layout.setContentsMargins(12, 12, 12, 12)
         frame_layout.addWidget(self._stack)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        self.restore_button = buttons.addButton(RESTORE, QDialogButtonBox.ButtonRole.ResetRole)
+        button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        self.restore_button = button_box.addButton(RESTORE, QDialogButtonBox.ButtonRole.ResetRole)
         self.restore_button.clicked.connect(self.restore_defaults)
-        buttons.rejected.connect(self.close)
+        button_box.rejected.connect(self.close)
         body = QHBoxLayout()
         body.addWidget(self.page_list)
         body.addWidget(self.page_frame, 1)
         layout = QVBoxLayout(self)
         layout.addLayout(body, 1)
-        layout.addWidget(buttons)
+        layout.addWidget(button_box)
         self.resize(640, 400)
 
         prefs.changed.connect(self._on_pref_changed)
@@ -330,7 +330,11 @@ class SettingsWindow(QWidget):
                 index = editor.count() - 1
 
             editor.setCurrentIndex(index)
-        elif isinstance(editor, (QSpinBox, QDoubleSpinBox)):
+        elif isinstance(editor, QSpinBox):
+            assert isinstance(value, int)  # an int setting's
+            editor.setValue(value)
+        elif isinstance(editor, QDoubleSpinBox):
+            assert isinstance(value, (int, float))  # a float setting's
             editor.setValue(value)
         elif isinstance(editor, QLineEdit) and editor.text() != value:
             editor.setText(str(value))
@@ -362,7 +366,7 @@ class SettingsWindow(QWidget):
             if setting.editor in ("font", "font_size") and setting.key in self.editors:
                 self._show_value(setting, self.editors[setting.key])
 
-    def showEvent(self, event) -> None:
+    def showEvent(self, event: QShowEvent) -> None:
         self._show_theme()  # the View menu may have changed it meanwhile
         super().showEvent(event)
 

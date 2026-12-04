@@ -416,10 +416,10 @@ class AppActions(QObject):
         if pulling:
             _set_text(self.pull, PULLING_TEXT)
             self.pull.setToolTip("Pulling… Click to cancel")
-        elif can_pull:
-            behind = branch.behind  # type: ignore[union-attr]
+        elif can_pull and branch is not None:
+            behind = branch.behind
             _set_text(self.pull, PULL_TEXT, f"↓{behind}" if behind else "")
-            self.pull.setToolTip(plain_tip(f"Pull {branch.upstream} into {branch.name}"))  # type: ignore[union-attr]
+            self.pull.setToolTip(plain_tip(f"Pull {branch.upstream} into {branch.name}"))
         else:
             _set_text(self.pull, PULL_TEXT)
             self.pull.setToolTip("Pull: the current branch has no upstream")
@@ -442,9 +442,9 @@ class AppActions(QObject):
             ahead = branch.ahead
             _set_text(self.push, PUSH_TEXT, f"↑{ahead}" if ahead else "")
             self.push.setToolTip(plain_tip(f"Push {branch.name} to {branch.upstream}"))
-        elif can_push:
+        elif can_push and branch is not None:
             _set_text(self.push, PUSH_TEXT)
-            self.push.setToolTip(plain_tip(f"Push {branch.name} to a remote and track it"))  # type: ignore[union-attr]
+            self.push.setToolTip(plain_tip(f"Push {branch.name} to a remote and track it"))
         else:
             _set_text(self.push, PUSH_TEXT)
             self.push.setToolTip("Push: no remote, or no branch with commits")

@@ -256,8 +256,8 @@ def fold(rows: Sequence[DiffRow], found: Sequence[Stretch], folded: Collection[F
 
 def _rows(line: DiffLine, hunk: int, index: int) -> list[DiffRow]:
     text = line.text.translate(_VISIBLE)
-    row = DiffRow(_KINDS[line.kind], text, line.old_no, line.new_no, hunk, index,
-                  raw=None if text == line.text else line.text)
+    row = DiffRow(kind=_KINDS[line.kind], text=text, old_no=line.old_no, new_no=line.new_no,
+                  hunk=hunk, line=index, raw=None if text == line.text else line.text)
     return [row, _NOTE] if line.no_newline else [row]
 
 

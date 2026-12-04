@@ -61,7 +61,7 @@ class InotifyEvent:
         return bool(self.mask & (IN_DELETE | IN_MOVED_FROM))
 
 
-def _libc():
+def _libc() -> ctypes.CDLL | None:
     try:
         libc = ctypes.CDLL(None, use_errno=True)
         libc.inotify_init1  # noqa: B018 (raises AttributeError off Linux)
@@ -120,6 +120,7 @@ class InotifyWatcher(QObject):
         if folder in self._wds:
             return True
 
+        assert self._libc is not None  # available: libc loaded and inotify started
         wd = self._libc.inotify_add_watch(self._fd, os.fsencode(folder), _MASK)
 
         if wd < 0:
@@ -146,6 +147,7 @@ class InotifyWatcher(QObject):
             return
 
         del self._folders[wd]
+        assert self._libc is not None  # a folder is watched only through it
         self._libc.inotify_rm_watch(self._fd, wd)  # fails harmlessly if it's gone
 
     def clear(self) -> None:

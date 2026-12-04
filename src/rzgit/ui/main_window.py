@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from rzgit.core.app_settings import AppSettings
-from rzgit.core.network_worker import NetworkKind
+from rzgit.core.network_worker import NetworkCommand, NetworkKind
 from rzgit.core.selection import FileSource
 from rzgit.git.git_models import Commit, FileDiff, LastCommit
 from rzgit.git.repo import GitError, Repo
@@ -196,8 +196,8 @@ class MainWindow(QMainWindow):
 
     # ---- behaviour ----------------------------------------------------
 
-    def _on_network_changed(self, command: object) -> None:
-        kind = getattr(command, "kind", None)
+    def _on_network_changed(self, command: NetworkCommand | None) -> None:
+        kind = command.kind if command is not None else NetworkKind.FETCH  # hidden then
         self._network_label.setText({NetworkKind.PULL: "Pulling…",
                                      NetworkKind.PUSH: "Pushing…"}.get(kind, "Fetching…"))
         self._network_label.setVisible(command is not None)

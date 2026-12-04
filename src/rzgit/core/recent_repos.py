@@ -38,7 +38,7 @@ class RecentRepos(QObject):
         super().__init__(parent)
         self._settings = settings
         self._clock = clock
-        self._entries: list[_Entry] = self._load() if settings is not None else []
+        self._entries: list[_Entry] = self._load(settings) if settings is not None else []
 
     # ---- reading ---------------------------------------------------------------
 
@@ -87,11 +87,11 @@ class RecentRepos(QObject):
 
         self.changed.emit()
 
-    def _load(self) -> list[_Entry]:
+    def _load(self, settings: AppSettings) -> list[_Entry]:
         entries: list[_Entry] = []
         seen: set[Path] = set()
 
-        for raw in self._settings.recent_repos:
+        for raw in settings.recent_repos:
             entry = _parse(raw)
 
             if entry is None:

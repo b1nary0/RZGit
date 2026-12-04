@@ -18,6 +18,7 @@ import subprocess
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -188,8 +189,10 @@ class _Process:
                 self._kill()
 
     def _kill(self) -> None:
+        assert self._popen is not None  # both callers kill only an attached git
+
         try:  # the group: git, and the ssh or https helper it started
-            os.killpg(self._popen.pid, signal.SIGTERM)  # type: ignore[union-attr]
+            os.killpg(self._popen.pid, signal.SIGTERM)
         except (ProcessLookupError, PermissionError):
             pass  # already gone
 
@@ -200,12 +203,13 @@ def _run(repo: Repo, command: NetworkCommand, process: _Process,
     try:
         popen = repo.start_network_git(*command.git_args(repo))
     except GitError as exc:
-        return NetworkResult(command, False, error=str(exc))
+        return NetworkResult(command, ok=False, error=str(exc))
     except Exception as exc:  # a bug must not leave Fetch, Pull and Push blocked (spec §4.1)
         log.exception("Starting %s failed", command.kind, exc_info=exc)
-        return NetworkResult(command, False, error=f"Unexpected error: {exc}")
+        return NetworkResult(command, ok=False, error=f"Unexpected error: {exc}")
 
     process.attach(popen)
+    assert popen.stdout is not None  # start_network_git pipes it
 
     try:
         lines = _read(popen, lambda line: relay.progress.emit(command, line))
@@ -214,15 +218,15 @@ def _run(repo: Repo, command: NetworkCommand, process: _Process,
         log.exception("Running %s failed", command.kind, exc_info=exc)
         popen.kill()
         popen.wait()
-        return NetworkResult(command, False, error=f"Unexpected error: {exc}")
+        return NetworkResult(command, ok=False, error=f"Unexpected error: {exc}")
     finally:
         process.end()
-        popen.stdout.close()  # type: ignore[union-attr]
+        popen.stdout.close()
 
     if process.cancelled:
-        return NetworkResult(command, False, cancelled=True)
+        return NetworkResult(command, ok=False, cancelled=True)
     if code == 0:
-        return NetworkResult(command, True)
+        return NetworkResult(command, ok=True)
 
     error = error_message(lines, f"git {command.kind} failed ({code})")
 
@@ -230,7 +234,7 @@ def _run(repo: Repo, command: NetworkCommand, process: _Process,
         error = (f"{command.remote} has commits that {command.branch} doesn't. "
                  f"Pull first, then push.\n\n{error}")
 
-    return NetworkResult(command, False, error=error)
+    return NetworkResult(command, ok=False, error=error)
 
 
 def push_rejected(lines: list[str]) -> bool:
@@ -246,13 +250,14 @@ MAX_LINE_LENGTH = 1_000
 _LINE_ENDS = re.compile(r"([\r\n])")
 
 
-def _read(popen: subprocess.Popen[bytes], progress) -> list[str]:
+def _read(popen: subprocess.Popen[bytes], progress: Callable[[str], None]) -> list[str]:
     """Read git's output to its end; send its latest line through ``progress``,
     at most every PROGRESS_INTERVAL. Returns its last ``MAX_LINES`` lines that end
     in a newline (and the last one, if it doesn't), not those ending in ``\\r``,
     each cut at ``MAX_LINE_LENGTH`` characters. One pass: each chunk is read once."""
+    assert popen.stdout is not None  # start_network_git pipes it
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
-    fd = popen.stdout.fileno()  # type: ignore[union-attr]
+    fd = popen.stdout.fileno()
     lines: deque[str] = deque(maxlen=MAX_LINES)
     line = ""  # the line being read, cut
     sent = 0.0
