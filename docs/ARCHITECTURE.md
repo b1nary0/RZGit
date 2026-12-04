@@ -891,7 +891,12 @@ class RepoWatcher(QObject):
   | `*.lock`, `objects/`, logs, anything else in `.git` | nothing |
 
   A working tree name the last listing didn't have is checked with `git check-ignore`
-  (`Repo.ignored`) in the background first, so an ignored file causes no refresh. A new
+  (`Repo.ignored`) in the background first, so an ignored file causes no refresh. A name
+  found ignored is remembered (RZG-157), so an ignored file written again and again (a
+  swap file, a log) costs no task and no `check-ignore`. The remembered names are
+  forgotten when a `.gitignore` changes (the rebuild), on an `index` change (`git add -f`
+  makes an ignored file tracked), on a `config` change (`core.excludesFile`), with another
+  repository, and when there are more than 10,000 of them. A new
   folder that isn't ignored is walked (pruning ignored subfolders) and watched. A folder
   moved or deleted stops being watched, with every watched folder under it. The watched
   folders are kept as a parent → children index, so that costs the folder's own subtree,

@@ -41,6 +41,7 @@ _RECOUNT_REFS = frozenset({"replace"})
 # Written by a fetch or a push, whose own refresh covers them when it ends (§4.1).
 _NETWORK_REFS = frozenset({"remotes", "tags"})
 _WRITES_WORKTREE = frozenset({CommandKind.DISCARD, CommandKind.DISCARD_LINES})
+_MAX_IGNORED = 10_000  # ignored names remembered at most (RZG-157)
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class _CheckResult:
     kept: frozenset[str]  # new names git doesn't ignore
     folders: tuple[str, ...]  # new folders git doesn't ignore, with their subfolders
     watch_set: _WatchSet | None  # rebuilt, if asked
+    ignored: frozenset[str] = frozenset()  # names and new folders git ignores (RZG-157)
 
 
 class _FolderTree:
@@ -160,6 +162,10 @@ class RepoWatcher(QObject):
         self._git_folders: set[str] = set()  # absolute
         self._worktree = _FolderTree()  # relative folders watched
         self._known: set[str] = set()
+        # Names check-ignore found ignored: not checked again until a rule may have
+        # changed (RZG-157).
+        self._ignored: set[str] = set()
+        self._ignored_clears = 0  # a check's ignored names are kept only if none came since
         self._polling = False
         self._active = False
         self._was_active = False
@@ -232,6 +238,7 @@ class RepoWatcher(QObject):
         self._git_folders.clear()
         self._worktree.clear()
         self._known.clear()
+        self._forget_ignored()
         self._parts = Refresh(0)
         self._recount = False
         self._unknown.clear()
@@ -257,6 +264,7 @@ class RepoWatcher(QObject):
 
         self._git_folders = {f for f in ws.git_folders if self._inotify.add(f)}
         self._known = set(ws.known)
+        self._forget_ignored()  # built afresh: a .gitignore may have changed
         wanted = set(ws.worktree or ())
 
         for rel in [r for r in self._worktree if r not in wanted]:
@@ -378,12 +386,14 @@ class RepoWatcher(QObject):
             recount = namespace in _RECOUNT_REFS
         elif name == "index":
             parts = Refresh.STATUS
+            self._forget_ignored()  # `git add -f` may have made an ignored file tracked
         elif name in _REF_FILES:
             parts = REF_PARTS
         elif name == "shallow":  # a shallow clone deepened: grafts change what HEAD reaches
             parts, recount = REF_PARTS, True
         elif name == "config":  # remotes and upstreams (spec §4.3)
             parts = Refresh.BRANCHES | Refresh.REMOTES
+            self._forget_ignored()  # core.excludesFile may have changed
         else:
             return False  # locks, logs, FETCH_HEAD, objects/…
 
@@ -425,6 +435,9 @@ class RepoWatcher(QObject):
                 return True
 
             if event.appeared:
+                if rel in self._ignored:
+                    return False  # found ignored before (RZG-157)
+
                 self._new_folders.add(rel)
                 return True
 
@@ -432,6 +445,8 @@ class RepoWatcher(QObject):
 
         if name == ".gitignore":
             self._rebuild = True
+        elif rel in self._ignored:
+            return False  # found ignored before: no task, no check-ignore (RZG-157)
 
         if rel in self._known:
             self._parts |= Refresh.STATUS
@@ -468,11 +483,17 @@ class RepoWatcher(QObject):
 
             return
 
-        repo, max_folders = self._repo, self._max_folders
+        repo, max_folders, clears = self._repo, self._max_folders, self._ignored_clears
         self._start_task(lambda: _check(repo, unknown, new, rebuild, max_folders),
-                         lambda result: self._apply_check(result, parts, recount))
+                         lambda result: self._apply_check(result, parts, recount, clears))
 
-    def _apply_check(self, result: _CheckResult, parts: Refresh, recount: bool = False) -> None:
+    def _forget_ignored(self) -> None:
+        """Check every name again: a rule may have changed (RZG-157)."""
+        self._ignored.clear()
+        self._ignored_clears += 1
+
+    def _apply_check(self, result: _CheckResult, parts: Refresh, recount: bool = False,
+                     clears: int = -1) -> None:
         if result.watch_set is not None:
             self._apply_watch_set(result.watch_set)
         elif not self._polling:
@@ -481,6 +502,12 @@ class RepoWatcher(QObject):
                     break
 
         self._known |= result.kept | set(result.folders)
+
+        if clears == self._ignored_clears:  # no rule changed while it ran
+            if len(self._ignored) + len(result.ignored) > _MAX_IGNORED:
+                self._ignored.clear()  # endless temp names: start over rather than grow
+
+            self._ignored |= result.ignored
 
         if result.kept or result.folders or result.watch_set is not None:
             parts |= Refresh.STATUS
@@ -567,7 +594,7 @@ def _check(repo: Repo | None, unknown: tuple[str, ...], new: tuple[str, ...],
         level = [c for c in children if c not in skip]
 
     watch_set = _build(repo, max_folders) if rebuild else None
-    return _CheckResult(kept, tuple(folders), watch_set)
+    return _CheckResult(kept, tuple(folders), watch_set, frozenset(ignored))
 
 
 def _subfolders(root: Path, folder: str) -> list[str]:

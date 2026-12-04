@@ -159,6 +159,80 @@ class RepoWatcherTests(unittest.TestCase):
         self.settle()
         self.assertEqual(self.status_paths(), ["src/new.txt"])
 
+    def checked(self, call):
+        """The names ``Repo.ignored`` (``check-ignore``) is asked about while ``call`` runs
+        and the watcher settles."""
+        asked = []
+        real = repo_watcher.Repo.ignored
+
+        def spy(repo, paths):
+            asked.extend(paths)
+            return real(repo, paths)
+
+        with mock.patch.object(repo_watcher.Repo, "ignored", spy):
+            call()
+            self.settle()
+
+        return asked
+
+    def test_an_ignored_name_is_checked_once(self):
+        # RZG-157: a swap file or a log written again and again.
+        write = lambda text: (self.path / "src" / "x.o").write_text(text)  # noqa: E731
+        self.assertEqual(self.checked(lambda: write("1")), ["src/x.o"])
+        self.assertEqual(self.checked(lambda: write("2")), [])
+        self.assertEqual(self.calls, [])
+
+    def test_a_new_file_git_keeps_counts_every_time(self):
+        for text in ("1", "2"):
+            self.calls.clear()
+            (self.path / "src" / "new.txt").write_text(text)
+            self.settle()
+            self.assertIn(Refresh.STATUS, self.calls, text)
+
+    def test_a_forced_add_makes_it_count_again(self):
+        (self.path / "src" / "x.o").write_text("1")
+        self.settle()
+        git(self.path, "add", "-f", "src/x.o")  # an index change
+        self.settle()
+        self.calls.clear()
+        (self.path / "src" / "x.o").write_text("2")
+        self.settle()
+        self.assertIn(Refresh.STATUS, self.calls)
+
+    def test_a_changed_gitignore_checks_it_again(self):
+        (self.path / "src" / "x.o").write_text("1")
+        self.settle()
+        (self.path / ".gitignore").write_text("build/\n")  # *.o no longer ignored
+        self.settle()
+        self.calls.clear()
+        (self.path / "src" / "x.o").write_text("2")
+        self.settle()
+        self.assertIn(Refresh.STATUS, self.calls)
+
+    def test_a_config_change_forgets_them(self):
+        (self.path / "src" / "x.o").write_text("1")
+        self.settle()
+        self.assertEqual(self.watcher._ignored, {"src/x.o"})
+        git(self.path, "config", "core.excludesFile", str(self.path / "excludes"))
+        self.settle()
+        self.assertEqual(self.watcher._ignored, set())
+
+    def test_a_check_that_ran_across_a_rule_change_isnt_remembered(self):
+        clears = self.watcher._ignored_clears
+        self.watcher._forget_ignored()  # e.g. a `git add -f` while it ran
+        result = repo_watcher._CheckResult(frozenset(), (), None, frozenset({"src/x.o"}))
+        self.watcher._apply_check(result, Refresh(0), False, clears)
+        self.assertEqual(self.watcher._ignored, set())
+        self.watcher._apply_check(result, Refresh(0), False, self.watcher._ignored_clears)
+        self.assertEqual(self.watcher._ignored, {"src/x.o"})
+
+    def test_at_most_so_many_ignored_names_are_remembered(self):
+        with mock.patch.object(repo_watcher, "_MAX_IGNORED", 2):
+            for n in range(5):
+                (self.path / "src" / f"t{n}.o").write_text("x")
+                self.settle()
+                self.assertLessEqual(len(self.watcher._ignored), 2)
+
     def test_new_folders_are_watched(self):
         (self.path / "n" / "m").mkdir(parents=True)
         self.settle()
