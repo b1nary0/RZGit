@@ -7,7 +7,7 @@ from unittest import mock
 
 from rzgit.git.git_models import (Commit, DiffLine, DiffSource, FileStatus, HistoryOrder,
                                         LineKind, Ref)
-from rzgit.git.git_models import Worktree, WorktreeState
+from rzgit.git.git_models import Remotes, Worktree, WorktreeState
 from rzgit.git.repo import (GitError, Repo, canonical_path, parse_diff, parse_worktree_status,
                                   parse_worktrees, worktree_state)
 from tests.support import commit_file, git, make_branched_repo, make_repo
@@ -354,9 +354,17 @@ class RepoCommitFilesTests(unittest.TestCase):
     def head(self):
         return git(self.path, "rev-parse", "HEAD").strip()
 
+    def files(self):
+        """HEAD's files; read together with its details (RZG-156), they're the same."""
+        sha = self.head()
+        files = self.repo.commit_files(sha)
+        self.assertEqual(self.repo.commit_files_and_details(sha),
+                         (files, self.repo.commit_details(sha)))
+        return files
+
     def test_the_first_commit_is_compared_with_nothing(self):
         commit_file(self.path, "a.txt", "1\n", "first")
-        self.assertEqual(self.repo.commit_files(self.head()), [FileStatus("A", " ", "a.txt")])
+        self.assertEqual(self.files(), [FileStatus("A", " ", "a.txt")])
 
     def test_modified_deleted_added_and_renamed(self):
         commit_file(self.path, "a.txt", "1\n", "first")
@@ -368,7 +376,7 @@ class RepoCommitFilesTests(unittest.TestCase):
         (self.path / "n.txt").write_text("n\n")
         git(self.path, "add", "-A")
         git(self.path, "commit", "-m", "many")
-        self.assertEqual(sorted(self.repo.commit_files(self.head()), key=lambda f: f.path), [
+        self.assertEqual(sorted(self.files(), key=lambda f: f.path), [
             FileStatus("M", " ", "a.txt"),
             FileStatus("D", " ", "gone.txt"),
             FileStatus("A", " ", "n.txt"),
@@ -382,12 +390,12 @@ class RepoCommitFilesTests(unittest.TestCase):
         git(self.path, "checkout", "-q", "main")
         commit_file(self.path, "main.txt", "m\n", "on main")
         git(self.path, "merge", "-q", "--no-edit", "side")
-        self.assertEqual(self.repo.commit_files(self.head()), [FileStatus("A", " ", "side.txt")])
+        self.assertEqual(self.files(), [FileStatus("A", " ", "side.txt")])
 
     def test_an_empty_commit_changed_nothing(self):
         commit_file(self.path, "a.txt", "1\n", "first")
         git(self.path, "commit", "-q", "--allow-empty", "-m", "empty")
-        self.assertEqual(self.repo.commit_files(self.head()), [])
+        self.assertEqual(self.files(), [])
 
 
 class ParseDiffTests(unittest.TestCase):
@@ -468,6 +476,50 @@ class RepoCommandTests(unittest.TestCase):
 
         with self.assertRaises(GitError):
             self.repo.stage(["no-such-file"])
+
+
+class RepoOneProcessTests(unittest.TestCase):
+    """Reads that took two git processes, in one (RZG-156)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = make_repo(Path(self._tmp.name) / "repo")
+        self.repo = Repo(self.path)
+
+    def test_head_is_the_branch_and_the_commit(self):
+        self.assertEqual(self.repo.head(), ("main", None))  # before the first commit
+        commit_file(self.path, "a.txt", "1", "first")
+        sha = git(self.path, "rev-parse", "HEAD").strip()
+        (self.path / "HEAD").write_text("a file named HEAD")
+        self.assertEqual(self.repo.head(), ("main", sha))
+        git(self.path, "checkout", "-q", "--detach")
+        self.assertEqual(self.repo.head(), (None, sha))
+        self.assertEqual(self.repo.head(), (self.repo.current_branch(), self.repo.head_sha()))
+
+    def test_log_from_a_sha_already_read(self):
+        commit_file(self.path, "a.txt", "1", "first")
+        commit_file(self.path, "a.txt", "2", "second")
+        self.assertEqual(self.repo.log(head=self.repo.head_sha()), self.repo.log())
+
+    def test_the_remotes_and_push_default_as_git_remote_lists_them(self):
+        self.assertEqual(self.repo.remotes_config(), Remotes((), None))
+
+        for key, value in (("remote.zz.url", "https://example.invalid/z.git"),
+                           ("remote.my.dotted.url", "https://example.invalid/d.git"),
+                           ("remote.Fetch-Only.fetch", "+refs/heads/*:refs/remotes/f/*"),
+                           ("remote.origin.url", "https://example.invalid/o.git"),
+                           ("remote.pushDefault", "zz")):
+            git(self.path, "config", key, value)
+
+        remotes = self.repo.remotes_config()
+        self.assertEqual(remotes, Remotes(("Fetch-Only", "my.dotted", "origin", "zz"), "zz"))
+        self.assertEqual(list(remotes.names), self.repo.remotes())
+        self.assertEqual(remotes.push_default, self.repo.push_default())
+
+    def test_git_dirs_need_no_git(self):
+        with mock.patch.object(self.repo, "git", side_effect=AssertionError("ran git")):
+            self.assertEqual(self.repo.git_dirs(), (self.repo.root / ".git",) * 2)
 
 
 class RepoCommitDetailsTests(unittest.TestCase):

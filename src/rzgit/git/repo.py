@@ -29,6 +29,7 @@ from rzgit.git.git_models import (
     LastCommit,
     LineKind,
     Ref,
+    Remotes,
     Stash,
     Worktree,
     WorktreeState,
@@ -208,6 +209,45 @@ def _ahead_behind(upstream: str, track: str) -> tuple[int | None, int | None]:
     return int(counts.get("ahead", 0)), int(counts.get("behind", 0))
 
 
+# A commit's details (spec §4.1): ``_details`` reads these 10 NUL-separated fields.
+_DETAILS_FORMAT = "%x00".join(("%H", "%P", "%an", "%ae", "%aI", "%cn", "%ce", "%cI", "%D", "%B"))
+
+
+def _details(fields: list[str]) -> CommitDetails:
+    """A ``CommitDetails`` from the 10 fields of ``_DETAILS_FORMAT``."""
+    full, parents, an, ae, ad, cn, ce, cd, refs, message = fields
+    return CommitDetails(
+        full, tuple(parents.split()), display_text(an), display_text(ae),
+        datetime.fromisoformat(ad), display_text(cn), display_text(ce),
+        datetime.fromisoformat(cd), tuple(r for r in refs.split(", ") if r),
+        display_text(message.rstrip("\n"), MESSAGE_LIMIT))
+
+
+def _name_status(fields: list[str]) -> list[FileStatus]:
+    """``--name-status -z`` output, split at its NULs, as ``FileStatus`` rows: like a
+    staged change, a code in ``index`` and " " in ``worktree``."""
+    result = []
+    i = 0
+
+    while i < len(fields):
+        code = fields[i].strip()
+        i += 1
+
+        if not code:
+            continue
+
+        if code[0] in "RC":  # R100 old new
+            orig, path = fields[i], fields[i + 1]
+            i += 2
+        else:
+            orig, path = None, fields[i]
+            i += 1
+
+        result.append(FileStatus(code[0], " ", path, orig))
+
+    return result
+
+
 def merged_key(branches: Sequence[Branch]) -> tuple[str, tuple[tuple[str, str | None], ...]] | None:
     """What every ``Branch.merged`` depends on: the current branch, so HEAD's commit, and
     each branch's tip. None without a current branch (HEAD detached or unborn)."""
@@ -333,6 +373,7 @@ class Repo:
         self.root = canonical_path(top)
         git_dir, common_dir = canonical_path(git_dir), canonical_path(common_dir)
         linked = git_dir != common_dir
+        self.git_dir = git_dir  # this worktree's: HEAD, index
         self.common_dir = common_dir  # shared by every worktree of the repository
         self.worktree_name = git_dir.name if linked else self.root.name
         self.main_root = (common_dir.parent if linked and common_dir.name == ".git"
@@ -365,6 +406,21 @@ class Repo:
                 return None
 
             raise
+
+    def head(self) -> tuple[str | None, str | None]:
+        """HEAD's branch (None if detached) and commit (None before the first), in one
+        process (RZG-156). Before the first commit ``rev-parse`` can't resolve HEAD, so
+        the branch comes from ``symbolic-ref`` then."""
+        try:
+            out = self.git("rev-parse", "HEAD", "--symbolic-full-name", "HEAD", "--")
+        except GitError as exc:
+            if exc.returncode != 128 or self.head_sha() is not None:
+                raise
+
+            return self.current_branch(), None
+
+        sha, name = out.splitlines()[:2]
+        return (_short(name) if name != "HEAD" else None), sha
 
     def current_branch(self) -> str | None:
         """Branch name (exact: RZG-124), or None if HEAD is detached."""
@@ -414,6 +470,25 @@ class Repo:
     def push_default(self) -> str | None:
         """``remote.pushDefault``: the remote to push to by default; None if unset."""
         return self.config_value("remote.pushDefault") or None
+
+    def remotes_config(self) -> Remotes:
+        """The remotes' names, sorted as ``git remote`` lists them, and
+        ``remote.pushDefault``, from one ``config`` read (RZG-156). A remote is any
+        ``remote.<name>.*`` section; the pre-2007 ``.git/remotes/`` files aren't read."""
+        out = self.git("config", "-z", "--get-regexp", r"^remote\.", ok_codes=(0, 1))
+        names: set[str] = set()
+        push_default = None
+
+        for entry in filter(None, out.split("\0")):
+            key, _, value = entry.partition("\n")
+            name, dot, _var = key.removeprefix("remote.").rpartition(".")
+
+            if dot and name:
+                names.add(name)
+            elif key == "remote.pushdefault":  # git lowercases the section and the key
+                push_default = value or None
+
+        return Remotes(tuple(sorted(names)), push_default)
 
     def refs(self) -> list[Ref]:
         """The branches, remote-tracking branches and tags, each with the commit it
@@ -466,14 +541,16 @@ class Repo:
         return int(self.git("rev-list", "--count", sha or "HEAD", "--"))
 
     def log(self, limit: int = 500, skip: int = 0,
-            order: HistoryOrder = HistoryOrder.DATE) -> list[Commit]:
+            order: HistoryOrder = HistoryOrder.DATE, head: str | None = None) -> list[Commit]:
         """Up to ``limit`` commits reachable from HEAD, after ``skip``, in ``order``
-        (newest first; every commit above its parents), with their parents."""
-        if not self.has_commits():
+        (newest first; every commit above its parents), with their parents. ``head``:
+        HEAD's sha, if already read, so it isn't resolved again (RZG-156)."""
+        if head is None and not self.has_commits():
             return []
 
         fmt = "%x00".join(("%H", "%P", "%an", "%aI", "%s"))
-        out = self.git("log", "-z", str(order), f"--format={fmt}", f"-n{limit}", f"--skip={skip}")
+        out = self.git("log", "-z", str(order), f"--format={fmt}", f"-n{limit}", f"--skip={skip}",
+                       head or "HEAD", "--")
         return [Commit(sha, display_text(author), datetime.fromisoformat(date),
                        display_text(subject), parents=tuple(parents.split()))
                 for sha, parents, author, date, subject in _records(out, 5)]
@@ -558,49 +635,30 @@ class Repo:
         change; ``orig_path`` is a rename's or copy's source (spec §4.1)."""
         out = self.git("show", "--format=", "--name-status", "-z", "--no-color", "-M",
                        "--diff-merges=first-parent", sha, "--")
+        return _name_status(out.split("\0"))
+
+    def commit_files_and_details(self, sha: str) -> tuple[list[FileStatus], CommitDetails]:
+        """``commit_files(sha)`` and ``commit_details(sha)`` from one ``git show``
+        (RZG-156): the details' fields, then the files, all NUL-separated."""
+        out = self.git("show", "-z", "--no-color", "--no-show-signature", "--decorate=short",
+                       f"--format={_DETAILS_FORMAT}", "--name-status", "-M",
+                       "--diff-merges=first-parent", sha, "--")
         fields = out.split("\0")
-        result = []
-        i = 0
-
-        while i < len(fields):
-            code = fields[i].strip()
-            i += 1
-
-            if not code:
-                continue
-
-            if code[0] in "RC":  # R100 old new
-                orig, path = fields[i], fields[i + 1]
-                i += 2
-            else:
-                orig, path = None, fields[i]
-                i += 1
-
-            result.append(FileStatus(code[0], " ", path, orig))
-
-        return result
+        return _name_status(fields[10:]), _details(fields[:10])
 
     def commit_details(self, sha: str) -> CommitDetails:
         """Commit ``sha`` in full: message, author, committer, parents and the
         refs that point at it (spec §4.1)."""
-        fmt = "%x00".join(("%H", "%P", "%an", "%ae", "%aI", "%cn", "%ce", "%cI", "%D", "%B"))
         out = self.git("show", "-s", "--no-color", "--no-show-signature", "--decorate=short",
-                       f"--format={fmt}", sha, "--")
-        full, parents, an, ae, ad, cn, ce, cd, refs, message = out.split("\0", 9)
-        return CommitDetails(
-            full, tuple(parents.split()), display_text(an), display_text(ae),
-            datetime.fromisoformat(ad), display_text(cn), display_text(ce),
-            datetime.fromisoformat(cd), tuple(r for r in refs.split(", ") if r),
-            display_text(message.rstrip("\n"), MESSAGE_LIMIT))
+                       f"--format={_DETAILS_FORMAT}", sha, "--")
+        return _details(out.split("\0", 9))
 
     # ---- for the repo watcher (spec §4.3) ----------------------------------
 
     def git_dirs(self) -> tuple[Path, Path]:
         """The git dir (HEAD, index) and the common dir (refs, packed-refs).
-        They differ in a linked worktree."""
-        out = self.git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
-        git_dir, common_dir = out.splitlines()[:2]
-        return Path(git_dir), Path(common_dir)
+        They differ in a linked worktree. Read when the repository was opened."""
+        return self.git_dir, self.common_dir
 
     # ---- worktrees (spec §4.4) -----------------------------------------------
 

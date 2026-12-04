@@ -599,6 +599,83 @@ class HistoryPagingTests(unittest.TestCase):
         self.assertEqual(self.session.history, ())
 
 
+class ProcessCountTests(unittest.TestCase):
+    """The git processes a refresh runs (RZG-156)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = make_repo(Path(self._tmp.name) / "repo")
+        commit_file(self.path, "a.txt", "1", "first")
+        commit_file(self.path, "a.txt", "2", "second")
+        self.session = RepoSession()
+        self.addCleanup(self.session.shutdown)
+        self.calls = []
+        real, calls = Repo.git, self.calls
+
+        def spy(repo, *args, **kwargs):
+            calls.append(next(a for a in args if not a.startswith("-")))
+            return real(repo, *args, **kwargs)
+
+        patch = mock.patch.object(Repo, "git", spy)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.session.open(self.path)
+        wait_idle(self.session)
+
+    def run_(self, call):
+        self.calls.clear()
+        call()
+        wait_idle(self.session)
+        return sorted(self.calls)
+
+    def test_a_ref_change_resolves_head_once_per_job(self):
+        # HEAD | BRANCHES | HISTORY | STASHES | COUNT: COUNT runs in a job of its own.
+        calls = self.run_(lambda: self.session.refresh(RefWalkTests.REFS))
+        self.assertEqual(calls.count("rev-parse"), 2)
+        self.assertNotIn("symbolic-ref", calls)
+
+    def test_the_focus_refresh(self):
+        calls = self.run_(lambda: self.session.refresh(Refresh.ALL))
+        self.assertEqual(calls, sorted(["rev-parse", "for-each-ref", "for-each-ref", "status",
+                                        "stash", "rev-parse", "config", "ls-files"]))
+
+    def test_a_commits_files_and_details_are_one_show(self):
+        commit = self.session.history[0]
+
+        def ask():
+            self.session.request_commit_files(commit)
+            self.session.request_commit_details(commit.sha)
+
+        self.assertEqual(self.run_(ask), ["show"])
+        self.assertEqual([f.path for f in self.session.commit_files], ["a.txt"])
+        self.assertEqual(self.session.commit_details.sha, commit.sha)
+
+    def test_the_details_are_read_again_only_when_refs_or_head_changed(self):
+        sha = self.session.head_sha
+        self.run_(lambda: self.session.request_commit_details(sha))
+        self.assertNotIn("show", self.run_(lambda: self.session.refresh(RefWalkTests.REFS)))
+        git(self.path, "branch", "other")
+        self.assertIn("show", self.run_(lambda: self.session.refresh(RefWalkTests.REFS)))
+        self.assertIn("other", self.session.commit_details.refs)
+        git(self.path, "switch", "-q", "other")  # same refs, HEAD names another branch
+        self.assertIn("show", self.run_(lambda: self.session.refresh(RefWalkTests.REFS)))
+        self.assertIn("HEAD -> other", self.session.commit_details.refs)
+
+    def test_amend_reloads_what_commit_does(self):
+        with mock.patch.object(self.session, "_command", wraps=self.session._command) as command:
+            self.session.amend("second, amended")
+            wait_idle(self.session)
+
+        commit = Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY | Refresh.STATUS | Refresh.COUNT
+        self.assertEqual(command.call_args.args[1], commit)
+        self.assertEqual(self.session.history[0].subject, "second, amended")
+
+
 class RefWalkTests(unittest.TestCase):
     """The count and --merged walk the history: only when HEAD or a tip moved (RZG-154)."""
 

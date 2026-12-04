@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import Flag, auto
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThreadPool, Signal
+from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
 
 from rzgit.core.commit_index import CommitIndex
 from rzgit.core.diff_patch import Line
@@ -159,6 +159,10 @@ class RepoSession(QObject):
         # emit on it safely.
         self._relay = _Relay()
         self._relay.done.connect(self._on_done)
+        self._kick = QTimer(self)  # starts a job requests made together share (RZG-156)
+        self._kick.setSingleShot(True)
+        self._kick.setInterval(0)
+        self._kick.timeout.connect(self._on_kick)
         self._values: dict[Refresh, object] = dict(_EMPTY)
         self._history_index = CommitIndex()  # history's commits by sha (RZG-153)
         # Parts that must emit on their next store even if the value is equal:
@@ -600,7 +604,7 @@ class RepoSession(QObject):
         if sha is None:
             self._store_commit_files(None, None)
         elif self._files_pending and not self._running:
-            self._start_next()
+            self._start_soon()
 
     def request_commit_details(self, sha: str | None) -> None:
         """Make ``sha`` the commit details target and read it in full in the
@@ -617,7 +621,27 @@ class RepoSession(QObject):
         if sha is None:
             self._store_commit_details(None, None)
         elif self._details_pending and not self._running:
+            self._start_soon()
+
+    def _start_soon(self) -> None:
+        """Start the next job from the event loop, not now: a selection asks for its
+        commit's files and details one after the other, and so they share one job and
+        one ``git show`` (RZG-156). ``busy`` says so at once."""
+        self._set_busy(True)
+        self._kick.start()
+
+    def _on_kick(self) -> None:
+        if self._running:
+            return  # the job that started meanwhile took the requests, or the next will
+
+        if self._repo is not None and self._has_work():
             self._start_next()
+        else:
+            self._set_busy(False)
+
+    def _has_work(self) -> bool:
+        return bool(self._pending or self._more_pending or self._diff_pending
+                    or self._files_pending or self._details_pending)
 
     # ---- commands (spec §4.1) ------------------------------------------------
     # Each returns the queued command, which ``command_finished`` reports, or
@@ -736,7 +760,9 @@ class RepoSession(QObject):
 
     def amend(self, message: str) -> GitCommand | None:
         """Replace HEAD's commit with the staged changes, if any, and ``message``."""
-        return self._command(GitCommand(CommandKind.AMEND, message=message), Refresh.ALL)
+        return self._command(GitCommand(CommandKind.AMEND, message=message),
+                             Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY
+                             | Refresh.STATUS | Refresh.COUNT)  # what Commit does (RZG-156)
 
     def _command(self, command: GitCommand, parts: Refresh = Refresh.STATUS) -> GitCommand | None:
         """Queue ``command``; its job then loads ``parts``, what it changes."""
@@ -784,9 +810,11 @@ class RepoSession(QObject):
         if refs_may_change:
             parts |= Refresh.REFS  # whatever moves a branch or HEAD may move a ref (spec §4.1)
 
-        # A ref read again may be a new tag on the commit shown: its %D (RZG-154).
+        # A ref read again may be a new tag on the commit shown: its %D (RZG-154). Unless
+        # asked for, it is read only if REFS or HEAD come out different (RZG-156).
         details_sha = (self._details_sha if self._details_pending or Refresh.REFS in parts
                        else None)
+        details_if_refs_changed = details_sha is not None and not self._details_pending
         self._details_pending = False
         commands, self._commands = tuple(self._commands), []
         self._job_commands = commands
@@ -811,7 +839,8 @@ class RepoSession(QObject):
                    diff, self._diff_generation, self.status, commands,
                    files_sha, self._files_generation, known,
                    details_sha, self._details_generation, files_stash, self._history_order,
-                   count_at, branches)
+                   count_at, branches, details_if_refs_changed, self.refs,
+                   self._values[Refresh.HEAD])  # type: ignore[arg-type]
         relay = self._relay
         self._running = True
         self._loading_more = more
@@ -878,8 +907,7 @@ class RepoSession(QObject):
         self._job_commands = ()
         self._running = False
 
-        if (self._pending or self._more_pending or self._diff_pending
-                or self._files_pending or self._details_pending) and self._repo is not None:
+        if self._has_work() and self._repo is not None:
             self._start_next()
         else:
             self._pending = Refresh(0)
@@ -972,6 +1000,10 @@ class _Job:
     history_order: HistoryOrder = HistoryOrder.DATE
     count_at: str | None = None  # the HEAD sha the count was made at: not counted again
     known_branches: tuple[Branch, ...] = ()  # their merged flags hold while HEAD and tips do
+    # The details target is read only if REFS or HEAD come out different (RZG-156):
+    details_if_refs_changed: bool = False
+    refs: tuple[Ref, ...] = ()  # the session's, before the job
+    head: tuple[str | None, str | None] = (None, None)
 
 
 @dataclass(frozen=True)
@@ -999,6 +1031,9 @@ class _JobResult:
     diverged: tuple[tuple[GitCommand, PullDiverged], ...] = ()  # pulls that found it diverged
     history_order: HistoryOrder = HistoryOrder.DATE  # the job's (history_complete says if it loaded)
     count_sha: str | None = None  # the HEAD sha COUNT was made at, if it's in values
+
+
+_UNREAD = object()  # a value the job hasn't read yet
 
 
 class _Relay(QObject):
@@ -1041,6 +1076,16 @@ def _run_job(job: _Job) -> _JobResult:
         return dataclasses.replace(loaded, commands=job.commands, commands_ok=len(job.commands),
                                    notices=tuple(notices), diverged=tuple(diverged))
 
+    head: str | None | object = _UNREAD  # HEAD's sha, read once per job (RZG-156)
+
+    def head_sha() -> str | None:
+        nonlocal head
+
+        if head is _UNREAD:
+            head = job.repo.head_sha()
+
+        return head  # type: ignore[return-value]
+
     for part in _PARTS:
         wanted = part in job.parts or (part is Refresh.HISTORY and job.more)
 
@@ -1048,12 +1093,15 @@ def _run_job(job: _Job) -> _JobResult:
             continue
 
         try:
-            if part is Refresh.HISTORY:
-                value, complete = _load_history(job)
+            if part is Refresh.HEAD:
+                value = job.repo.head()
+                head = value[1]
+            elif part is Refresh.HISTORY:
+                value, complete = _load_history(job, head_sha())
             elif part is Refresh.BRANCHES:
                 value = tuple(job.repo.branches(job.known_branches))
             elif part is Refresh.COUNT:
-                head = job.repo.head_sha()
+                head = head_sha()
 
                 if head is not None and head == job.count_at:
                     continue  # counted at this commit already: the value stands (RZG-154)
@@ -1068,11 +1116,27 @@ def _run_job(job: _Job) -> _JobResult:
         values.append((part, value))
 
     commit_files = job.commit_files
+    details_sha = job.details_sha
+    loaded = dict(values)
+
+    if (details_sha is not None and job.details_if_refs_changed
+            and loaded.get(Refresh.REFS, job.refs) == job.refs
+            and loaded.get(Refresh.HEAD, job.head) == job.head):
+        details_sha = None  # its %D names nothing that changed (RZG-156)
+        diff["details_wanted"] = False
+
+    # One `git show` for both when they're the same commit's (RZG-156).
+    both = details_sha is not None and details_sha == job.files_sha and job.files_stash is None
 
     if job.files_sha is not None:
         try:
             if job.files_stash is not None:
                 commit_files = tuple(job.repo.stash_files(job.files_stash))
+            elif both:
+                files, details = job.repo.commit_files_and_details(job.files_sha)
+                commit_files = tuple(files)
+                diff.update(details_read=True, details=details)
+                details_sha = None
             else:
                 commit_files = tuple(job.repo.commit_files(job.files_sha))
         except Exception as exc:
@@ -1081,9 +1145,9 @@ def _run_job(job: _Job) -> _JobResult:
 
         diff.update(files_read=True, files=commit_files)
 
-    if job.details_sha is not None:
+    if details_sha is not None:
         try:
-            details = job.repo.commit_details(job.details_sha)
+            details = job.repo.commit_details(details_sha)
         except Exception as exc:
             return _JobResult(job.generation, tuple(values), complete,
                               _error(exc, "the commit's details"), **diff, details_read=True)
@@ -1115,7 +1179,7 @@ def _error(exc: Exception, what: object) -> str:
 
 def _load(repo: Repo, part: Refresh) -> object:
     if part is Refresh.HEAD:
-        return repo.current_branch(), repo.head_sha()
+        return repo.head()
     if part is Refresh.BRANCHES:
         return tuple(repo.branches())
     if part is Refresh.REFS:
@@ -1127,7 +1191,7 @@ def _load(repo: Repo, part: Refresh) -> object:
     if part is Refresh.COUNT:
         return repo.commit_count()
     if part is Refresh.REMOTES:
-        return Remotes(tuple(repo.remotes()), repo.push_default())
+        return repo.remotes_config()
     if part is Refresh.WORKSPACE_FILES:
         return tuple(repo.workspace_files())
     if part is Refresh.LAST_COMMIT:
@@ -1136,20 +1200,24 @@ def _load(repo: Repo, part: Refresh) -> object:
     raise ValueError(f"not a single part: {part!r}")
 
 
-def _load_history(job: _Job) -> tuple[tuple[Commit, ...], bool | None]:
+def _load_history(job: _Job, head: str | None) -> tuple[tuple[Commit, ...], bool | None]:
     """The commits to show, and whether they reach the first commit (None: unknown).
+    ``head``: HEAD's sha, as the job read it (None before the first commit).
 
     Reads ask git for one commit more than they keep, to know whether there
     are more.
     """
     loaded, page = job.loaded, HISTORY_PAGE
 
-    if loaded and job.repo.head_sha() == loaded[0].sha:
+    if head is None:
+        return (), True  # no commits yet
+
+    if loaded and head == loaded[0].sha:
         # HEAD hasn't moved, so the loaded commits are still exactly right.
         if not job.more:
             return loaded, None
 
-        new = job.repo.log(page + 1, skip=len(loaded), order=job.history_order)
+        new = job.repo.log(page + 1, skip=len(loaded), order=job.history_order, head=head)
         return loaded + tuple(new[:page]), len(new) <= page
 
     # Reload. Read a page more than was loaded, for commits that are new on
@@ -1158,7 +1226,7 @@ def _load_history(job: _Job) -> tuple[tuple[Commit, ...], bool | None]:
     pages = max(1, -(-len(loaded) // page)) * page  # loaded, in whole pages
     extra = page if job.more else 0
     want = pages + (page if loaded else 0) + extra
-    commits = job.repo.log(want + 1, order=job.history_order)
+    commits = job.repo.log(want + 1, order=job.history_order, head=head)
     keep = pages + extra
 
     if loaded:

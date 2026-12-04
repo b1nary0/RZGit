@@ -306,8 +306,10 @@ class RepoSession(QObject):
   (panels reset), then `head`, `head_sha`, `branches`, `history`, `status`, `stashes`, `commit_count`,
   `remotes`. `close()` sends
   `repo_changed(None)` and then empty data.
-- **HEAD is two values** (RZG-56): `Refresh.HEAD` reads the branch (`symbolic-ref`, its full refname: RZG-124) and
-  the commit (`rev-parse`) in the same job. `head_changed` and `head_sha_changed` each
+- **HEAD is two values** (RZG-56): `Refresh.HEAD` reads the branch (its full refname: RZG-124) and
+  the commit in one process, `Repo.head()` (`rev-parse HEAD --symbolic-full-name HEAD --`;
+  before the first commit, which that can't resolve, `symbolic-ref`). The job keeps the sha,
+  so `HISTORY` and `COUNT` don't resolve HEAD again (RZG-156). `head_changed` and `head_sha_changed` each
   fire only when their own value changed, so a commit on a branch fires only
   `head_sha_changed`, and a switch between two branches at one commit only `head_changed`.
 - **Errors go through `error_occurred`.** MainWindow shows them. Panels never pop up dialogs
@@ -460,8 +462,14 @@ class RepoSession(QObject):
   same job after the commit's files, and the result arrives as
   `commit_details_changed(sha, details)`, only when it differs. Its own counter makes
   older results stale; `None` clears the target. The message and people never change,
-  but the refs do, so **a job that loads `BRANCHES` or `HISTORY` reads the target again**.
-  If an earlier part of the job fails, it is queued again by itself.
+  but the refs do, so **a job that loads `REFS` reads the target again** when its `REFS`
+  or `HEAD` came out different from before (`%D` names both; RZG-156). A target asked for
+  is always read. If an earlier part of the job fails, it is queued again by itself.
+  - **One process for both** (RZG-156): when a job wants a commit's files and its details,
+    `Repo.commit_files_and_details(sha)` reads them with one `git show -z`, the details'
+    format and `--name-status` (a stash's files are read on their own). A selection asks
+    for both one after the other, so these two requests start their job from a zero-delay
+    timer rather than at once (`busy` is True meanwhile): both land in the same job.
   - `Repo.commit_details(sha)` runs `git show -s --no-color` with a NUL-separated format
     (`%H %P %an %ae %aI %cn %ce %cI %D %B`) and returns a `CommitDetails` (`git_models.py`):
     `sha`, `parents` (none for the first commit, two or more for a merge), `author`,
@@ -626,7 +634,8 @@ class RepoSession(QObject):
     - It reloads everything.
   - **Amend** (`git commit -q --amend --cleanup=whitespace -F -`, the message on stdin)
     replaces HEAD's commit with the staged changes, if any, and the message, and reloads
-    what Commit does. Git keeps the author and author date, and a merge's parents.
+    what Commit does (`HEAD | BRANCHES | HISTORY | STATUS | COUNT`; it reloaded everything
+    before RZG-156). Git keeps the author and author date, and a merge's parents.
   - **Stash commands** (RZG-36). Apply, Pop and Drop carry the stash's sha (`sha`), not
     its `stash@{n}`, which moves when a stash is made: the worker finds the stash's
     current ref in `git stash list` itself, and a stash that is gone is an error.
@@ -724,9 +733,11 @@ class RepoSession(QObject):
     included, is just text.
 - **Worktrees** aren't a session part: each window's `WorktreeReader` reads them (§4.4).
 - **Remotes** (RZG-62) are a part, `Refresh.REMOTES`, in `Refresh.ALL`, after the count:
-  `Repo.remotes()` (`git remote`) gives their names, in git's order, as
-  `remotes_changed(tuple[str, ...])`. Fetch is enabled by them (§8). The same load reads
-  `remote.pushDefault` (RZG-72; `Repo.push_default()`, None if unset): the value is a
+  `Repo.remotes_config()` gives their names, sorted as `git remote` lists them, as
+  `remotes_changed(tuple[str, ...])`. Fetch is enabled by them (§8). The same read gives
+  `remote.pushDefault` (RZG-72; None if unset). It is one `git config --get-regexp
+  '^remote\.'` (RZG-156): a remote is any `remote.<name>.*` section (remotes in the
+  pre-2007 `.git/remotes/` and `.git/branches/` files aren't read). The value is a
   `Remotes(names, push_default)`, and `remotes_changed` sends the names when either
   changes. `session.remotes` is the names, `session.push_default` the other.
 - **Workspace files** (RZG-96) are a part, `Refresh.WORKSPACE_FILES`, in `Refresh.ALL`,
