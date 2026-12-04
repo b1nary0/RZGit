@@ -12,12 +12,13 @@ import logging
 import os
 import time
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import TypeVar
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
+from rzgit.core.background_worker import BackgroundWorker
 from rzgit.core.git_commands import CommandKind, GitCommand
 from rzgit.core.inotify_watcher import InotifyEvent, InotifyWatcher
 from rzgit.core.repo_session import Refresh, RepoSession
@@ -26,8 +27,6 @@ from rzgit.git.repo import GitError, Repo
 log = logging.getLogger(__name__)
 
 R = TypeVar("R")  # a background task's result
-# What a task sends back: its generation, its done, and its result or error.
-_TaskDone = tuple[int, Callable[[Any], None], object, Exception | None]
 
 # refs/stash is rewritten by every stash change, dropping an older one too.
 REF_PARTS = Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY | Refresh.STASHES | Refresh.COUNT
@@ -142,10 +141,6 @@ def _parent(rel: str) -> str:
     return rel.rpartition("/")[0]
 
 
-class _Relay(QObject):
-    done = Signal(object)  # (generation, callback, result, error)
-
-
 class RepoWatcher(QObject):
     def __init__(self, session: RepoSession, parent: QObject | None = None, *,
                  delay_ms: int = 300, max_delay_ms: int = 2000,
@@ -159,7 +154,6 @@ class RepoWatcher(QObject):
         self._inotify.events_read.connect(self._on_events)
         self._inotify.overflowed.connect(self._on_overflow)
         self._repo: Repo | None = None
-        self._generation = 0  # bumped per repository; older task results are dropped
         self._root = ""
         self._git_dir = ""
         self._common_dir = ""
@@ -188,11 +182,9 @@ class RepoWatcher(QObject):
         self._poll = QTimer(self)
         self._poll.setInterval(poll_ms)
         self._poll.timeout.connect(lambda: self._session.refresh(Refresh.STATUS))
-        self._pool = QThreadPool(self)
-        self._pool.setMaxThreadCount(1)
-        self._relay = _Relay()  # no parent, like the session's
-        self._relay.done.connect(self._on_task_done)
-        self._tasks = 0  # queued or running
+        # Its tasks; dropped per repository. A missing folder isn't a bug.
+        self._worker = BackgroundWorker(self, name="repo watcher", expected=(GitError, OSError))
+        self._worker.idle.connect(self._on_idle)
         self._flush_waiting = False  # the timer fired while a task ran
         session.repo_changed.connect(self._on_repo_changed)
         session.command_finished.connect(self._on_command_finished)
@@ -206,7 +198,7 @@ class RepoWatcher(QObject):
     @property
     def busy(self) -> bool:
         """A change waits to be sent, or a background task runs."""
-        return self._timer.isActive() or self._tasks > 0
+        return self._timer.isActive() or self._worker.busy
 
     @property
     def polling(self) -> bool:
@@ -228,16 +220,16 @@ class RepoWatcher(QObject):
         self._update_poll()
 
     def shutdown(self) -> None:
-        self._generation += 1
+        self._flush_waiting = False
         self._timer.stop()
         self._poll.stop()
         self._inotify.close()
-        self._pool.waitForDone()
+        self._worker.shutdown()
 
     # ---- the watch set ---------------------------------------------------------
 
     def _on_repo_changed(self, repo: Repo | None) -> None:
-        self._generation += 1
+        self._worker.drop()  # the old repository's tasks deliver nothing
         self._inotify.clear()
         self._repo = repo
         self._git_folders.clear()
@@ -472,8 +464,8 @@ class RepoWatcher(QObject):
         self._timer.start(int(max(0, min(self._delay_ms, left))))
 
     def _flush(self) -> None:
-        if self._tasks:
-            self._flush_waiting = True  # sent when the task is done
+        if self._worker.busy:
+            self._flush_waiting = True  # sent when the worker is idle
             return
 
         parts, self._parts = self._parts, Refresh(0)
@@ -523,37 +515,14 @@ class RepoWatcher(QObject):
     # ---- background tasks (read-only git, so they can't clash with the session) --
 
     def _start_task(self, work: Callable[[], R], done: Callable[[R], None]) -> None:
-        generation, relay = self._generation, self._relay
-        self._tasks += 1
+        self._worker.start(work, done, failed=self._on_task_failed)
 
-        def run() -> None:
-            result: R | None
-            error: Exception | None
+    def _on_task_failed(self, error: Exception) -> None:
+        log.warning("repo watcher: %s", error)
+        self._session.refresh(Refresh.ALL)  # it can't tell what changed
 
-            try:
-                result, error = work(), None
-            except (GitError, OSError) as exc:
-                result, error = None, exc
-            except Exception as exc:  # a bug must not stop live updates for good (spec §4.3)
-                log.exception("repo watcher task failed", exc_info=exc)
-                result, error = None, exc
-
-            relay.done.emit((generation, done, result, error))
-
-        self._pool.start(run)
-
-    def _on_task_done(self, payload: _TaskDone) -> None:
-        generation, done, result, error = payload
-        self._tasks -= 1
-
-        if generation == self._generation:
-            if error is not None:
-                log.warning("repo watcher: %s", error)
-                self._session.refresh(Refresh.ALL)  # it can't tell what changed
-            else:
-                done(result)
-
-        if self._flush_waiting and not self._tasks:
+    def _on_idle(self) -> None:
+        if self._flush_waiting:
             self._flush_waiting = False
             self._flush()
 

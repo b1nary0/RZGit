@@ -3,6 +3,7 @@
 import re
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest import mock
 
 from PySide6.QtCore import QCoreApplication, QThread
 
+from rzgit.core import history_search
 from rzgit.core.history_search import HistoryMatches, commit_matches
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import HistoryOrder
@@ -175,15 +177,39 @@ class SessionSearchTests(unittest.TestCase):
         self.assertEqual([c.subject for c in result.commits], ["even 6", "even 4", "even 2"])
 
     def test_a_late_result_of_a_stopped_search_is_dropped(self):
-        search = self.session._search
-        self.session.search_history([re.compile("odd")])
-        old = search._token
-        self.session.search_history([re.compile("even")])
-        search._on_found(old, HistoryMatches(old.search_id, (), True))  # arrives late
-        search._on_failed(old, "late error")
-        self.done()
-        self.assertNotIn(old.search_id, [m.search_id for m in self.rec.values("history_matches")])
+        release = threading.Event()
+        real = history_search._search
+
+        def late(repo, order, patterns, sha_prefix, token, emit):
+            if patterns[0].pattern != "odd":
+                return real(repo, order, patterns, sha_prefix, token, emit)
+
+            release.wait(10)  # until the next search has stopped it
+            emit(HistoryMatches(token.search_id, (), False))  # arrives late
+            return history_search._SearchEnd(HistoryMatches(token.search_id, (), True),
+                                             "late error")
+
+        with mock.patch("rzgit.core.history_search._search", late):
+            old = self.session.search_history([re.compile("odd")])
+            self.session.search_history([re.compile("even")])
+            release.set()
+            self.done()
+
+        self.assertNotIn(old, [m.search_id for m in self.rec.values("history_matches")])
         self.assertEqual(self.rec.values("error_occurred"), [])
+
+    def test_a_search_that_raises_ends_with_an_error_and_its_matches(self):
+        def broken(repo, order, patterns, sha_prefix, token, emit):
+            emit(HistoryMatches(token.search_id, ("a",), False))
+            raise ValueError("a bug")
+
+        with mock.patch("rzgit.core.history_search._search", broken), \
+                self.assertLogs("rzgit.core.background_worker", "ERROR"):
+            search_id = self.session.search_history([re.compile("odd")])
+            result = self.done()
+
+        self.assertEqual((result.search_id, result.commits, result.done), (search_id, ("a",), True))
+        self.assertEqual(self.rec.values("error_occurred"), ["Unexpected error: a bug"])
 
     def test_stop_and_close_emit_nothing_more(self):
         self.session.search_history([re.compile("odd")])

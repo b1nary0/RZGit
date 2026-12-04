@@ -383,5 +383,45 @@ class MenuRuleTests(unittest.TestCase):
                                      "drag.exec(Qt.DropAction.MoveAction)"), [])
 
 
+BACKGROUND_WORKER = SRC / "core" / "background_worker.py"
+_THREAD_MAKERS = {"QThreadPool", "QRunnable", "Thread", "ThreadPoolExecutor"}
+
+
+def threads_made(source: str) -> list[str]:
+    """Where ``source`` names a way to start a thread of its own (spec §4.1,
+    "Background workers": only BackgroundWorker does, RZG-127). Line: code."""
+    found = []
+
+    for node in ast.walk(ast.parse(source)):
+        name = (node.id if isinstance(node, ast.Name)
+                else node.attr if isinstance(node, ast.Attribute) else None)
+
+        if name in _THREAD_MAKERS:
+            found.append(f"{node.lineno}: {ast.get_source_segment(source, node)}")
+        elif isinstance(node, ast.ImportFrom):
+            found += [f"{node.lineno}: import {a.name}" for a in node.names
+                      if a.name in _THREAD_MAKERS]
+
+    return sorted(set(found), key=lambda line: int(line.split(":")[0]))
+
+
+class WorkerRuleTests(unittest.TestCase):
+    def test_only_background_worker_makes_threads(self):
+        offenders = {
+            str(path.relative_to(SRC)): made
+            for path in sorted(SRC.rglob("*.py"))
+            if path != BACKGROUND_WORKER and (made := threads_made(path.read_text()))
+        }
+        self.assertEqual(offenders, {})
+
+    def test_the_rule_fires(self):
+        self.assertEqual(threads_made("from PySide6.QtCore import QObject, QThreadPool\n"
+                                      "pool = QThreadPool(self)"),
+                         ["1: import QThreadPool", "2: QThreadPool"])
+        self.assertEqual(threads_made("threading.Thread(target=f).start()"),
+                         ["1: threading.Thread"])
+        self.assertEqual(threads_made("QThread.currentThread()\nthreading.Event()"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

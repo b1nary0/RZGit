@@ -10,7 +10,6 @@ started). Signals are emitted on the main thread.
 from __future__ import annotations
 
 import codecs
-import logging
 import os
 import re
 import signal
@@ -22,8 +21,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
-from PySide6.QtCore import QObject, QThreadPool, Signal
+from PySide6.QtCore import QObject, Signal
 
+from rzgit.core.background_worker import BackgroundWorker, error_text
 from rzgit.git.git_models import Branch
 from rzgit.git.repo import GitError, Repo
 
@@ -37,8 +37,6 @@ _PROMPT_FAILED = ("terminal prompts disabled", "could not read Username",
                   "Permission denied (publickey")
 # git's progress lines, also when they end with ", done." on a line of their own.
 _PROGRESS = re.compile(r"^(remote: )?[A-Z][\w ]*: +(\d+% \(\d+/\d+\)|\d+)(, .*)?$")
-
-log = logging.getLogger(__name__)
 
 
 class NetworkKind(StrEnum):
@@ -107,12 +105,7 @@ class NetworkWorker(QObject):
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
-        self._pool = QThreadPool(self)
-        self._pool.setMaxThreadCount(1)
-        # No parent: a command still running when the worker is deleted can emit on it.
-        self._relay = _Relay()
-        self._relay.progress.connect(self._on_progress)
-        self._relay.done.connect(self._on_done)
+        self._worker = BackgroundWorker(self, name="network worker")
         self._running: NetworkCommand | None = None
         self._process: _Process | None = None
 
@@ -127,9 +120,13 @@ class NetworkWorker(QObject):
             return False
 
         self._running, self._process = command, _Process()
-        process, relay = self._process, self._relay
+        process = self._process
         self.started.emit(command)
-        self._pool.start(lambda: relay.done.emit(_run(repo, command, process, relay)))
+        self._worker.start(
+            lambda emit: _run(repo, command, process, emit), self._on_done,
+            failed=lambda exc: self._on_done(NetworkResult(command, ok=False,
+                                                             error=error_text(exc))),
+            item=lambda line: self.progress.emit(command, line))
         return True
 
     def cancel(self) -> None:
@@ -138,27 +135,15 @@ class NetworkWorker(QObject):
             self._process.cancel()
 
     def shutdown(self) -> None:
-        """Cancel the running command and wait for it to end (on quit)."""
+        """Cancel the running command and wait for it to end (on quit). Nothing is
+        emitted after it."""
         self.cancel()
-        self._pool.waitForDone()
-
-    def _on_progress(self, command: NetworkCommand, line: str) -> None:
-        if command is self._running:
-            self.progress.emit(command, line)
+        self._worker.shutdown()
+        self._running, self._process = None, None
 
     def _on_done(self, result: NetworkResult) -> None:
-        if result.command is not self._running:
-            return
-
         self._running, self._process = None, None
         self.finished.emit(result)
-
-
-class _Relay(QObject):
-    """Carries progress and results back to the main thread (queued connections)."""
-
-    progress = Signal(object, str)
-    done = Signal(object)  # NetworkResult
 
 
 class _Process:
@@ -198,27 +183,24 @@ class _Process:
 
 
 def _run(repo: Repo, command: NetworkCommand, process: _Process,
-         relay: _Relay) -> NetworkResult:
-    """The worker side: run ``command``, sending its progress as it comes."""
+         emit: Callable[[str], None]) -> NetworkResult:
+    """The worker side: run ``command``, emitting its progress as it comes. A bug
+    goes to BackgroundWorker, which reports it (spec §4.1)."""
     try:
         popen = repo.start_network_git(*command.git_args(repo))
     except GitError as exc:
         return NetworkResult(command, ok=False, error=str(exc))
-    except Exception as exc:  # a bug must not leave Fetch, Pull and Push blocked (spec §4.1)
-        log.exception("Starting %s failed", command.kind, exc_info=exc)
-        return NetworkResult(command, ok=False, error=f"Unexpected error: {exc}")
 
     process.attach(popen)
     assert popen.stdout is not None  # start_network_git pipes it
 
     try:
-        lines = _read(popen, lambda line: relay.progress.emit(command, line))
+        lines = _read(popen, emit)
         code = popen.wait()
-    except Exception as exc:  # a bug must not leave the command running for ever
-        log.exception("Running %s failed", command.kind, exc_info=exc)
+    except Exception:  # a bug must not leave the command running for ever
         popen.kill()
         popen.wait()
-        return NetworkResult(command, ok=False, error=f"Unexpected error: {exc}")
+        raise
     finally:
         process.end()
         popen.stdout.close()

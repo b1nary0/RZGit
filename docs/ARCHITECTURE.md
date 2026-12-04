@@ -83,6 +83,7 @@ src/rzgit/
   core/
     trust_gate.py               TrustGate: opens a repository only if trusted, asking first (§4.1)
     repo_session.py             RepoSession: the open repo, its data, git commands
+    background_worker.py        BackgroundWorker: one worker thread and its contract, for the five workers (§4.1)
     diff_request.py             DiffRequest, the size limit, load_diff (the worker side of diffs)
     diff_patch.py               build_patch, copy_patch: a patch of chosen lines of a FileDiff (plain Python)
     git_commands.py             GitCommand, run_command (the worker side of commands: stage, commit, …)
@@ -332,6 +333,29 @@ class RepoSession(QObject):
   - On quit, the session waits for the running git command (it can't be interrupted).
   - `busy_changed(True)` when the first job is queued, `False` when the queue is empty. The
     window shows it in the status bar at once. Tests wait with `wait_idle()`.
+  - **Background workers** (RZG-127). The session's worker, `NetworkWorker`,
+    `HistorySearch`, `RepoWatcher` (§4.3) and `WorktreeReader` (§4.4) each own one
+    **`BackgroundWorker`** (`core/background_worker.py`, QtCore only), and nothing else in
+    the app makes a thread pool (`tests/test_architecture.py` checks it). It is one thread
+    and its contract:
+    - `start(work, done, *, failed, item=None)` queues `work` on the thread. A job **always
+      ends** in `done(result)` or `failed(exc)`, on the main thread. A job that raises
+      anything is logged (with its traceback, unless it's a `GitError`) and goes to
+      `failed`; `error_text(exc)` is the message users show ("Unexpected error: …" for a
+      bug). Jobs keep their own policy catches: a `GitError` they expect becomes their own
+      result, as before.
+    - A streaming job gets an `emit` (with `item`): what it emits reaches `item` in order,
+      before its end.
+    - `drop()`: nothing more of the jobs started so far is delivered. They still run to
+      their end (git can't be interrupted); cancelling one is the user's own (the search's
+      stop flag, the network kill). Finer staleness stays the user's too (the session's
+      generations).
+    - `busy` is True while a job is queued or running, a dropped one included, and can't
+      stick; `idle` is emitted when the last one ends.
+    - `shutdown()` drops everything and waits for the running job. Nothing is delivered
+      after it, and `busy` is False at once.
+    - A session job that raises past its parts' catches ends as an error, and its
+      commands as failed, so the session is never left busy.
   - **Garbage is collected on the main thread only** (RZG-101). Python's cyclic collector
     runs on whichever thread is allocating when a threshold is crossed, the worker too. A
     cycle that holds main-thread widgets would then be destroyed on the worker: a widget's
@@ -866,7 +890,8 @@ class RepoSession(QObject):
     error; nothing for a cancelled command, or one of a repository closed meanwhile.
     Anything that fails before git starts (reading the branch's upstream), a bug
     included, is an error too ("Unexpected error: …", logged; RZG-120), so Fetch, Pull
-    and Push are never left blocked.
+    and Push are never left blocked: its `BackgroundWorker` reports it (RZG-127), after
+    killing git if it had started.
   - **Authentication** works as in a terminal for an SSH agent and HTTPS credential
     helpers. **No prompt can hang:** the new session has no terminal, so ssh can't open
     `/dev/tty`, and `GIT_TERMINAL_PROMPT=0` stops git's own prompt. A desktop askpass
@@ -991,9 +1016,11 @@ class RepoWatcher(QObject):
   everything refreshed.
 - Its own git (listing folders, `check-ignore`) runs on a background thread of its own:
   it only reads, so it can't clash with the session's worker. Results from a repository
-  since closed are dropped (a generation counter). **A task always reports back**
-  (RZG-120): one that raises anything, a bug included (logged with its traceback), is
-  treated as a git error, so everything is refreshed and the watcher never stays busy.
+  since closed are dropped (its `BackgroundWorker`'s `drop()`, §4.1). **A task always
+  reports back** (RZG-120, RZG-127): one that raises anything, a bug included (logged
+  with its traceback), is treated as a git error, so everything is refreshed and the
+  watcher never stays busy. A change that comes while a task runs is sent when the
+  worker is `idle`.
 
 ### 4.2 Selection
 
@@ -1139,9 +1166,11 @@ class WorktreeReader(QObject):
   Without inotify, only opening and activation read anything.
 - **Shutdown** (the window closing) drops queued work and waits for the running git
   command; results that arrive after it are dropped.
-- **A job always ends** (RZG-120): one that raises anything, a bug included (logged with
-  its traceback, "Unexpected error: …"), reports it as the listing's error and still
-  ends, so the reader is never left busy.
+- **A job always ends** (RZG-120, RZG-127): it runs on a `BackgroundWorker` (§4.1), so
+  one that raises anything, a bug included (logged with its traceback, "Unexpected
+  error: …"), reports it as the listing's error and still ends; the reader is never left
+  busy. A job streams typed records (`_Listing`, `_StateRead`) to the main thread; the
+  next queued job starts when the worker is `idle`.
 - **After a worktree command** (§4.1, RZG-49) `WorktreeDialogs` calls `refresh()`, so
   this window's list follows even without inotify. Other windows' readers follow
   through their watches.

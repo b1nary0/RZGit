@@ -153,7 +153,7 @@ class SessionTests(LatinRepoCase):
                 self.assertLess(time.monotonic(), deadline, f"{name!r} never showed")
                 pump(10)
 
-        self.assertEqual(watcher._tasks, 0)
+        self.assertFalse(watcher._worker.busy)
 
 
 class PanelTests(LatinRepoCase):

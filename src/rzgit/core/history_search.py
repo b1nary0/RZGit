@@ -9,22 +9,20 @@ dropped. Results are emitted on the main thread.
 
 from __future__ import annotations
 
-import logging
 import re
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, QThreadPool, Signal
+from PySide6.QtCore import QObject, Signal
 
+from rzgit.core.background_worker import BackgroundWorker, error_text
 from rzgit.git.git_models import Commit, HistoryOrder
 from rzgit.git.repo import GitError, Repo
 
 MAX_MATCHES = 10_000  # the search stops here
 BATCH_INTERVAL = 0.1  # s: at most this often the matches so far go out
-
-log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -61,6 +59,14 @@ class _Token:
         self.stopped = threading.Event()
 
 
+@dataclass(frozen=True)
+class _SearchEnd:
+    """How a search ended: its last matches, after its git error if it had one."""
+
+    matches: HistoryMatches
+    error: str | None = None
+
+
 class HistorySearch(QObject):
     matches = Signal(object)  # HistoryMatches
     error_occurred = Signal(str)
@@ -69,12 +75,8 @@ class HistorySearch(QObject):
         super().__init__(parent)
         self._ids = 0
         self._token: _Token | None = None
-        self._pool = QThreadPool(self)
-        self._pool.setMaxThreadCount(1)
-        # No parent: a search still running when this is deleted can emit on it safely.
-        self._relay = _Relay()
-        self._relay.found.connect(self._on_found)
-        self._relay.failed.connect(self._on_failed)
+        self._sent: HistoryMatches | None = None  # the running search's last matches
+        self._worker = BackgroundWorker(self, name="history search")
 
     def start(self, repo: Repo | None, order: HistoryOrder,
               patterns: Sequence[re.Pattern[str]], sha_prefix: str | None) -> int:
@@ -88,42 +90,49 @@ class HistorySearch(QObject):
             return self._ids
 
         token = self._token = _Token(self._ids)
-        relay = self._relay
-        self._pool.start(lambda: _search(repo, order, patterns, sha_prefix, token, relay))
+        self._sent = None
+        self._worker.start(lambda emit: _search(repo, order, patterns, sha_prefix, token, emit),
+                           self._on_end, failed=self._on_failed, item=self._on_found)
         return token.search_id
 
     def stop(self) -> None:
         """Stop the running search; nothing more of it is emitted."""
         if self._token is not None:
-            self._token.stopped.set()
+            self._token.stopped.set()  # its git is killed at the next commit
             self._token = None
+            self._worker.drop()
 
     def shutdown(self) -> None:
         self.stop()
-        self._pool.waitForDone()
+        self._worker.shutdown()
 
-    def _on_found(self, token: _Token, result: HistoryMatches) -> None:
-        if token is self._token and not token.stopped.is_set():
-            if result.done:
-                self._token = None
+    def _on_found(self, result: HistoryMatches) -> None:
+        self._sent = result
+        self.matches.emit(result)
 
-            self.matches.emit(result)
+    def _on_end(self, end: _SearchEnd) -> None:
+        self._token = None
 
-    def _on_failed(self, token: _Token, message: str) -> None:
-        if token is self._token and not token.stopped.is_set():
-            self.error_occurred.emit(message)  # its last matches follow
+        if end.error is not None:
+            self.error_occurred.emit(end.error)  # its last matches follow
 
+        self._on_found(end.matches)
 
-class _Relay(QObject):
-    """Carries results back to the main thread (a queued connection)."""
-
-    found = Signal(object, object)  # _Token, HistoryMatches
-    failed = Signal(object, str)  # _Token, the error
+    def _on_failed(self, exc: Exception) -> None:
+        """A bug in the search: an error, and the matches it had sent, as its end."""
+        token = self._token
+        assert token is not None  # a stopped search is dropped
+        sent = self._sent
+        commits = sent.commits if sent is not None else ()
+        self._on_end(_SearchEnd(HistoryMatches(token.search_id, commits, done=True),
+                                error_text(exc)))
 
 
 def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ...],
-            sha_prefix: str | None, token: _Token, relay: _Relay) -> None:
-    """The worker side: match every commit, sending the matches so far now and then."""
+            sha_prefix: str | None, token: _Token,
+            emit: Callable[[HistoryMatches], None]) -> _SearchEnd | None:
+    """The worker side: match every commit, emitting the matches so far now and
+    then. None: it was stopped."""
     found: list[Commit] = []
     sent = 0
     last = time.monotonic()
@@ -134,7 +143,7 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
     try:
         for commit, email, refs, message in records:
             if token.stopped.is_set():
-                return
+                return None
 
             if commit_matches(patterns, sha_prefix, commit, email, refs, message):
                 if len(found) == MAX_MATCHES:
@@ -146,21 +155,12 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
             now = time.monotonic()
 
             if len(found) > sent and now - last >= BATCH_INTERVAL:
-                relay.found.emit(token, HistoryMatches(token.search_id, tuple(found), done=False))
+                emit(HistoryMatches(token.search_id, tuple(found), done=False))
                 sent, last = len(found), now
-    except GitError as exc:
+    except GitError as exc:  # the search ends with what it found (a bug: BackgroundWorker)
         error = str(exc)
-    except Exception as exc:  # a bug must not leave History "Searching…" forever
-        log.exception("Searching history failed", exc_info=exc)
-        error = f"Unexpected error: {exc}"
     finally:
         records.close()  # kills git if it stopped early
 
-    if token.stopped.is_set():
-        return
-
-    if error is not None:
-        relay.failed.emit(token, error)
-
-    relay.found.emit(token, HistoryMatches(token.search_id, tuple(found), done=True,
-                                           capped=capped))
+    return _SearchEnd(HistoryMatches(token.search_id, tuple(found), done=True,
+                                     capped=capped), error)

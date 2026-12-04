@@ -8,21 +8,20 @@ dirs (not their files) and reads again what a change affects. QtCore only.
 
 from __future__ import annotations
 
-import logging
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
+from rzgit.core.background_worker import BackgroundWorker, error_text
 from rzgit.core.inotify_watcher import InotifyEvent, InotifyWatcher
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import Worktree, WorktreeState
 from rzgit.git.repo import GitError, Repo, canonical_path, list_worktrees, worktree_state
 
-log = logging.getLogger(__name__)
 # The files of a git dir whose change can change a worktree's list entry or state.
 _STATE_FILES = frozenset({"HEAD", "index", "locked", "gitdir"})
 ALL = None  # every worktree: the paths of a request that reads them all
@@ -37,8 +36,12 @@ class _Listing:
     admin: dict[str, str]  # a linked worktree's git dir -> its worktree's path
 
 
-class _Relay(QObject):
-    done = Signal(object)  # (generation, kind, payload)
+@dataclass(frozen=True)
+class _StateRead:
+    """A worktree's state, read after the listing."""
+
+    path: str
+    state: WorktreeState | None  # None: it couldn't be read (gone meanwhile)
 
 
 class WorktreeReader(QObject):
@@ -56,18 +59,14 @@ class WorktreeReader(QObject):
         self._worktrees: tuple[Worktree, ...] = ()
         self._states: dict[str, WorktreeState | None] = {}
         self._error: str | None = None
-        # Bumped by another repository, detach() and shutdown(); older results are dropped.
-        self._generation = 0
-        self._running = False
         self._pending = False
         self._pending_paths: set[str] | None = set()  # ALL (None): every worktree
         self._active = False
         self._was_active = False
         self._admin: dict[str, str] = {}
-        self._pool = QThreadPool(self)
-        self._pool.setMaxThreadCount(1)
-        self._relay = _Relay()  # no parent: a job still running may emit on it
-        self._relay.done.connect(self._on_done)
+        # Dropped by another repository, detach() and shutdown(); one job at a time.
+        self._worker = BackgroundWorker(self, name="worktree reader")
+        self._worker.idle.connect(self._start_next)
         # The change being collected (spec §4.3's merging).
         self._delay_ms, self._max_delay_ms = delay_ms, max_delay_ms
         self._changed: set[str] | None = set()
@@ -106,7 +105,7 @@ class WorktreeReader(QObject):
     @property
     def busy(self) -> bool:
         """Work is queued or running, or a change waits to be read."""
-        return self._running or self._pending or self._timer.isActive()
+        return self._worker.busy or self._pending or self._timer.isActive()
 
     @property
     def watched(self) -> set[str]:
@@ -145,12 +144,10 @@ class WorktreeReader(QObject):
     def shutdown(self) -> None:
         """Drop queued work and wait for the running git command. Reads nothing after."""
         self._users = 0
-        self._generation += 1
         self._pending = False
         self._timer.stop()
         self._inotify.close()
-        self._pool.waitForDone()
-        self._running = False
+        self._worker.shutdown()
 
     def _on_repo_changed(self, repo: Repo | None) -> None:
         had = bool(self._worktrees) or self._error is not None
@@ -168,7 +165,7 @@ class WorktreeReader(QObject):
 
     def _forget(self) -> None:
         """Drop the work, the list and the watches (quietly)."""
-        self._generation += 1
+        self._worker.drop()
         self._pending, self._pending_paths = False, set()
         self._timer.stop()
         self._changed = set()
@@ -186,58 +183,46 @@ class WorktreeReader(QObject):
         else:
             self._pending_paths |= paths
 
-        if not self._running:
+        if not self._worker.busy:
             self._start_next()
 
     def _start_next(self) -> None:
-        if not self._pending:
+        if not self._pending or self._worker.busy:
             return
 
         paths, self._pending, self._pending_paths = self._pending_paths, False, set()
         known = frozenset(self._states)
-        generation, relay, repo, common = self._generation, self._relay, self._repo, self._common
-        assert repo is not None  # _request() checked
-        self._running = True
-
-        def run() -> None:
-            for kind, payload in _run_job(repo, common, paths, known):
-                relay.done.emit((generation, kind, payload))
-
-        self._pool.start(run)
+        common = self._common
+        assert self._repo is not None  # _request() checked
+        self._worker.start(lambda emit: _read_worktrees(common, paths, known, emit),
+                           lambda _: None,  # the next job starts when the worker is idle
+                           failed=self._on_failed, item=self._on_read)
 
     # ---- results (on the main thread) -------------------------------------------
 
-    def _on_done(self, result: tuple[int, str, object]) -> None:
-        generation, kind, payload = result
-
-        if kind == "done":  # whatever its generation: the worker is free
-            self._running = False
-            self._start_next()
+    def _on_read(self, read: _Listing | _StateRead) -> None:
+        if isinstance(read, _Listing):
+            self._take_listing(read)
             return
 
-        if generation != self._generation:
+        if not any(w.path == read.path for w in self._worktrees):
             return
 
-        if kind == "list":
-            self._take_listing(payload)  # type: ignore[arg-type]
-        elif kind == "error":
-            new = payload != self._error
-            self._error = str(payload)
-            self._set_worktrees(())
+        changed = self._states.get(read.path) != read.state
+        self._states[read.path] = read.state  # read, even if it failed (None)
 
-            if new:  # not again for each change while it lasts
-                self.error_occurred.emit(self._error)
-        elif kind == "state":
-            path, state = payload  # type: ignore[misc]
+        if changed:
+            self.state_changed.emit(read.path, read.state)
 
-            if not any(w.path == path for w in self._worktrees):
-                return
+    def _on_failed(self, exc: Exception) -> None:
+        """The listing failed (a git error, or a bug: logged): the list is empty."""
+        message = error_text(exc)
+        new = message != self._error
+        self._error = message
+        self._set_worktrees(())
 
-            changed = self._states.get(path) != state
-            self._states[path] = state  # read, even if it failed (None)
-
-            if changed:
-                self.state_changed.emit(path, state)
+        if new:  # not again for each change while it lasts
+            self.error_occurred.emit(message)
 
     def _take_listing(self, listing: _Listing) -> None:
         self._error = None
@@ -316,26 +301,12 @@ class WorktreeReader(QObject):
         self._request(changed)
 
 
-def _run_job(repo: Repo, common: str, paths: set[str] | None,
-             known: frozenset[str]) -> Iterator[tuple[str, object]]:
-    """The worker side: list, then read the states asked for, one at a time.
-    Yields ``(kind, payload)``; always ends with ``("done", None)``."""
-    try:
-        yield from _read_worktrees(common, paths, known)
-    except GitError as exc:
-        yield "error", str(exc)
-    except Exception as exc:  # a bug must not leave the reader busy for good (spec §4.4)
-        log.exception("Reading the worktrees failed", exc_info=exc)
-        yield "error", f"Unexpected error: {exc}"
-
-    yield "done", None
-
-
-def _read_worktrees(common: str, paths: set[str] | None,
-                    known: frozenset[str]) -> Iterator[tuple[str, object]]:
-    """``_run_job``'s work: the listing, then each state asked for."""
+def _read_worktrees(common: str, paths: set[str] | None, known: frozenset[str],
+                    emit: Callable[[_Listing | _StateRead], None]) -> None:
+    """The worker side: emit the listing, then each state asked for, one at a time.
+    A listing that fails raises (BackgroundWorker reports it)."""
     worktrees = tuple(list_worktrees(common))
-    yield "list", _Listing(worktrees, _watch_folders(common), _admin_dirs(common))
+    emit(_Listing(worktrees, _watch_folders(common), _admin_dirs(common)))
 
     for worktree in worktrees:
         if worktree.missing:
@@ -348,7 +319,7 @@ def _read_worktrees(common: str, paths: set[str] | None,
         except GitError:
             state = None  # gone meanwhile: the next listing says so
 
-        yield "state", (worktree.path, state)
+        emit(_StateRead(worktree.path, state))
 
 
 def _watch_folders(common: str) -> tuple[str, ...]:

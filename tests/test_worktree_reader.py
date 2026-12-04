@@ -34,7 +34,7 @@ class WorktreeReaderTests(unittest.TestCase):
         """Any exception, a bug included, is the listing's error, and the reader
         is free again (RZG-120)."""
         with mock.patch.object(worktree_reader, "_watch_folders", side_effect=RuntimeError("boom")), \
-                self.assertLogs("rzgit.core.worktree_reader", "ERROR"):
+                self.assertLogs("rzgit.core.background_worker", "ERROR"):
             self.reader.refresh()
             wait_until(lambda: not self.reader.busy)
 

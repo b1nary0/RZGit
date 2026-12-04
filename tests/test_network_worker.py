@@ -195,7 +195,7 @@ class FetchTests(unittest.TestCase):
         self.session.network_finished.connect(lambda command, ok: finished.append(ok))
 
         with mock.patch.object(NetworkCommand, "git_args", side_effect=RuntimeError("boom")), \
-                self.assertLogs("rzgit.core.network_worker", "ERROR"):
+                self.assertLogs("rzgit.core.background_worker", "ERROR"):
             self.session.fetch()
             wait_network(self.session)
 

@@ -355,6 +355,26 @@ class RepoSessionTests(unittest.TestCase):
         self.assertIn("bug", self.rec.values("error_occurred")[0])
         self.assertFalse(self.session.busy)
 
+    def test_a_job_that_raises_past_its_catches_ends_and_fails_its_commands(self):
+        """A bug outside the parts' catches still ends the job: an error, its
+        commands failed, and the session free again (RZG-127)."""
+        self.open_and_clear()
+        (self.path / "new.txt").write_text("n")
+        finished = []
+        self.session.command_finished.connect(lambda command, ok: finished.append((command, ok)))
+
+        with mock.patch("rzgit.core.repo_session._run_job", side_effect=RuntimeError("bug")), \
+                self.assertLogs("rzgit.core.background_worker", "ERROR"):
+            command = self.session.stage(["new.txt"])
+            wait_idle(self.session)
+
+        self.assertEqual(finished, [(command, False)])
+        self.assertEqual(self.rec.values("error_occurred"), ["Unexpected error: bug"])
+        self.assertEqual(self.session.commands_in_flight, ())
+        self.session.refresh(Refresh.STATUS)  # it goes on
+        wait_idle(self.session)
+        self.assertIn("new.txt", [f.path for f in self.session.status])
+
     def test_shutdown_drops_queued_work_and_waits(self):
         self.open_and_clear()
         self.session.refresh()

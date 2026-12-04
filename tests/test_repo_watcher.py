@@ -1,6 +1,7 @@
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -145,16 +146,46 @@ class RepoWatcherTests(unittest.TestCase):
         self.settle()
         self.assertIn(len(self.calls), (2, 3, 4))
 
+    def test_a_change_while_a_task_runs_is_sent_when_the_worker_is_idle(self):
+        """The timer fires while a check runs: the change waits for it, then goes
+        (spec §4.3, RZG-127)."""
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = repo_watcher._check
+
+        def held(*args):
+            release.wait(10)
+            return real(*args)
+
+        with mock.patch.object(repo_watcher, "_check", held):
+            (self.path / "new.txt").write_text("n")  # a name to check: a task
+            deadline = time.monotonic() + 10
+
+            while not self.watcher._worker.busy:
+                self.assertLess(time.monotonic(), deadline, "no check started")
+                pump(5)
+
+            git(self.path, "branch", "other")  # a ref change, while the check runs
+            pump(SETTLE_MS * 3)  # its timer fired: it waits for the check
+            self.assertTrue(self.watcher._flush_waiting)
+            self.assertFalse(any(Refresh.BRANCHES in parts for parts in self.calls))
+            release.set()
+            self.settle()
+
+        self.assertTrue(any(Refresh.BRANCHES in parts for parts in self.calls))
+        self.assertFalse(self.watcher._flush_waiting)
+
     def test_a_task_that_raises_is_reported_and_the_watch_goes_on(self):
         """Any exception, a bug included, refreshes everything and frees the
         watcher, so later changes still show (RZG-120)."""
         with mock.patch.object(repo_watcher, "_check", side_effect=RuntimeError("boom")):
-            with self.assertLogs("rzgit.core.repo_watcher", "ERROR"):
+            with self.assertLogs("rzgit.core.background_worker", "ERROR"), \
+                    self.assertLogs("rzgit.core.repo_watcher", "WARNING"):
                 (self.path / "n").mkdir()
                 self.settle()
 
         self.assertIn(Refresh.ALL, self.calls)
-        self.assertEqual(self.watcher._tasks, 0)
+        self.assertFalse(self.watcher._worker.busy)
         (self.path / "src" / "new.txt").write_text("n")
         self.settle()
         self.assertEqual(self.status_paths(), ["src/new.txt"])

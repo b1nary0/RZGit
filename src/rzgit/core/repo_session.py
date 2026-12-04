@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from enum import Flag, auto
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
+from rzgit.core.background_worker import BackgroundWorker, error_text
 from rzgit.core.commit_index import CommitIndex
 from rzgit.core.diff_patch import Line
 from rzgit.core.diff_request import GIT_CONTEXT, DiffRequest, load_diff
@@ -158,13 +159,9 @@ class RepoSession(QObject):
         self._commands: list[GitCommand] = []  # waiting for the next job, in order
         self._job_commands: tuple[GitCommand, ...] = ()  # the running job's
         # One thread: git commands on a repo can clash on index.lock, and
-        # in-order jobs can't deliver results out of order.
-        self._pool = QThreadPool(self)
-        self._pool.setMaxThreadCount(1)
-        # No parent: a job still running when the session is deleted can
-        # emit on it safely.
-        self._relay = _Relay()
-        self._relay.done.connect(self._on_done)
+        # in-order jobs can't deliver results out of order. Its results are
+        # never dropped there: the generations below say which are current.
+        self._worker = BackgroundWorker(self, name="session")
         self._kick = QTimer(self)  # starts a job requests made together share (RZG-156)
         self._kick.setSingleShot(True)
         self._kick.setInterval(0)
@@ -425,7 +422,9 @@ class RepoSession(QObject):
         self._commands = []
         self._network.shutdown()  # cancelled: quitting doesn't wait minutes for a fetch
         self._search.shutdown()
-        self._pool.waitForDone()
+        self._worker.shutdown()  # the running job's result is dropped with it
+        self._running, self._job_commands = False, ()
+        self._set_busy(False)
 
     # ---- network commands (spec §4.1) --------------------------------------
 
@@ -869,12 +868,12 @@ class RepoSession(QObject):
                    count_at=count_at, known_branches=branches,
                    details_if_refs_changed=details_if_refs_changed, refs=self.refs,
                    head=self._values[Refresh.HEAD])  # type: ignore[arg-type]
-        relay = self._relay
         self._running = True
         self._loading_more = more
         self._set_busy(True)
-        self._pool.start(lambda: relay.done.emit(
-            dataclasses.replace(_run_job(job), history_order=job.history_order)))
+        self._worker.start(
+            lambda: dataclasses.replace(_run_job(job), history_order=job.history_order),
+            self._on_done, failed=lambda exc: self._on_done(_failed_job(job, exc)))
 
     def _on_done(self, result: _JobResult) -> None:
         # _running stays True while the results are emitted: a listener that
@@ -1064,10 +1063,12 @@ class _JobResult:
 _UNREAD = object()  # a value the job hasn't read yet
 
 
-class _Relay(QObject):
-    """Carries a job's result back to the main thread (a queued connection)."""
-
-    done = Signal(object)  # _JobResult
+def _failed_job(job: _Job, exc: Exception) -> _JobResult:
+    """The result of a job that raised past its parts' catches (a bug, logged by
+    BackgroundWorker): its error, and its commands as failed. Nothing is read again."""
+    return _JobResult(generation=job.generation, values=(), error=error_text(exc),
+                      command_failed=bool(job.commands), commands=job.commands,
+                      history_order=job.history_order)
 
 
 def _run_job(job: _Job) -> _JobResult:
