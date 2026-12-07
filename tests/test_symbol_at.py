@@ -1,4 +1,5 @@
 import unittest
+from typing import ClassVar
 
 from rzgit.core.symbol_at import find_symbol_near, symbol_at, utf16_col
 
@@ -25,7 +26,7 @@ class SymbolAtTests(unittest.TestCase):
 
 
 class FindSymbolNearTests(unittest.TestCase):
-    LINES = ["def helper():", "    return 1", "", "x = helper()", "helpers = []"]
+    LINES: ClassVar[list[str]] = ["def helper():", "    return 1", "", "x = helper()", "helpers = []"]
 
     def test_on_the_line(self):
         self.assertEqual(find_symbol_near(self.LINES, 4, "helper"), (4, 5))

@@ -19,3 +19,49 @@ where = ["src"]
 # The app icon, logo and splash images (spec §3).
 [tool.setuptools.package-data]
 "rzgit.ui" = ["assets/*/*"]
+
+# Static checks (RZG-115, §11): tests/test_static_checks.py runs both.
+[project.optional-dependencies]
+dev = ["mypy==2.4.1", "ruff==0.17.6"]
+
+[tool.mypy]
+files = ["src"]
+python_version = "3.11"
+follow_untyped_imports = true  # PySide6 ships stubs but no py.typed
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+# Strict for git/ and core/. `strict` itself is global-only (in an override it applies
+# everywhere), so its flags are listed.
+[[tool.mypy.overrides]]
+module = ["rzgit.git.*", "rzgit.core.*"]
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
+extra_checks = true
+
+[tool.ruff]
+target-version = "py311"
+line-length = 110
+
+[tool.ruff.lint]
+select = ["F", "ARG", "B", "SIM", "ANN", "RUF"]
+ignore = [
+    "ANN204",  # __init__ and other special methods: their return type is known
+    "ANN401",  # Any: where a value really is any type
+    "RUF001", "RUF002", "RUF003",  # the app's typography (…, ↓, ·) is meant
+    "B905",  # zip(strict=) would change what a short zip does
+    "SIM108",  # its ternaries nest: an if/else reads better
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Test methods and fixtures need no annotations, and a fake keeps the signature it stands
+# in for, used or not (a mock may be called with keywords).
+"tests/**" = ["ANN", "ARG"]

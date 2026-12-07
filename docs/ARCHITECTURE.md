@@ -3488,11 +3488,13 @@ cheap to fix **later**, without paying for them now:
   `test_git_commands` (commands on temp repos), `test_commit_drafts`, `test_app_windows`
   (several windows on temp repos),
   `test_inotify_watcher` and `test_repo_watcher` (real file changes in temp repos), and
-  `test_architecture` (§2 import rules, unique panel ids), and `test_blank_lines` (§11's
+  `test_architecture` (§2 import rules, unique panel ids), `test_blank_lines` (§11's
   blank-line rule over `src/`, `tests/` and `docs/screenshots/`; the rules are
-  `tests/blank_lines.py`, which has no side effects).
-- Stays on stdlib `unittest`: there are no extra dependencies, and VS Code's test panel is
-  already set up for it.
+  `tests/blank_lines.py`, which has no side effects), and `test_static_checks` (§11's
+  mypy baseline and ruff).
+- Stays on stdlib `unittest`, and VS Code's test panel is already set up for it. The only
+  dev dependencies are mypy and ruff, pinned in `pyproject.toml`'s `dev` extra (RZG-115);
+  without them `test_static_checks` skips its two checks.
 
 ### 10.1 The user guide (RZG-91)
 
@@ -3540,6 +3542,16 @@ on it. The README links to it at the top.
   - One name holds one type in a function; a value of another type gets its own name.
   - Our dataclasses are built with keywords for every bool and for any call with more than
     four arguments.
+  - **Checked by mypy** (RZG-115), with the settings in `pyproject.toml`: strict for
+    `rzgit.git` and `rzgit.core` (strict's flags are listed: `strict` itself can't be set
+    per module), and `warn_unused_ignores` everywhere. The errors left are counted per
+    module in `tests/mypy_baseline.txt`, which only shrinks: `tests/test_static_checks.py`
+    fails when a module has more errors than its count, and when it has fewer until the
+    count is lowered. A new module starts at none. A `# type: ignore` names its code.
+- **ruff** (RZG-115) passes on `src/` and `tests/` with the rules in `pyproject.toml`:
+  pyflakes, unused arguments, bugbear, simplify, ruff's own, and annotations in `src/`.
+  Tests skip annotations and unused arguments (a fake keeps the signature it stands in
+  for). The ignored rules each say why there. The same test runs it.
 - Value types are `@dataclass(frozen=True)`. State with signals is a `QObject`.
 - Signals are named `<thing>_changed` / `<thing>_occurred` and carry the new value.
 - No module-level mutable state. Constants and presets are immutable.

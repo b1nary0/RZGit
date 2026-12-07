@@ -250,7 +250,7 @@ class WholeRowsTests(unittest.TestCase):
         found = stretches(left)
         self.assertEqual(found, stretches(right))
         keys = {s.key for s in found}
-        (a, marks_a), (b, marks_b) = fold(left, found, keys), fold(right, found, keys)
+        (a, marks_a), (b, _marks_b) = fold(left, found, keys), fold(right, found, keys)
         self.assertEqual(len(a), len(b))
         self.assertEqual([n for n, r in enumerate(a) if r.kind is K.FOLD],
                          [n for n, r in enumerate(b) if r.kind is K.FOLD])
@@ -283,7 +283,7 @@ class CopyTextTests(unittest.TestCase):
         self.assertEqual(list(touched_rows(self.ROWS, TextPos(1, 4), TextPos(3, 1))), [2, 3])
 
     def test_side_by_side_filler_is_skipped(self):
-        left, right = split_rows(DIFF)
+        left, _right = split_rows(DIFF)
         self.assertIn(K.FILLER, [r.kind for r in left])
         self.assertEqual(copy_text(left, TextPos(0, 0), TextPos(len(left) - 1, 0)),
                          "same\nold 1\nold 2\nend")

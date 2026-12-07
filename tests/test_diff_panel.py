@@ -468,7 +468,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         view.setTextCursor(cursor)
         view.ensureCursorVisible()
         QCoreApplication.processEvents()
-        n, _row, top, height = next(r for r in view.visible_rows(view.gutter.rect())
+        _n, _row, top, height = next(r for r in view.visible_rows(view.gutter.rect())
                                     if r[0] == row_index)
         QTest.mouseClick(view.gutter, Qt.MouseButton.LeftButton,
                          pos=view.gutter.button_rect(top, height).center())

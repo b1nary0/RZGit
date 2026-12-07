@@ -61,7 +61,7 @@ class Setting(Generic[T]):
                 else:
                     return None
             elif kind is int:
-                if isinstance(value, bool) or isinstance(value, float):
+                if isinstance(value, (bool, float)):
                     return None
 
                 result = int(value) if isinstance(value, (int, str)) else None
@@ -90,7 +90,8 @@ class Setting(Generic[T]):
         if self.choices and result not in {v for v, _label in self.choices}:
             return None
 
-        return cast(T, result)  # each branch above made it ``kind``
+        assert isinstance(result, kind)  # each branch above made it ``kind``
+        return result
 
 
 _DECLARED: dict[str, Setting[Any]] = {}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction
@@ -74,7 +74,7 @@ class Panel(QWidget):
     collapsed_changed = Signal(bool)  # "nothing to show now": the layout lends my space out
     header_actions_changed = Signal()  # the header menu's actions changed (spec §5.1)
 
-    def __init_subclass__(cls, **kwargs):
+    def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
 
         if "__init__" in cls.__dict__:

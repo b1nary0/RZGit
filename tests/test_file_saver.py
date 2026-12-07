@@ -44,9 +44,9 @@ class FileSaverTests(unittest.TestCase):
         path = self.dir / "keep.txt"
         path.write_text("before")
 
-        with mock.patch("rzgit.core.file_saver.os.replace", side_effect=OSError(28, "No space")):
-            with self.assertRaises(OSError):
-                self.saver.save(path, "after", kind="patch")
+        with (mock.patch("rzgit.core.file_saver.os.replace", side_effect=OSError(28, "No space")),
+              self.assertRaises(OSError)):
+            self.saver.save(path, "after", kind="patch")
 
         self.assertEqual(path.read_text(), "before")
         self.assertEqual(self.leftovers(self.dir), [])

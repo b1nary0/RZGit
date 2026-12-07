@@ -101,7 +101,7 @@ class CommitGraphTests(unittest.TestCase):
 
     def test_a_lane_keeps_its_colour_down_the_column(self):
         graph = CommitGraph(commits("m:b,x b:c x:y y:c c:"))
-        m, b, x, y, c = rows(graph)
+        m, b, x, y, _c = rows(graph)
         side = x.color
         self.assertEqual(y.color, side)
         self.assertTrue(all(line[2] == m.color for line in b.lower if line[0] == 0))

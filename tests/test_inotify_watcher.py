@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,17 @@ from rzgit.core.inotify_watcher import (
     InotifyWatcher,
 )
 from tests.support import pump, qt_app
+
+
+class InotifyAvailableTests(unittest.TestCase):
+    """The tests below skip without inotify; on Linux, the app's platform, it's there."""
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux only")
+    def test_available_on_linux(self):
+        qt_app()
+        watcher = InotifyWatcher()
+        self.addCleanup(watcher.close)
+        self.assertTrue(watcher.available)
 
 
 class InotifyWatcherTests(unittest.TestCase):

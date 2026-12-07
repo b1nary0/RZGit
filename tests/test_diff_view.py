@@ -52,7 +52,7 @@ class DiffViewMarkTests(unittest.TestCase):
                    MARKS[RowKind.REMOVED]: QColor(theme.status.deleted)}
         found = []
 
-        for _n, row, top, height in view.visible_rows(view.viewport().rect()):
+        for _n, _row, top, height in view.visible_rows(view.viewport().rect()):
             seen = ""
 
             for mark, colour in colours.items():

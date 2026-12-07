@@ -26,6 +26,11 @@ Add `-v` to name each test. N is:
 
 Check once that `rzgit.__file__` resolves into your worktree.
 
+**Static checks** (RZG-115): `tests.test_static_checks` runs mypy (against `tests/mypy_baseline.txt`) and ruff (over `src/` and `tests/`) with the settings in `pyproject.toml`, so the suite runs them.
+- They must run, not skip. Check that `/home/JPOD/dev/RZGit/.venv/bin/python -m mypy --version` and `-m ruff --version` work; if not, install the `dev` extra's pins (README, Setup).
+- A change that fixes mypy errors lowers its module's count in the baseline in the same commit; the test asks for it.
+- To run only them while working: `run_tests.py tests.test_static_checks` (a few seconds).
+
 ## 3. Compare with base
 
 An offscreen render of the window, compared with the base:

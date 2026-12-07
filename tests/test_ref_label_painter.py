@@ -141,7 +141,7 @@ class RefLabelPainterTests(unittest.TestCase):
                 self.assertLess(self.distance(edge, QColor(border)), 60, edge.name())
 
         bg = QColor(LIGHT_THEME.colors.content_bg)
-        inside = lambda img: img.pixelColor(M.ref_label_gap + 2, HEIGHT // 2)  # noqa: E731
+        inside = lambda img: img.pixelColor(M.ref_label_gap + 2, HEIGHT // 2)
         self.assertNotEqual(inside(self.draw([branch("main")], 120, lane=2, centre=0)), bg)  # tint
         self.assertEqual(inside(self.draw([remote("origin/x")], 120, lane=2, centre=0)), bg)  # none
         self.assertEqual(inside(self.draw([tag("v1.0")], 120, centre=0)).name(),

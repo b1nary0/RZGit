@@ -15,8 +15,8 @@ import math
 import re
 from collections.abc import Sequence
 
-from PySide6.QtCore import (QEvent, QModelIndex, QObject, QPersistentModelIndex, QPoint, QRect, Qt,
-                            QTimer)
+from PySide6.QtCore import (QAbstractItemModel, QEvent, QModelIndex, QObject, QPersistentModelIndex,
+                            QPoint, QRect, QSize, Qt, QTimer)
 from PySide6.QtGui import (QBrush, QColor, QEnterEvent, QFontMetrics, QHoverEvent, QKeyEvent,
                            QKeySequence, QMouseEvent, QPainter, QPaintEvent, QPalette, QShortcut)
 from PySide6.QtWidgets import (
@@ -703,7 +703,7 @@ class _HistoryView(QTableView):
         bar.valueChanged.connect(self._place_pinned)
         bar.rangeChanged.connect(self._place_pinned)
 
-    def setModel(self, model) -> None:  # type: ignore[override]
+    def setModel(self, model: QAbstractItemModel | None) -> None:
         super().setModel(model)
 
         if model is None:
@@ -818,7 +818,7 @@ class _HistoryView(QTableView):
         """The width the view wants for one cell (as sizeHintForColumn, for one row)."""
         return self._hint(index).width()
 
-    def _hint(self, index: QModelIndex):
+    def _hint(self, index: QModelIndex) -> QSize:
         self.ensurePolished()
         option = QStyleOptionViewItem()
         self.initViewItemOption(option)

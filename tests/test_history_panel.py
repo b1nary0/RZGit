@@ -315,7 +315,7 @@ class DateFormatTests(unittest.TestCase):
         ctx.session.open(repo)
         wait_idle(ctx.session)
         model = panel._model
-        text = lambda: model.data(model.index(1, DATE_COLUMN))  # noqa: E731
+        text = lambda: model.data(model.index(1, DATE_COLUMN))
         self.assertRegex(text(), r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$")
         changed = SignalRecorder(model, "dataChanged")
         ctx.prefs.set(DATE_FORMAT, "iso")

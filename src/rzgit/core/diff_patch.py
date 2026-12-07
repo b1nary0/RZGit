@@ -10,6 +10,7 @@ clipboard, with git's usual context.
 from __future__ import annotations
 
 from collections.abc import Collection
+from itertools import pairwise
 
 from rzgit.git.git_models import FileDiff, Hunk, LineKind
 from rzgit.git.repo import GitError
@@ -192,7 +193,7 @@ def _pieces(entries: list[tuple[str, int]], context: int | None) -> list[tuple[i
     pieces: list[tuple[int, int]] = []
     first = max(0, changed[0] - context)
 
-    for prev, nxt in zip(changed, changed[1:]):
+    for prev, nxt in pairwise(changed):
         if nxt - prev - 1 > 2 * context:
             pieces.append((first, prev + context + 1))
             first = nxt - context

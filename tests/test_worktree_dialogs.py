@@ -309,7 +309,7 @@ class WorktreeDialogsTests(unittest.TestCase):
         self.request(WorktreeOp.REMOVE, self.SIDE.path, REMOVE)
         self.session.remove_worktree.assert_called_once_with(self.SIDE.path, force=False)
         self.assertEqual(self.calls, ["close", "remove"])
-        title, text, info, labels, default, warn = self.asked[0]
+        _title, text, info, labels, default, warn = self.asked[0]
         self.assertEqual((text, labels, default, warn),
                          ("Remove worktree app-side?", [REMOVE], None, True))
         self.assertIn("deleted, with any ignored files", info)

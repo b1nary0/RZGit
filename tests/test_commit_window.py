@@ -106,7 +106,7 @@ class CommitWindowTests(unittest.TestCase):
         git(self.repo, "stash", "push", "-q", "-m", "more")
         self.main.session.refresh()
         wait_idle(self.main.session)
-        more, work = self.main.session.stashes
+        _more, work = self.main.session.stashes
         window = self.open(work)
         self.assertEqual(window.windowTitle(), "stash@{1} work — repo")
         self.assertEqual([f.path for f in window.session.commit_files], ["a.txt"])

@@ -36,7 +36,7 @@ class DropIndicator(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.hide()
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(self, _event: QPaintEvent) -> None:
         accent = QColor(self._theme.current.colors.accent)
         fill = QColor(accent)
         fill.setAlpha(60)

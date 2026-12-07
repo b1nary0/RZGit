@@ -1,6 +1,7 @@
 import dataclasses
 import tempfile
 import unittest
+from typing import ClassVar
 from pathlib import Path
 from unittest import mock
 
@@ -655,7 +656,7 @@ class FilesPanelTests(unittest.TestCase):
 
     # ---- Group By (RZG-53) -------------------------------------------------------
 
-    UNTRACKED = ["docs/a.md", "src/app/core.py", "src/app/ui/panel.py", "src/app/ui/theme.py"]
+    UNTRACKED: ClassVar[list[str]] = ["docs/a.md", "src/app/core.py", "src/app/ui/panel.py", "src/app/ui/theme.py"]
 
     def heading(self, name, source=W):
         tree = self.tree(source)

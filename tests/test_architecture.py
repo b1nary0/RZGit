@@ -109,7 +109,7 @@ def violations(modules: dict[str, set[str]]) -> list[str]:
     found = []
 
     for module, imports in sorted(modules.items()):
-        def bad(rule: str, imported: str) -> None:
+        def bad(rule: str, imported: str, module: str = module) -> None:
             found.append(f"{module} imports {imported}: {rule}")
 
         here = _layer(module)

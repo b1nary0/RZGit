@@ -11,12 +11,12 @@ import errno
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import TypeVar
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer
 
 from rzgit.core.background_worker import BackgroundWorker
 from rzgit.core.git_commands import CommandKind, GitCommand
@@ -83,7 +83,7 @@ class _FolderTree:
     def __contains__(self, rel: object) -> bool:
         return rel in self._folders
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         return iter(self._folders)
 
     def add(self, rel: str) -> None:

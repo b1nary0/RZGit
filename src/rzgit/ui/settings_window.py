@@ -247,7 +247,7 @@ class SettingsWindow(QWidget):
 
     def _editor(self, setting: Setting) -> QWidget:
         prefs = self._prefs
-        set_value = lambda value, s=setting: prefs.set(s, value)  # noqa: E731
+        set_value = lambda value, s=setting: prefs.set(s, value)
         editor: QWidget
 
         if setting.kind is bool:

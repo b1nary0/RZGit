@@ -99,9 +99,8 @@ class RepoTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_not_a_repo(self):
-        with tempfile.TemporaryDirectory() as other:
-            with self.assertRaises(GitError):
-                Repo(other)
+        with tempfile.TemporaryDirectory() as other, self.assertRaises(GitError):
+            Repo(other)
 
     def test_empty_repo(self):
         repo = Repo(self.path)

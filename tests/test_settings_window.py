@@ -21,6 +21,7 @@ from rzgit.ui.settings_window import APPEARANCE, Restore, SettingsWindow
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
 from tests.support import make_panel_context, qt_app
+import itertools
 
 COUNT = Setting("test/count", 20, "Count", page="Diff", minimum=4, maximum=100)
 SIZE = Setting("test/size", 0.0, "Size", page=APPEARANCE, minimum=0.0, maximum=40.0,
@@ -247,7 +248,7 @@ class OpeningTests(unittest.TestCase):
         self.assertNotIn(action, file_menu.actions())
         # File: no two separators in a row, and none at either end.
         kinds = [a.isSeparator() for a in file_menu.actions()]
-        self.assertFalse(kinds[0] or kinds[-1] or any(a and b for a, b in zip(kinds, kinds[1:])))
+        self.assertFalse(kinds[0] or kinds[-1] or any(a and b for a, b in itertools.pairwise(kinds)))
 
     def test_one_window_for_the_app_closed_with_the_last_main_window(self):
         one, two = self.windows.new_window(), self.windows.new_window()

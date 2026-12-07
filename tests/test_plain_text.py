@@ -170,7 +170,7 @@ class ConfirmationTests(unittest.TestCase):
         session.branches = (Branch("main", True, True), Branch(HIDING, False, False))
         window = QWidget()
         self.addCleanup(window.deleteLater)
-        dialogs = BranchDialogs(window, session, actions)
+        BranchDialogs(window, session, actions)
         seen = {}
 
         def look(box):

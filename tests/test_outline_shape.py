@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRect, QRectF
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docs" / "screenshots"))
-from outline_shape import outline_path, overlap_groups  # noqa: E402
+from outline_shape import outline_path, overlap_groups
 
 
 class OverlapGroupsTests(unittest.TestCase):

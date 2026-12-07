@@ -106,7 +106,7 @@ class SortMenu(QMenu):
         """What the panel puts last in its header menu: Group By (if it has
         groupings), then Sort By."""
         group = [self.group_menu.menuAction()] if self.group_menu is not None else []
-        return group + [self.menuAction()]
+        return [*group, self.menuAction()]
 
     def apply(self, items: Iterable[Any], of: Callable[[Any], Any] | None = None) -> list[Any]:
         """``items`` in the current order (``SortOptions.apply``)."""

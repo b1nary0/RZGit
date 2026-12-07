@@ -96,12 +96,13 @@ class CommitDrafts:
             log.warning("Can't read the commit draft %s (%s); ignoring it", path, exc)
             return ""
 
-        if (not isinstance(data, dict) or data.get("root") != key
-                or not isinstance(data.get("text"), str)):
+        text = data.get("text") if isinstance(data, dict) else None
+
+        if not isinstance(data, dict) or data.get("root") != key or not isinstance(text, str):
             log.warning("The commit draft %s isn't for %s; ignoring it", path, key)
             return ""
 
-        return data["text"]
+        return text
 
     def set(self, root: str | Path, text: str) -> None:
         """Keep ``text`` as the draft for ``root``; a blank text removes it."""

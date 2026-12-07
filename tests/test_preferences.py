@@ -56,9 +56,9 @@ class DeclareTests(unittest.TestCase):
             declare(Setting("test/bad", 1, "Bad", minimum=4))
 
     def test_the_apps_settings_are_declared_on_import(self):
-        import rzgit.ui.panels.diff_panel  # noqa: F401
-        import rzgit.ui.panels.history_model  # noqa: F401
-        import rzgit.ui.theme.theme_manager  # noqa: F401
+        import rzgit.ui.panels.diff_panel
+        import rzgit.ui.panels.history_model
+        import rzgit.ui.theme.theme_manager
         import rzgit.ui.worktree_dialogs  # noqa: F401
         pages = {s.key: s.page for s in declared()}
         self.assertEqual(pages["diff/fold_min_lines"], "Diff")

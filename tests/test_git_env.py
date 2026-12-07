@@ -249,9 +249,9 @@ class EnvironmentTests(MarkerCase):
             self.assertEqual(repo.log()[0].subject, "first")
 
     def test_an_old_git_is_refused(self):
-        with mock.patch.object(repo_module, "git_version", return_value=(2, 30)):
-            with self.assertRaises(GitError) as caught:
-                Repo(self.path)
+        with (mock.patch.object(repo_module, "git_version", return_value=(2, 30)),
+              self.assertRaises(GitError) as caught):
+            Repo(self.path)
 
         self.assertEqual(str(caught.exception), "RZGit needs git 2.31 or later (found 2.30)")
 

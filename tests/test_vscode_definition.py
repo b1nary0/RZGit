@@ -239,7 +239,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
 
             with mock.patch.dict("os.environ", {"FAKE_EXTENSIONS": listed}):
                 definition.list_extensions(answers.append)
-                self.assertTrue(wait_for(lambda: bool(answers), 10_000))
+                self.assertTrue(wait_for(lambda answers=answers: bool(answers), 10_000))
 
             self.assertEqual(answers, [expected])
 
@@ -304,7 +304,7 @@ class VSCodeExtensionInstallerTests(unittest.TestCase):
         self.assertEqual(self.boxes[0][0], "warn")
 
     def test_no_command(self):
-        installer, results = self.installer(None)
+        installer, _results = self.installer(None)
         self.assertFalse(installer.install())
         self.assertEqual(self.boxes, [("warn", NO_COMMAND)])
 

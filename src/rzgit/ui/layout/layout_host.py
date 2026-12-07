@@ -431,9 +431,9 @@ class LayoutHost(QWidget):
         for i in range(splitter.count()):
             frame = splitter.widget(i)
 
-            if isinstance(frame, PanelFrame) and frame.panel.collapsed and sizes[i] == 0:
-                if (size := self._collapsed_sizes.get(frame.panel.panel_id)) is not None:
-                    sizes = _lend(sizes, i, size) or sizes
+            if (isinstance(frame, PanelFrame) and frame.panel.collapsed and sizes[i] == 0
+                    and (size := self._collapsed_sizes.get(frame.panel.panel_id)) is not None):
+                sizes = _lend(sizes, i, size) or sizes
 
         return tuple(sizes)
 

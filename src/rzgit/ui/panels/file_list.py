@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from typing import Any
 
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, QRect, Qt, Signal
 from PySide6.QtGui import (
@@ -130,7 +131,7 @@ class _GuidedTree(GroupedTree):
     guide_color = QColor()
     guides_from = 0  # the first level with guides: 1 under group headings
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any):
         super().__init__(*args, **kwargs)
         self._in_event = 0  # input events being handled (one may nest another)
         self._changed_in_event = False

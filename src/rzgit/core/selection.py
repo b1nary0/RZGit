@@ -120,9 +120,9 @@ class Selection(QObject):
             return f is not None and f.commit == sha
 
         self._commit = commit
-        plain = commit is not None and not isinstance(commit, Stash)
         history = index_of(self._history, self._session.history_index)
-        self._presence = CommitPresence(commit, history) if plain else None
+        self._presence = (CommitPresence(commit, history)
+                          if commit is not None and not isinstance(commit, Stash) else None)
         self.files = tuple(f for f in self._files if kept(f))
 
         if self._file is not None and not kept(self._file):

@@ -346,10 +346,10 @@ class RepoSessionTests(unittest.TestCase):
     def test_unexpected_exception_is_reported_and_not_left_busy(self):
         self.open_and_clear()
 
-        with mock.patch.object(Repo, "status", side_effect=RuntimeError("bug")):
-            with self.assertLogs("rzgit.core.repo_session", "ERROR"):
-                self.session.refresh(Refresh.STATUS)
-                wait_idle(self.session)
+        with (mock.patch.object(Repo, "status", side_effect=RuntimeError("bug")),
+              self.assertLogs("rzgit.core.repo_session", "ERROR")):
+            self.session.refresh(Refresh.STATUS)
+            wait_idle(self.session)
 
         self.assertEqual(self.rec.names(), ["error_occurred"])
         self.assertIn("bug", self.rec.values("error_occurred")[0])

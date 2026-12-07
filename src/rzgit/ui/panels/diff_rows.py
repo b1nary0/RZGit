@@ -9,7 +9,7 @@ way and folds long unchanged stretches.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from enum import StrEnum
@@ -268,7 +268,7 @@ def new_line_at(rows: Sequence[DiffRow], n: int) -> int | None:
     """The new-side line number to open row ``n`` at: its own; for a removed
     line, a hunk header, a filler or a fold row, the next new line (a fold row's
     first); else the last one before it. None if no row has one."""
-    def lines(found: Sequence[DiffRow]):
+    def lines(found: Sequence[DiffRow]) -> Iterator[DiffRow]:
         for row in found:
             yield row
             yield from row.hidden

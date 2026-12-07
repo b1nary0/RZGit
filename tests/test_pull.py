@@ -497,7 +497,7 @@ class PullDialogsTests(unittest.TestCase):
         command = GitCommand(CommandKind.PULL, branch="main", stash=True)
         self.run_diverged(command, PullDiverged(2, 3, False), None)
         self.session.pull_integrate.assert_not_called()
-        title, text, info, labels, default = self.asked[0]
+        _title, text, info, labels, default = self.asked[0]
         self.assertEqual(text, "main and origin/main have diverged.")
         self.assertIn("2 commits that origin/main doesn't", info)
         self.assertIn("3 commits that main doesn't", info)

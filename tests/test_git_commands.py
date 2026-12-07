@@ -95,9 +95,9 @@ class RunCommandTests(unittest.TestCase):
     def test_a_trash_that_fails_keeps_the_file_and_is_an_error(self):
         (self.path / "new.txt").write_text("new")
 
-        with mock.patch.object(git_commands.QFile, "moveToTrash", return_value=(False, "")):
-            with self.assertRaises(GitError):
-                self.run_(CommandKind.DISCARD, "new.txt")
+        with (mock.patch.object(git_commands.QFile, "moveToTrash", return_value=(False, "")),
+              self.assertRaises(GitError)):
+            self.run_(CommandKind.DISCARD, "new.txt")
 
         self.assertTrue((self.path / "new.txt").exists())
 
@@ -279,9 +279,9 @@ class SwitchCommandTests(unittest.TestCase):
         git(self.path, "add", "a.txt")
         (self.path / "new.txt").write_text("new")
 
-        with mock.patch.object(Repo, "switch", side_effect=GitError("refused", 1)):
-            with self.assertRaises(GitError):
-                self.switch(stash=True)
+        with (mock.patch.object(Repo, "switch", side_effect=GitError("refused", 1)),
+              self.assertRaises(GitError)):
+            self.switch(stash=True)
 
         self.assertEqual(self.repo.current_branch(), "main")
         status = {f.path: f.index + f.worktree for f in self.repo.status()}
@@ -292,19 +292,19 @@ class SwitchCommandTests(unittest.TestCase):
         (self.path / "b.txt").write_text("older stash")
         git(self.path, "stash", "push", "-u", "-m", "older")
 
-        with mock.patch.object(Repo, "switch", side_effect=GitError("refused", 1)):
-            with self.assertRaises(GitError):
-                self.switch(stash=True)
+        with (mock.patch.object(Repo, "switch", side_effect=GitError("refused", 1)),
+              self.assertRaises(GitError)):
+            self.switch(stash=True)
 
         self.assertEqual(self.stashes(), ["On main: older"])  # not popped
 
     def test_if_the_pop_fails_too_the_error_names_the_stash(self):
         (self.path / "a.txt").write_text("2\n")
 
-        with mock.patch.object(Repo, "switch", side_effect=GitError("refused", 1)), \
-                mock.patch.object(Repo, "stash_pop", side_effect=GitError("pop failed", 1)):
-            with self.assertRaises(GitError) as caught:
-                self.switch(stash=True)
+        with (mock.patch.object(Repo, "switch", side_effect=GitError("refused", 1)),
+              mock.patch.object(Repo, "stash_pop", side_effect=GitError("pop failed", 1)),
+              self.assertRaises(GitError) as caught):
+            self.switch(stash=True)
 
         self.assertIn("RZGit: before switching to other", str(caught.exception))
         self.assertIn("pop failed", str(caught.exception))

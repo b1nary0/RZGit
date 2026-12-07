@@ -177,7 +177,7 @@ class CommitGraph:
         """The lines that are drawn (a lane below the cap), each shared, as a shared
         tuple (RZG-158)."""
         shared = self._shared
-        kept = tuple(shared.setdefault(line, line) for line in lines  # type: ignore[misc]
+        kept = tuple(shared.setdefault(line, line) for line in lines
                      if line[0] < GRAPH_MAX_LANES or line[1] < GRAPH_MAX_LANES)
         return shared.setdefault(kept, kept)  # type: ignore[return-value]
 

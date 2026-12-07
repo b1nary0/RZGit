@@ -9,6 +9,7 @@ started). Signals are emitted on the main thread.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import signal
@@ -176,10 +177,9 @@ class _Process:
     def _kill(self) -> None:
         assert self._popen is not None  # both callers kill only an attached git
 
-        try:  # the group: git, and the ssh or https helper it started
+        # The group: git, and the ssh or https helper it started. Already gone: fine.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self._popen.pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            pass  # already gone
 
 
 def _run(repo: Repo, command: NetworkCommand, process: _Process,

@@ -17,6 +17,7 @@ from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import HistoryOrder
 from rzgit.git.repo import Repo
 from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle
+import itertools
 
 
 def wait_for(predicate, timeout=10.0):
@@ -229,7 +230,7 @@ class SessionSearchTests(unittest.TestCase):
         emits = self.rec.values("history_matches")
         self.assertGreater(len(emits), 1)
 
-        for before, after in zip(emits, emits[1:]):
+        for before, after in itertools.pairwise(emits):
             self.assertTrue(all(a is b for a, b in zip(before.commits, after.commits)))
 
         self.assertEqual(len(emits[-1].commits), 6)

@@ -1106,7 +1106,7 @@ def _run_job(job: _Job) -> _JobResult:
         return dataclasses.replace(loaded, commands=job.commands, commands_ok=len(job.commands),
                                    notices=tuple(notices), diverged=tuple(diverged))
 
-    head: str | None | object = _UNREAD  # HEAD's sha, read once per job (RZG-156)
+    head: str | object | None = _UNREAD  # HEAD's sha, read once per job (RZG-156)
 
     def head_sha() -> str | None:
         nonlocal head

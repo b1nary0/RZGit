@@ -6,6 +6,7 @@ credential helpers, SSH keys and hooks all behave exactly as in a terminal.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import os
@@ -36,11 +37,11 @@ from rzgit.git.git_models import (
     WorktreeState,
 )
 from rzgit.git.git_runner import (  # GitError and the decoding: re-exported (RZG-135)
-    MESSAGE_LIMIT,
-    NAME_LIMIT,
-    GitError,
+    MESSAGE_LIMIT as MESSAGE_LIMIT,
+    NAME_LIMIT as NAME_LIMIT,
+    GitError as GitError,
     decode,
-    display_text,
+    display_text as display_text,
     run,
     start,
     stream_records,
@@ -319,8 +320,8 @@ def _records(out: str, size: int) -> Iterator[list[str]]:
     if len(fields) % size:
         raise GitError(f"Unexpected git output: {len(fields)} fields, not a multiple of {size}")
 
-    for start in range(0, len(fields), size):
-        yield fields[start:start + size]
+    for at in range(0, len(fields), size):
+        yield fields[at:at + size]
 
 
 
@@ -436,12 +437,10 @@ class Repo:
         if current is not None and merged_key(known) == (current, tuple(tips)):
             merged = {b.name for b in known if b.merged}
         elif rows:
-            try:
+            with contextlib.suppress(GitError):  # HEAD has no commit yet: nothing is merged into it
                 merged = {_short(ref) for ref in self.git(
                     "for-each-ref", "--merged", "HEAD", "--format=%(refname)",
                     "refs/heads").splitlines()}
-            except GitError:  # HEAD has no commit yet: nothing is merged into it
-                pass
 
         branches = []
 

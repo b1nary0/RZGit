@@ -9,6 +9,7 @@ for wider context alike. No Qt objects.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from itertools import pairwise
 
 from rzgit.core.selection import FileSelection, FileSource
 from rzgit.git.git_models import DiffSource, FileDiff, FileStatus, Hunk, LineKind
@@ -94,7 +95,7 @@ def _split(hunk: Hunk) -> list[Hunk]:
     lines = hunk.lines
     changed = [i for i, line in enumerate(lines) if line.kind is not LineKind.CONTEXT]
     # Between changes a and b: the first half of the run (the larger) stays with a.
-    cuts = [a + 1 + (b - a) // 2 for a, b in zip(changed, changed[1:]) if b - a - 1 > SPLIT_RUN]
+    cuts = [a + 1 + (b - a) // 2 for a, b in pairwise(changed) if b - a - 1 > SPLIT_RUN]
 
     if not cuts:
         return [hunk]

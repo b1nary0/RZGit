@@ -519,7 +519,7 @@ def _insert(
     if anchor.orientation is None:  # a tab beside the neighbour
         if isinstance(node, PanelNode) and isinstance(parent, TabsNode):
             i = path[-1] + (0 if anchor.before else 1)
-            tabs = parent.children[:i] + (new,) + parent.children[i:]
+            tabs = (*parent.children[:i], new, *parent.children[i:])
             current = parent.current + (1 if i <= parent.current else 0)
             return _replace(root, path[:-1], TabsNode(tabs, i if make_current else current))
 
@@ -547,14 +547,14 @@ def _insert(
     if isinstance(parent, SplitNode) and parent.orientation == orientation:
         i = path[-1]
         at = i if anchor.before else i + 1
-        children = parent.children[:at] + (new,) + parent.children[at:]
+        children = (*parent.children[:at], new, *parent.children[at:])
         sizes = None
 
         if parent.sizes is not None:
             mine = round(parent.sizes[i] * share)
             rest = list(parent.sizes)
             rest[i] -= mine
-            sizes = tuple(rest[:at] + [mine] + rest[at:])
+            sizes = (*rest[:at], mine, *rest[at:])
 
         return _replace(root, path[:-1], SplitNode(orientation, children, sizes))
 

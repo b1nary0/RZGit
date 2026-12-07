@@ -178,9 +178,8 @@ class RestoreLayoutTests(unittest.TestCase):
     def test_malformed_layout_gives_the_default_with_a_warning(self):
         for data in ({"version": 99, "root": {}}, {"version": 1, "root": {"type": "?"}}, {},
                      {**to_dict(CUSTOM), "arrangement": "?"}):
-            with self.subTest(saved=data):
-                with self.assertLogs("rzgit.ui.layout.layout_presets", "WARNING"):
-                    self.assertEqual(restore_layout(data), DEFAULT_LAYOUT)
+            with self.subTest(saved=data), self.assertLogs("rzgit.ui.layout.layout_presets", "WARNING"):
+                self.assertEqual(restore_layout(data), DEFAULT_LAYOUT)
 
     def test_a_hidden_panel_stays_hidden(self):
         hidden = CUSTOM.hide("files")

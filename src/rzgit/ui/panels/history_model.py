@@ -42,6 +42,7 @@ GRAPH_COLUMN, SUBJECT_COLUMN, AUTHOR_COLUMN, DATE_COLUMN, HASH_COLUMN = range(le
 MUTED_COLUMNS = (AUTHOR_COLUMN, DATE_COLUMN, HASH_COLUMN)
 
 _Index = QModelIndex | QPersistentModelIndex
+_ROOT = QModelIndex()  # an invalid index: the table's root, Qt's default parent
 
 # The Date column's format, a setting (spec §8.2): the commit's own time, as before.
 ISO, ISO_SECONDS, LOCALE = "iso", "iso_seconds", "locale"
@@ -323,15 +324,15 @@ class HistoryModel(QAbstractTableModel):
 
     # ---- QAbstractTableModel --------------------------------------------
 
-    def hasChildren(self, parent: _Index = QModelIndex()) -> bool:
+    def hasChildren(self, parent: _Index = _ROOT) -> bool:
         # A flat table. The tree view asks this for every row it lays out;
         # answering here saves a rowCount and a columnCount call per row.
         return not parent.isValid() and bool(self._commits or self._offset)
 
-    def rowCount(self, parent: _Index = QModelIndex()) -> int:
+    def rowCount(self, parent: _Index = _ROOT) -> int:
         return 0 if parent.isValid() else len(self._commits) + self._offset
 
-    def columnCount(self, parent: _Index = QModelIndex()) -> int:
+    def columnCount(self, parent: _Index = _ROOT) -> int:
         return 0 if parent.isValid() else len(COLUMNS)
 
     def data(self, index: _Index, role: int = Qt.ItemDataRole.DisplayRole) -> object:

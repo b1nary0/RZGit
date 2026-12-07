@@ -135,9 +135,8 @@ class TrustGateTest(GateCase):
 
 class OtherOwnerTest(GateCase):
     def test_git_refuses_it_without_trust(self):
-        with mock.patch.dict(os.environ, OTHER_OWNER):
-            with self.assertRaises(GitError) as caught:
-                Repo(self.clean)
+        with mock.patch.dict(os.environ, OTHER_OWNER), self.assertRaises(GitError) as caught:
+            Repo(self.clean)
 
         self.assertEqual(repo_module.ownership_refusal(caught.exception), self.clean)
 

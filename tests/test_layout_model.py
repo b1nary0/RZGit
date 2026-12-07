@@ -429,12 +429,14 @@ class EditTests(unittest.TestCase):
         self.assertIsNone(anchor_of(tree, "nope"))
 
     def test_every_panel_of_the_default_comes_back_where_it_was(self):
+        def strip(n):  # the tree without its sizes
+            return (SplitNode(n.orientation, tuple(strip(c) for c in n.children))
+                    if isinstance(n, SplitNode) else n)
+
         for pid in ("branches", "files", "history"):
             with self.subTest(pid):
                 rest, _, back = self.round_trip(DEFAULT_LAYOUT, pid)
                 self.assertNotIn(pid, panel_ids(rest))
-                strip = lambda n: (SplitNode(n.orientation, tuple(strip(c) for c in n.children))  # noqa: E731
-                                   if isinstance(n, SplitNode) else n)
                 self.assertEqual(strip(back), strip(DEFAULT_LAYOUT))
 
     def test_removing_gives_its_space_to_the_rest_and_collapses(self):
@@ -446,7 +448,7 @@ class EditTests(unittest.TestCase):
 
     def test_coming_back_takes_its_share(self):
         three = SplitNode(H, (A, B, C), sizes=(100, 300, 600))
-        rest, anchor, back = self.round_trip(three, "b")
+        _rest, anchor, back = self.round_trip(three, "b")
         self.assertEqual(anchor, Anchor(("c",), H, True, 0.3333))
         self.assertEqual(back, SplitNode(H, (A, B, C), sizes=(100, 200, 400)))  # joins the split
 

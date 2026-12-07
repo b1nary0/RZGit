@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QMessageBox, QWidget
 
@@ -21,12 +23,12 @@ class MessageBox(QMessageBox):
     Its static ``warning``, ``information`` and ``question`` replace QMessageBox's,
     which can't be made plain."""
 
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.setTextFormat(Qt.TextFormat.PlainText)  # the informative text follows it
         self.setText(super().text())
 
-    def exec(self) -> int:  # noqa: A003 (Qt's name)
+    def exec(self) -> int:  # Qt's name
         """Show it until it's answered, then free it (RZG-134): deleted once control
         is back in the event loop, so ``clickedButton()`` still reads right after."""
         try:

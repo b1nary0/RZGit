@@ -552,9 +552,9 @@ class DiffPanel(Panel):
             hunk_set = hunk_lines(diff, hunk) if hunk is not None else frozenset()
             chosen = view.selected_lines()
 
-            if not chosen and row is not None and row.line is not None and row.hunk is not None:
-                if diff.hunks[row.hunk].lines[row.line].kind is not LineKind.CONTEXT:
-                    chosen = frozenset({(row.hunk, row.line)})
+            if (not chosen and row is not None and row.line is not None and row.hunk is not None
+                    and diff.hunks[row.hunk].lines[row.line].kind is not LineKind.CONTEXT):
+                chosen = frozenset({(row.hunk, row.line)})
 
         if verb is not None and diff is not None:
             entries = [(f"{verb} Hunk", hunk_set, self._apply),

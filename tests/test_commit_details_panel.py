@@ -264,7 +264,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.assertFalse(p.wide)
         [stack] = p._stacks
         self.assertEqual(stack.segments, p.segments)
-        top, body, details = p.segments
+        _top, body, details = p.segments
         self.assertGreater(details.mapTo(p, QPoint(0, 0)).y(), body.mapTo(p, QPoint(0, 0)).y())
         self.assertEqual(p._summary.text(), "Second commit")  # kept, with its selection
         self.assertEqual(p._summary.selectedText(), "Sec")

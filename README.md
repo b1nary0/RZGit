@@ -33,6 +33,13 @@ python3 -m venv --system-site-packages .venv
 
 (`editable_mode=compat` keeps Pylance able to resolve the `src/` imports.)
 
+For development, also install mypy and ruff, which the tests run (the `dev` extra's
+pins):
+
+```sh
+.venv/bin/pip install mypy==2.4.1 ruff==0.17.6
+```
+
 ## Running
 
 ```sh

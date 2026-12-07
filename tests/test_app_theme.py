@@ -81,7 +81,7 @@ class AppThemeTests(unittest.TestCase):
                 self.assertGreaterEqual(contrast(c.text, selected), 4.5, (theme.name, selected))
 
     def test_every_kind_of_text_is_the_default_size_unless_overridden(self):
-        for theme in THEMES + (LIGHT_CB_THEME, DARK_CB_THEME):
+        for theme in (*THEMES, LIGHT_CB_THEME, DARK_CB_THEME):
             self.assertEqual({theme.fonts.point_size(k) for k in FontKind}, {10}, theme.name)
 
         fonts = dataclasses.replace(LIGHT_THEME.fonts, default_point_size=11, tab_point_size=7)

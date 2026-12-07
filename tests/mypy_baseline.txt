@@ -1,0 +1,23 @@
+# mypy's errors that remain, per module (RZG-115, docs/ARCHITECTURE.md §11). A count only goes
+# down: tests/test_static_checks.py fails when a module has more errors than its count here, and
+# when it has fewer, until the count is lowered (or the line removed at zero). A module not
+# listed has none. git/ and core/ are strict; their line is Arch's H4 item (RepoSession._values).
+src/rzgit/core/repo_session.py 4
+src/rzgit/ui/branch_dialogs.py 1
+src/rzgit/ui/commit_window.py 2
+src/rzgit/ui/layout/layout_host.py 24
+src/rzgit/ui/layout/layout_model.py 6
+src/rzgit/ui/layout/saved_layouts.py 2
+src/rzgit/ui/panels/commit_files_panel.py 1
+src/rzgit/ui/panels/diff_panel.py 5
+src/rzgit/ui/panels/diff_view.py 2
+src/rzgit/ui/panels/file_list.py 3
+src/rzgit/ui/panels/history_panel.py 2
+src/rzgit/ui/panels/worktrees_panel.py 3
+src/rzgit/ui/pull_dialogs.py 1
+src/rzgit/ui/theme/app_theme.py 1
+src/rzgit/ui/theme/theme_manager.py 2
+src/rzgit/ui/vscode_definition.py 3
+src/rzgit/ui/widgets/grouped_tree.py 1
+src/rzgit/ui/widgets/panel_segment.py 3
+src/rzgit/ui/worktree_dialogs.py 3

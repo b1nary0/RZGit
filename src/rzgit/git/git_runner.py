@@ -9,9 +9,11 @@ the runner knows how to start git, not what is safe for a repository.
 from __future__ import annotations
 
 import codecs
+import io
 import subprocess
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from pathlib import Path
+from typing import cast
 
 # The longest subject, author or email the app reads, and the longest message or
 # error (spec §4.1, "Caps"): one crafted commit can't make History paint 10⁷ characters.
@@ -77,12 +79,13 @@ def stream_records(proc: subprocess.Popen[bytes], size: int) -> Iterator[list[st
     Raises GitError if git fails or a record is cut short. Closing the iterator
     early kills git."""
     assert proc.stdout is not None and proc.stderr is not None  # start() pipes both
+    stdout = cast(io.BufferedReader, proc.stdout)  # start() leaves it buffered: it has read1
     decoder = stream_decoder()
     fields: list[str] = []
     rest = ""
 
     try:
-        while chunk := proc.stdout.read1(1 << 16):
+        while chunk := stdout.read1(1 << 16):
             *done, rest = (rest + decoder.decode(chunk)).split("\0")
             fields += done
 

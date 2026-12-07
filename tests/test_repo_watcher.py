@@ -10,7 +10,7 @@ from unittest import mock
 from rzgit.core.repo_session import Refresh, RepoSession
 from rzgit.core import repo_watcher
 from rzgit.core.repo_watcher import REF_PARTS, RepoWatcher, _FolderTree
-from tests.support import SignalRecorder, commit_file, git, make_repo, pump, qt_app, wait_idle
+from tests.support import SignalRecorder, commit_file, git, make_repo, pump, qt_app
 
 SETTLE_MS = 80  # quiet time after which nothing more is on its way (delay is 30 ms)
 
@@ -178,11 +178,11 @@ class RepoWatcherTests(unittest.TestCase):
     def test_a_task_that_raises_is_reported_and_the_watch_goes_on(self):
         """Any exception, a bug included, refreshes everything and frees the
         watcher, so later changes still show (RZG-120)."""
-        with mock.patch.object(repo_watcher, "_check", side_effect=RuntimeError("boom")):
-            with self.assertLogs("rzgit.core.background_worker", "ERROR"), \
-                    self.assertLogs("rzgit.core.repo_watcher", "WARNING"):
-                (self.path / "n").mkdir()
-                self.settle()
+        with (mock.patch.object(repo_watcher, "_check", side_effect=RuntimeError("boom")),
+              self.assertLogs("rzgit.core.background_worker", "ERROR"),
+              self.assertLogs("rzgit.core.repo_watcher", "WARNING")):
+            (self.path / "n").mkdir()
+            self.settle()
 
         self.assertIn(Refresh.ALL, self.calls)
         self.assertFalse(self.watcher._worker.busy)
@@ -208,7 +208,7 @@ class RepoWatcherTests(unittest.TestCase):
 
     def test_an_ignored_name_is_checked_once(self):
         # RZG-157: a swap file or a log written again and again.
-        write = lambda text: (self.path / "src" / "x.o").write_text(text)  # noqa: E731
+        write = lambda text: (self.path / "src" / "x.o").write_text(text)
         self.assertEqual(self.checked(lambda: write("1")), ["src/x.o"])
         self.assertEqual(self.checked(lambda: write("2")), [])
         self.assertEqual(self.calls, [])

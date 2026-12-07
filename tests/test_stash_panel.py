@@ -238,7 +238,7 @@ class StashSortTests(unittest.TestCase):
         self.assertEqual(self.panel._labels.sort_indicator, ("Branch", True))
 
     def test_the_selection_stays_and_ages_follow_their_stash(self):
-        newer, older = self.session.stashes
+        _newer, older = self.session.stashes
         self.ctx.selection.commit = older
         self.panel.sort.choose("message")
         self.assertEqual(self.panel.stash_at(self.tree.currentItem()), older)

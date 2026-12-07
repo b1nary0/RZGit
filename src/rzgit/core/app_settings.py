@@ -54,7 +54,7 @@ class AppSettings:
     @property
     def last_repo(self) -> str | None:
         """The repository open when the app last closed; saved as its canonical path."""
-        return self._settings.value(_LAST_REPO, "", str) or None
+        return self._str(_LAST_REPO) or None
 
     @last_repo.setter
     def last_repo(self, path: str | Path | None) -> None:
@@ -64,7 +64,7 @@ class AppSettings:
     def layout(self) -> dict[str, Any] | None:
         """The saved layout as ``layout_model.to_dict`` wrote it; ``None`` if
         there is none or it isn't valid JSON (logged)."""
-        raw = self._settings.value(_LAYOUT, "", str)
+        raw = self._str(_LAYOUT)
 
         if not raw:
             return None
@@ -85,7 +85,7 @@ class AppSettings:
     def layout_preset(self) -> str | None:
         """The title of the built-in preset the saved layout is, or None for a
         custom layout (spec §6.3)."""
-        return self._settings.value(_LAYOUT_PRESET, "", str) or None
+        return self._str(_LAYOUT_PRESET) or None
 
     @layout_preset.setter
     def layout_preset(self, title: str | None) -> None:
@@ -113,7 +113,7 @@ class AppSettings:
     @property
     def side_by_side_diff(self) -> bool:
         """Whether the Diff panel shows old and new side by side (default: unified)."""
-        return self._settings.value(_SIDE_BY_SIDE_DIFF, False, bool)
+        return self._bool(_SIDE_BY_SIDE_DIFF, False)
 
     @side_by_side_diff.setter
     def side_by_side_diff(self, on: bool) -> None:
@@ -122,7 +122,7 @@ class AppSettings:
     @property
     def whole_file_diff(self) -> bool:
         """Whether the Diff panel shows the whole file (default: the changes only)."""
-        return self._settings.value(_WHOLE_FILE_DIFF, False, bool)
+        return self._bool(_WHOLE_FILE_DIFF, False)
 
     @whole_file_diff.setter
     def whole_file_diff(self, on: bool) -> None:
@@ -132,7 +132,7 @@ class AppSettings:
     def hunk_headers(self) -> str:
         """The whole-file view's hunk headers: "full", "slim" (default) or "off".
         Anything else stored reads as "slim"."""
-        value = self._settings.value(_HUNK_HEADERS, "slim", str)
+        value = self._str(_HUNK_HEADERS, "slim")
         return value if value in ("full", "slim", "off") else "slim"
 
     @hunk_headers.setter
@@ -142,7 +142,7 @@ class AppSettings:
     @property
     def file_tree(self) -> bool:
         """Whether the file panels show a folder tree (default) or flat paths."""
-        return self._settings.value(_FILE_TREE, True, bool)
+        return self._bool(_FILE_TREE, True)
 
     @file_tree.setter
     def file_tree(self, on: bool) -> None:
@@ -151,7 +151,7 @@ class AppSettings:
     @property
     def topo_order(self) -> bool:
         """Whether History lists commits in topological order (default: date order)."""
-        return self._settings.value(_TOPO_ORDER, False, bool)
+        return self._bool(_TOPO_ORDER, False)
 
     @topo_order.setter
     def topo_order(self, on: bool) -> None:
@@ -161,7 +161,7 @@ class AppSettings:
     def theme_mode(self) -> str:
         """The theme the user chose: "light", "dark" or "system" (default).
         Anything else stored reads as "system"."""
-        value = self._settings.value(_THEME_MODE, "system", str)
+        value = self._str(_THEME_MODE, "system")
         return value if value in ("light", "dark", "system") else "system"
 
     @theme_mode.setter
@@ -171,7 +171,7 @@ class AppSettings:
     @property
     def colour_blind(self) -> bool:
         """Whether the theme uses its colour-blind friendly colours (off by default)."""
-        return self._settings.value(_COLOUR_BLIND, False, bool)
+        return self._bool(_COLOUR_BLIND, False)
 
     @colour_blind.setter
     def colour_blind(self, on: bool) -> None:
@@ -183,7 +183,7 @@ class AppSettings:
         or not valid). They now live in files of their own, kept by CommitDrafts
         (spec §5.4, §6.3), which moves them once and then calls
         ``drop_old_commit_drafts``."""
-        raw = self._settings.value(_COMMIT_DRAFTS, "", str)
+        raw = self._str(_COMMIT_DRAFTS)
 
         try:
             data = json.loads(raw) if raw else {}
@@ -203,7 +203,7 @@ class AppSettings:
     def saved_layouts(self) -> list[tuple[str, dict[str, Any]]]:
         """The user's named layouts, in the order saved, as ``(name, layout dict)``
         (spec §6.3). Entries that aren't a name and an object are dropped (logged)."""
-        raw = self._settings.value(_SAVED_LAYOUTS, "", str)
+        raw = self._str(_SAVED_LAYOUTS)
 
         try:
             data = json.loads(raw) if raw else []
@@ -237,7 +237,7 @@ class AppSettings:
     def column_prefs(self) -> dict[str, dict[str, Any]]:
         """Each panel's column choices by panel id, as ``ColumnPrefs`` wrote them
         ({} if none, or not a JSON object; spec §6.3). ``ColumnPrefs`` checks the entries."""
-        raw = self._settings.value(_COLUMN_PREFS, "", str)
+        raw = self._str(_COLUMN_PREFS)
 
         try:
             data = json.loads(raw) if raw else {}
@@ -255,7 +255,7 @@ class AppSettings:
     def sort_prefs(self) -> dict[str, dict[str, Any]]:
         """Each panel's sort order by panel id, as ``SortPrefs`` wrote it ({} if
         none, or not a JSON object; spec §6.3). ``SortPrefs`` checks the entries."""
-        raw = self._settings.value(_SORT_PREFS, "", str)
+        raw = self._str(_SORT_PREFS)
 
         try:
             data = json.loads(raw) if raw else {}
@@ -273,7 +273,7 @@ class AppSettings:
     def recent_repos(self) -> list[Any]:
         """The recently opened worktrees, newest first, as ``RecentRepos`` wrote them
         ([] if none, or not a JSON list; spec §6.3). ``RecentRepos`` checks the entries."""
-        raw = self._settings.value(_RECENT_REPOS, "", str)
+        raw = self._str(_RECENT_REPOS)
 
         try:
             data = json.loads(raw) if raw else []
@@ -291,7 +291,7 @@ class AppSettings:
     def save_folders(self) -> dict[str, str]:
         """The last folder of each kind of save, as ``FileSaver`` wrote them ({} if none,
         or not a JSON object of strings; spec §8.3)."""
-        raw = self._settings.value(_SAVE_FOLDERS, "", str)
+        raw = self._str(_SAVE_FOLDERS)
 
         try:
             data = json.loads(raw) if raw else {}
@@ -329,7 +329,7 @@ class AppSettings:
     def _paths(self, key: str) -> list[str]:
         """The JSON list of strings at ``key``; [] if none, or not one (a list that
         isn't valid trusts nothing)."""
-        raw = self._settings.value(key, "", str)
+        raw = self._str(key)
 
         try:
             data = json.loads(raw) if raw else []
@@ -342,7 +342,8 @@ class AppSettings:
     def pref(self, key: str) -> object | None:
         """The stored value of the setting ``key`` (spec §8.2), as QSettings gives it
         back (often a string), or None. ``Preferences`` checks it."""
-        return self._settings.value(_PREFS + key)
+        value: object = self._settings.value(_PREFS + key)
+        return value
 
     def set_pref(self, key: str, value: object) -> None:
         """Store a setting's value; None removes it (the default)."""
@@ -351,6 +352,16 @@ class AppSettings:
     def sync(self) -> None:
         """Write pending changes to disk now (Qt also does this on exit)."""
         self._settings.sync()
+
+    def _str(self, key: str, default: str = "") -> str:
+        """``key``'s value as a string; ``default`` if it isn't stored, or can't be one."""
+        value = self._settings.value(key, default, str)
+        return value if isinstance(value, str) else default
+
+    def _bool(self, key: str, default: bool) -> bool:
+        """``key``'s value as a bool; ``default`` if it isn't stored, or can't be one."""
+        value = self._settings.value(key, default, bool)
+        return value if isinstance(value, bool) else default
 
     def _set(self, key: str, value: object) -> None:
         if value is None:

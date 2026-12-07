@@ -64,8 +64,10 @@ class InotifyEvent:
 def _libc() -> ctypes.CDLL | None:
     try:
         libc = ctypes.CDLL(None, use_errno=True)
-        libc.inotify_init1  # noqa: B018 (raises AttributeError off Linux)
-    except (OSError, AttributeError):
+    except OSError:
+        return None
+
+    if not hasattr(libc, "inotify_init1"):  # not Linux
         return None
 
     libc.inotify_init1.argtypes = [ctypes.c_int]

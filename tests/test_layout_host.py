@@ -40,6 +40,7 @@ from tests.support import commit_file, make_panel_context, make_repo, qt_app, wa
 
 H, V = Orientation.HORIZONTAL, Orientation.VERTICAL
 TABS = TabsNode((PanelNode("history"), PanelNode("files")), current=1)
+_DRAG = QPoint(40, 0)  # far enough to start a drag
 
 
 def apply_to(host, layout, hidden=None):
@@ -770,7 +771,7 @@ class DragDropTests(unittest.TestCase):
         self.assertNotEqual(seen["fill"].name(), accent.name())  # the accent, see-through
         self.assertGreater(seen["fill"].blue(), seen["fill"].red())
 
-    def press_and_move(self, widget, start, by=QPoint(40, 0)):
+    def press_and_move(self, widget, start, by=_DRAG):
         for kind, pos in ((QEvent.Type.MouseButtonPress, start),
                           (QEvent.Type.MouseMove, start + by)):
             QApplication.sendEvent(widget, QMouseEvent(
