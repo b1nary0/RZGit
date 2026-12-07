@@ -1,4 +1,5 @@
 import dataclasses
+import os
 import shutil
 import subprocess
 import tempfile
@@ -6,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from rzgit.git import repo as repo_module
 from rzgit.git.git_models import (Commit, DiffLine, DiffSource, FileStatus, HistoryOrder,
                                         LineKind, Ref)
 from rzgit.git.git_models import Remotes, Worktree, WorktreeState
@@ -414,33 +416,77 @@ class ParseDiffTests(unittest.TestCase):
 
 class RunGitTests(unittest.TestCase):
     """git's stdin: closed with no input, so git never waits on the app's terminal;
-    the input as it is, otherwise."""
+    the input as it is, otherwise. Every call goes through the runner (RZG-135)."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
         self.calls = []
-        real = subprocess.run
+        real = subprocess.Popen
 
         def spy(*args, **kwargs):
             self.calls.append(kwargs)
             return real(*args, **kwargs)
 
-        patcher = mock.patch("rzgit.git.repo.subprocess.run", side_effect=spy)
+        patcher = mock.patch("rzgit.git.git_runner.subprocess.Popen", side_effect=spy)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def test_no_input_closes_stdin(self):
         run_git(self.tmp, "--version")
         self.assertIs(self.calls[-1]["stdin"], subprocess.DEVNULL)
-        self.assertIsNone(self.calls[-1]["input"])
 
     def test_input_is_written(self):
         out = run_git(self.tmp, "hash-object", "--stdin", input="caf\udce9\n")
-        self.assertEqual(self.calls[-1]["input"], b"caf\xe9\n")  # as it came from git
-        self.assertIsNone(self.calls[-1]["stdin"])
+        self.assertIs(self.calls[-1]["stdin"], subprocess.PIPE)
+        # As it came from git: the same object as the bytes themselves.
         self.assertEqual(out.strip(), run_git_bytes(self.tmp, "hash-object", "--stdin",
                                                     input=b"caf\xe9\n").decode().strip())
+
+
+class StartEnvTests(unittest.TestCase):
+    """Streamed and network commands start through the runner with the same
+    overrides as every other command (spec §4.1, "One git runner", RZG-135)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = make_repo(Path(self._tmp.name) / "repo")
+        commit_file(self.path, "a.txt", "1", "first")
+        self.repo = Repo(self.path)
+        self.starts = []
+        real = repo_module.start
+
+        def spy(cwd, args, **kwargs):
+            self.starts.append(kwargs)
+            return real(cwd, args, **kwargs)
+
+        patcher = mock.patch.object(repo_module, "start", side_effect=spy)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def overrides(env):
+        return {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"]
+                for i in range(int(env["GIT_CONFIG_COUNT"]))}
+
+    def test_the_search_carries_the_overrides(self):
+        self.assertEqual(len(list(self.repo.search_log())), 1)
+        (kwargs,) = self.starts
+        overrides = self.overrides(kwargs["env"])
+        self.assertEqual(overrides["log.showSignature"], "false")
+        self.assertEqual(overrides["core.hooksPath"], os.devnull)  # a read runs no hook
+
+    def test_a_network_command_gets_the_network_env_in_a_session_of_its_own(self):
+        with mock.patch.dict(os.environ, {"SSH_ASKPASS": "/usr/bin/ksshaskpass"}):
+            proc = self.repo.start_network_git("fetch", "--all")
+            proc.communicate()
+
+        (kwargs,) = self.starts
+        self.assertEqual(kwargs["env"]["SSH_ASKPASS_REQUIRE"], "prefer")  # network_env's
+        self.assertEqual(self.overrides(kwargs["env"])["safe.bareRepository"], "explicit")
+        self.assertTrue(kwargs["merge_stderr"])
+        self.assertTrue(kwargs["new_session"])
 
 
 class RepoCommandTests(unittest.TestCase):

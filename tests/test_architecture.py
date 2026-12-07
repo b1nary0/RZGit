@@ -423,5 +423,54 @@ class WorkerRuleTests(unittest.TestCase):
         self.assertEqual(threads_made("QThread.currentThread()\nthreading.Event()"), [])
 
 
+GIT_RUNNER = SRC / "git" / "git_runner.py"
+_OS_STARTERS = ("system", "popen", "exec", "spawn", "posix_spawn", "fork")
+
+
+def processes_started(source: str) -> list[str]:
+    """Where ``source`` starts a process with Python's own tools (spec §4.1, "One
+    git runner": only the git runner does, RZG-135): a call into ``subprocess``, or
+    ``os.system``/``popen``/``exec*``/``spawn*``. ``subprocess.Popen[bytes]`` as a
+    type isn't a call. Line: code."""
+    found = []
+
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            found.append(f"{node.lineno}: from subprocess import …")  # a call we can't see
+            continue
+
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)):
+            continue
+
+        module, name = node.func.value.id, node.func.attr
+
+        if module == "subprocess" or (module == "os" and name.startswith(_OS_STARTERS)):
+            found.append(f"{node.lineno}: {ast.get_source_segment(source, node.func)}")
+
+    return found
+
+
+class GitRunnerRuleTests(unittest.TestCase):
+    def test_only_the_git_runner_starts_processes(self):
+        offenders = {
+            str(path.relative_to(SRC)): started
+            for path in sorted(SRC.rglob("*.py"))
+            if path != GIT_RUNNER and (started := processes_started(path.read_text()))
+        }
+        self.assertEqual(offenders, {})
+
+    def test_the_rule_fires(self):
+        self.assertEqual(processes_started('subprocess.run(["git", "status"])\n'
+                                           'proc = subprocess.Popen(args)'),
+                         ["1: subprocess.run", "2: subprocess.Popen"])
+        self.assertEqual(processes_started("os.system('git gc')\nos.execvp('git', a)"),
+                         ["1: os.system", "2: os.execvp"])
+        self.assertEqual(processes_started("p: subprocess.Popen[bytes]\nos.killpg(p.pid, 15)\n"
+                                           "x = subprocess.DEVNULL"), [])
+        self.assertEqual(processes_started("from subprocess import run"),
+                         ["1: from subprocess import …"])
+
+
 if __name__ == "__main__":
     unittest.main()

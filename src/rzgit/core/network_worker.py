@@ -9,7 +9,6 @@ started). Signals are emitted on the main thread.
 
 from __future__ import annotations
 
-import codecs
 import os
 import re
 import signal
@@ -25,6 +24,7 @@ from PySide6.QtCore import QObject, Signal
 
 from rzgit.core.background_worker import BackgroundWorker, error_text
 from rzgit.git.git_models import Branch
+from rzgit.git.git_runner import stream_decoder
 from rzgit.git.repo import GitError, Repo
 
 PROGRESS_INTERVAL = 0.1  # s: at most this often a progress line goes out
@@ -238,7 +238,7 @@ def _read(popen: subprocess.Popen[bytes], progress: Callable[[str], None]) -> li
     in a newline (and the last one, if it doesn't), not those ending in ``\\r``,
     each cut at ``MAX_LINE_LENGTH`` characters. One pass: each chunk is read once."""
     assert popen.stdout is not None  # start_network_git pipes it
-    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    decoder = stream_decoder(display=True)  # shown only: the app's policy (spec §4.1)
     fd = popen.stdout.fileno()
     lines: deque[str] = deque(maxlen=MAX_LINES)
     line = ""  # the line being read, cut

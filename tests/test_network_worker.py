@@ -98,6 +98,12 @@ class OutputTests(unittest.TestCase):
         lines, _ = self.read("error: café\n".encode()[:10] + "error: café\n".encode()[10:])
         self.assertEqual(lines, ["error: café"])
 
+    def test_a_stray_byte_is_shown_as_a_replacement(self):
+        """Progress and errors are only shown: the display decoding (spec §4.1, RZG-135)."""
+        lines, sent = self.read(b"remote: caf\xe9: 1\rfatal: caf\xe9\n")
+        self.assertEqual(sent, ["fatal: caf\ufffd"])  # one chunk: its latest line
+        self.assertEqual(lines, ["fatal: caf\ufffd"])
+
     def test_progress_text_drops_remote_and_spaces(self):
         self.assertEqual(progress_text("remote: Counting objects:  50% (1/2)  "),
                          "Counting objects:  50% (1/2)")

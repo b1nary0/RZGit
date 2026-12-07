@@ -1,0 +1,169 @@
+"""The git runner: the one way git is started, and the decoding policy (spec §4.1,
+"One git runner" and "Output decoding", RZG-135)."""
+
+import io
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from rzgit.git.git_runner import (
+    MESSAGE_LIMIT,
+    GitError,
+    decode,
+    display_text,
+    run,
+    start,
+    stream_decoder,
+    stream_records,
+)
+
+ENV = {**os.environ, "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0"}
+EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"  # git hash-object of nothing
+
+
+class _Chunks(io.RawIOBase):
+    """A pipe that hands out ``size`` bytes per read, as git's may."""
+
+    def __init__(self, data: bytes, size: int):
+        self._data, self._size = data, size
+
+    def read1(self, _n: int = -1) -> bytes:
+        chunk, self._data = self._data[:self._size], self._data[self._size:]
+        return chunk
+
+
+class _Proc:
+    """Enough of a Popen for ``stream_records``."""
+
+    def __init__(self, out: bytes, *, code: int = 0, err: bytes = b"", size: int = 3):
+        self.args = ["git", "log"]
+        self.stdout, self.stderr = _Chunks(out, size), io.BytesIO(err)
+        self.returncode: int | None = None
+        self._code = code
+        self.killed = False
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self):
+        self.returncode = self._code
+        return self._code
+
+    def kill(self):
+        self.killed = True
+        self._code = -9
+
+
+class StartTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def test_a_missing_folder_is_a_git_error(self):
+        missing = Path(self.tmp) / "gone"
+
+        with self.assertRaises(GitError) as caught:
+            start(missing, ("status",), env=ENV)
+
+        self.assertIn(f"Can't run git in {missing}", str(caught.exception))
+        self.assertIsNone(caught.exception.returncode)
+
+    def test_stdin_is_closed_without_input(self):
+        out = run(self.tmp, ("hash-object", "--stdin"), env=ENV)  # reads nothing, at once
+        self.assertEqual(out.decode().strip(), EMPTY_BLOB)
+
+    def test_input_is_written_as_it_is(self):
+        out = run(self.tmp, ("hash-object", "--stdin"), env=ENV, input=b"caf\xe9\n")
+        blob = subprocess.run(["git", "hash-object", "--stdin"], input=b"caf\xe9\n",
+                              capture_output=True, check=True).stdout
+        self.assertEqual(out, blob)
+
+    def test_merged_stderr(self):
+        proc = start(self.tmp, ("no-such-command",), env=ENV, merge_stderr=True)
+        out, err = proc.communicate()
+        self.assertIsNone(err)
+        self.assertIn(b"no-such-command", out)
+
+    def test_a_session_of_its_own(self):
+        proc = start(self.tmp, ("hash-object", "--stdin"), env=ENV, input=True,
+                     new_session=True)  # waits for its input meanwhile
+
+        try:
+            self.assertEqual(os.getpgid(proc.pid), proc.pid)  # os.killpg reaches all it starts
+            self.assertNotEqual(os.getpgid(proc.pid), os.getpgid(0))
+        finally:
+            proc.communicate(b"")
+
+    def test_a_failure_carries_gits_error_and_code(self):
+        with self.assertRaises(GitError) as caught:
+            run(self.tmp, ("rev-parse", "HEAD"), env=ENV)
+
+        self.assertIn("not a git repository", str(caught.exception))
+        self.assertEqual(caught.exception.returncode, 128)
+
+    def test_ok_codes(self):
+        out = run(self.tmp, ("config", "--file", "none", "--get", "a.b"), env=ENV,
+                  ok_codes=(0, 1))
+        self.assertEqual(out, b"")
+
+
+class DecodingTests(unittest.TestCase):
+    """surrogateescape for what goes back to git, replace for what is only shown."""
+
+    def test_decode_keeps_every_byte(self):
+        text = decode(b"caf\xe9\r\nok")
+        self.assertEqual(text, "caf\udce9\nok")
+        self.assertEqual(text.encode("utf-8", "surrogateescape"), b"caf\xe9\nok")
+
+    def test_display_text_shows_a_stray_byte_as_replacement_and_cuts(self):
+        self.assertEqual(display_text("caf\udce9"), "caf�")
+        self.assertEqual(display_text("x" * 5, limit=3), "xx…")
+
+    def test_stream_decoders_join_a_character_split_across_chunks(self):
+        raw = "é".encode()
+        decoder = stream_decoder()
+        self.assertEqual(decoder.decode(raw[:1]) + decoder.decode(raw[1:]), "é")
+        self.assertEqual(stream_decoder().decode(b"\xe9", final=True), "\udce9")
+        self.assertEqual(stream_decoder(display=True).decode(b"\xe9", final=True), "�")
+
+
+class StreamRecordsTests(unittest.TestCase):
+    def test_records_across_chunks(self):
+        out = "a\0é1\0b\0é2\0".encode()
+        proc = _Proc(out, size=3)  # splits fields, separators and "é"
+        self.assertEqual(list(stream_records(proc, 2)), [["a", "é1"], ["b", "é2"]])
+
+    def test_a_stray_byte_goes_back_to_git_exactly(self):
+        (record,) = stream_records(_Proc(b"caf\xe9\0x\0"), 2)
+        self.assertEqual(record[0].encode("utf-8", "surrogateescape"), b"caf\xe9")
+
+    def test_a_record_cut_short_is_an_error(self):
+        with self.assertRaisesRegex(GitError, "git log output: a record cut short"):
+            list(stream_records(_Proc(b"a\0b\0c\0"), 2))
+
+    def test_a_failing_git_raises_its_error(self):
+        with self.assertRaises(GitError) as caught:
+            list(stream_records(_Proc(b"", code=128, err=b"fatal: bad \xe9"), 2))
+
+        self.assertEqual(str(caught.exception), "fatal: bad �")
+        self.assertEqual(caught.exception.returncode, 128)
+
+    def test_closing_early_kills_git(self):
+        proc = _Proc(b"a\0b\0c\0d\0")
+        records = stream_records(proc, 2)
+        self.assertEqual(next(records), ["a", "b"])
+        records.close()
+        self.assertTrue(proc.killed)
+
+    def test_a_long_error_is_cut(self):
+        with self.assertRaises(GitError) as caught:
+            list(stream_records(_Proc(b"", code=1, err=b"e" * (MESSAGE_LIMIT + 10)), 2))
+
+        self.assertEqual(len(str(caught.exception)), MESSAGE_LIMIT)
+
+
+if __name__ == "__main__":
+    unittest.main()

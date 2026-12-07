@@ -82,7 +82,10 @@ class MessageBoxFreedTests(unittest.TestCase):
                 box.reject()
 
         QTimer.singleShot(0, click)
-        QTimer.singleShot(3000, give_up)
+        timer = QTimer(self.window)  # goes with the window: never fires in a later test
+        timer.setSingleShot(True)
+        timer.timeout.connect(give_up)
+        timer.start(3000)
 
     def tearDown(self):
         self.assertEqual(self.stuck, [], "a box was left open")

@@ -78,6 +78,7 @@ src/rzgit/
   app.py                        composition root
   git/
     git_models.py               Commit, HistoryOrder, Stash, Branch, Ref, Remotes, FileStatus, FileDiff, Hunk, DiffLine, Worktree, WorktreeState
+    git_runner.py               start, run, GitError: the one way git is started; decode, display_text: the decoding policy
     repo.py                     Repo: runs git, returns models; canonical_path; worktree_state
     repo_trust.py               inspect, Risk: what in a repository's own config and hooks runs programs (§4.1)
   core/
@@ -708,6 +709,14 @@ class RepoSession(QObject):
   - **In flight:** `commands_in_flight` holds the commands queued or running, a job's
     until its `command_finished` signals have gone out. The watcher (§4.3) uses it to tell
     the app's own changes from others.
+- **One git runner** (RZG-135). Every git process starts in `git/git_runner.py`'s
+  `start(cwd, args, *, env, …)`, the only module that calls `subprocess`
+  (`tests/test_architecture.py` checks it). The caller passes the environment
+  (`_git_env()`, or `network_env()` for a remote, below), so the overrides are built
+  in one place and carried on every command, network ones included. stdin is closed
+  unless a command passes input, and a git that can't start is one `GitError` ("Can't
+  run git in …"). `run()` waits for its output as bytes; `stream_records()` reads `-z`
+  records as git writes them and kills git if the reader stops early (`search_log`).
 - **Reads write nothing.** Git runs with `GIT_OPTIONAL_LOCKS=0`, so `git status` doesn't
   refresh `.git/index` behind the app's back. **Why:** the watcher (§4.3) would see that
   write and refresh again, for ever.
@@ -791,13 +800,15 @@ class RepoSession(QObject):
     Open** and **Cancel** (the default).
   - Restricted mode (open, but run nothing) is not in this version.
 - **Output decoding** (RZG-120). git writes UTF-8 whatever the locale, but a cloned
-  repository can hold any bytes in a file name, ref name, author or message. `_run`
-  reads bytes and decodes them in one place, `_decode()`: UTF-8 with
-  `surrogateescape`, so a byte that isn't UTF-8 becomes a lone surrogate and goes back
-  to git exactly (a path to stage, a branch to switch to). Fields only read
-  (authors, emails, subjects, messages, stash messages, error text) go through
-  `display_text()`, which shows such a byte as U+FFFD, as git's `log` does. Diff
-  content keeps its own `replace` decoding (§5.4). PySide drops a lone surrogate when
+  repository can hold any bytes in a file name, ref name, author or message. The policy
+  is in one module, the git runner (RZG-135): git's output is read as bytes and
+  decoded by `decode()`: UTF-8 with `surrogateescape`, so a byte that isn't UTF-8
+  becomes a lone surrogate and goes back to git exactly (a path to stage, a branch to
+  switch to). Fields only read (authors, emails, subjects, messages, stash messages,
+  error text) go through `display_text()`, which shows such a byte as U+FFFD, as git's
+  `log` does. A stream is decoded as it comes by `stream_decoder()`: `surrogateescape`
+  for `search_log`'s records, `display=True` (`replace`) for a network command's
+  progress and errors. Diff content keeps its own `replace` decoding (§5.4). PySide drops a lone surrogate when
   a str becomes a QString, so a panel keeps a path or ref name in a Qt role as an
   `ExactText` (`ui/widgets/exact_text.py`), a Python object Qt stores as it is, and a
   signal that carries one is typed `object`, not `str`.

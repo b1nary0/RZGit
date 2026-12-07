@@ -6,7 +6,6 @@ credential helpers, SSH keys and hooks all behave exactly as in a terminal.
 
 from __future__ import annotations
 
-import codecs
 import dataclasses
 import functools
 import os
@@ -36,24 +35,22 @@ from rzgit.git.git_models import (
     Worktree,
     WorktreeState,
 )
+from rzgit.git.git_runner import (  # GitError and the decoding: re-exported (RZG-135)
+    MESSAGE_LIMIT,
+    NAME_LIMIT,
+    GitError,
+    decode,
+    display_text,
+    run,
+    start,
+    stream_records,
+)
 
 
 def canonical_path(path: str | Path) -> Path:
     """The one path the app stores and compares for a folder: ``~`` expanded and
     symlinks resolved (spec §6.3). The folder doesn't have to exist."""
     return Path(path).expanduser().resolve()
-
-
-class GitError(Exception):
-    """Raised when a git command fails, or can't be run at all.
-
-    ``returncode`` is git's exit code, or None when git never ran (for
-    example, the repository folder no longer exists).
-    """
-
-    def __init__(self, message: str, returncode: int | None = None):
-        super().__init__(message)
-        self.returncode = returncode
 
 
 # The first git with GIT_CONFIG_COUNT, which the overrides below need (spec §4.1).
@@ -185,11 +182,7 @@ def network_env(args: Sequence[str] = (), fsmonitor: str = "false") -> dict[str,
 @functools.cache
 def git_version() -> tuple[int, int]:
     """The installed git's (major, minor): ``git --version``, once per run."""
-    try:
-        out = subprocess.run(["git", "--version"], env=_git_env(), capture_output=True,
-                             text=True, stdin=subprocess.DEVNULL, check=True).stdout
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise GitError(f"Can't run git: {exc}") from exc
+    out = decode(run(None, ("--version",), env=_git_env()))
 
     match = re.search(r"(\d+)\.(\d+)", out)
 
@@ -304,64 +297,15 @@ def run_git(
     """git's output as text (newlines normalised). Raises GitError for any
     exit code not in ``ok_codes``. ``input`` is written to git's stdin, which
     is otherwise closed. ``fsmonitor``: as ``_git_env``."""
-    return _decode(_run(cwd, args, ok_codes, input=input, fsmonitor=fsmonitor))
+    data = None if input is None else input.encode("utf-8", "surrogateescape")  # as it came
+    return decode(run(cwd, args, env=_git_env(args, fsmonitor), ok_codes=ok_codes, input=data))
 
 
 def run_git_bytes(cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,),
                   input: bytes | None = None, fsmonitor: str = "false") -> bytes:
     """git's output exactly as written, e.g. a diff whose CRLF line ends matter.
     ``input`` is written to git's stdin as it is."""
-    return _run(cwd, args, ok_codes, input=input, fsmonitor=fsmonitor)
-
-
-def _run(cwd: str | Path, args: tuple[str, ...], ok_codes: Collection[int], *,
-         input: str | bytes | None = None, fsmonitor: str | None = "false") -> bytes:
-    if isinstance(input, str):  # a path or message from git goes back as it came
-        input = input.encode("utf-8", "surrogateescape")
-
-    # With no input, stdin is closed: git can never wait on the app's terminal.
-    stdin = subprocess.DEVNULL if input is None else None
-
-    try:
-        proc = subprocess.run(["git", *args], cwd=cwd, env=_git_env(args, fsmonitor),
-                              capture_output=True, input=input, stdin=stdin)
-    except OSError as exc:  # missing cwd, git not installed, …
-        raise GitError(f"Can't run git in {cwd}: {exc.strerror or exc}") from exc
-
-    if proc.returncode not in ok_codes:
-        out, err = (display_text(_decode(proc.stdout), MESSAGE_LIMIT),
-                    display_text(_decode(proc.stderr), MESSAGE_LIMIT))
-        # Some failures (a hook, "nothing to commit") explain themselves on stdout.
-        raise GitError(
-            err.strip() or out.strip() or f"git {' '.join(args)} failed",
-            proc.returncode,
-        )
-
-    return proc.stdout
-
-
-def _decode(raw: bytes) -> str:
-    """git's output as text (spec §4.1, "Output decoding"). git writes UTF-8
-    whatever the locale; a byte that isn't is kept as a lone surrogate
-    (``surrogateescape``), so a path or ref name goes back to git exactly.
-    Newlines are normalised, as in text mode."""
-    return raw.decode("utf-8", "surrogateescape").replace("\r\n", "\n").replace("\r", "\n")
-
-
-# The longest subject, author or email the app reads, and the longest message or
-# error (spec §4.1, "Caps"): one crafted commit can't make History paint 10⁷ characters.
-NAME_LIMIT = 1_000
-MESSAGE_LIMIT = 100_000
-
-
-def display_text(text: str, limit: int = NAME_LIMIT) -> str:
-    """``text`` from ``_decode`` for reading only (a message, an author): each
-    byte that isn't UTF-8 becomes U+FFFD, as git's own ``log`` shows it, and the
-    text is cut at ``limit`` characters, with "…"."""
-    if len(text) > limit:
-        text = text[:limit - 1] + "…"
-
-    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    return run(cwd, args, env=_git_env(args, fsmonitor), ok_codes=ok_codes, input=input)
 
 
 def _records(out: str, size: int) -> Iterator[list[str]]:
@@ -558,14 +502,8 @@ class Repo:
         can be killed with whatever it started (``os.killpg``). Its stdin is
         closed and its stderr goes into its stdout, read as bytes.
         """
-        try:
-            return subprocess.Popen(
-                ["git", *args], cwd=self.root, env=network_env(args, self.fsmonitor),
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        except OSError as exc:
-            raise GitError(f"Can't run git in {self.root}: {exc.strerror or exc}") from exc
+        return start(self.root, args, env=network_env(args, self.fsmonitor),
+                     merge_stderr=True, new_session=True)
 
     def last_commit(self) -> LastCommit | None:
         """HEAD's commit: its full message and whether it's on a remote-tracking
@@ -611,43 +549,11 @@ class Repo:
         if not self.has_commits():
             return
 
-        args = ["git", "log", "-z", str(order), f"--format={_SEARCH_FORMAT}"]
+        args = ("log", "-z", str(order), f"--format={_SEARCH_FORMAT}")
+        proc = start(self.root, args, env=_git_env(args, self.fsmonitor))
 
-        try:
-            proc = subprocess.Popen(args, cwd=self.root, env=_git_env(args[1:], self.fsmonitor),
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE)
-        except OSError as exc:
-            raise GitError(f"Can't run git in {self.root}: {exc.strerror or exc}") from exc
-
-        assert proc.stdout is not None and proc.stderr is not None
-        decoder = codecs.getincrementaldecoder("utf-8")("surrogateescape")
-        fields: list[str] = []
-        rest = ""
-
-        try:
-            while chunk := proc.stdout.read1(1 << 16):
-                *done, rest = (rest + decoder.decode(chunk)).split("\0")
-                fields += done
-
-                while len(fields) >= _SEARCH_FIELDS:
-                    yield _search_record(fields[:_SEARCH_FIELDS])
-                    del fields[:_SEARCH_FIELDS]
-
-            rest += decoder.decode(b"", final=True)
-            err = proc.stderr.read().decode("utf-8", "replace")
-
-            if proc.wait() != 0:
-                raise GitError(err.strip() or "git log failed", proc.returncode)
-            if rest or fields:  # -z ends the last record with a NUL too
-                raise GitError("Unexpected git log output: a record cut short")
-        finally:
-            if proc.poll() is None:  # stopped early
-                proc.kill()
-                proc.wait()
-
-            proc.stdout.close()
-            proc.stderr.close()
+        for fields in stream_records(proc, _SEARCH_FIELDS):  # closed early, it kills git
+            yield _search_record(fields)
 
     def status(self, untracked: Literal["all", "normal", "no"] = "all") -> list[FileStatus]:
         """The working tree's and the index's changes. ``untracked``: git's
