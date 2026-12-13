@@ -238,6 +238,39 @@ class DiffPanelTests(unittest.TestCase):
         self.panel.grab()  # paints rows and gutter without errors
 
 
+class DiffPanelHiddenTests(unittest.TestCase):
+    """A hidden (deleted) Diff panel leaves no diff to read; a new one asks again (RZG-160)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        repo = make_repo(Path(self._tmp.name) / "repo")
+        commit_file(repo, "a.txt", "a\n", "first")
+        (repo / "a.txt").write_text("A\n")
+        self.ctx = make_panel_context(self)
+        self.session = self.ctx.session
+        self.addCleanup(self.session.shutdown)
+        self.session.open(repo)
+        self.ctx.selection.file = A
+        wait_idle(self.session)
+
+    def test_deleting_the_panel_clears_the_target_and_a_new_one_asks_again(self):
+        panel = DiffPanel(self.ctx)
+        wait_idle(self.session)
+        self.assertEqual(self.session.diff_file, A)
+        panel.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertIsNone(self.session.diff_file)
+        again = DiffPanel(self.ctx)
+        self.addCleanup(again.deleteLater)
+        wait_idle(self.session)
+        self.assertEqual(self.session.diff_file, A)
+
+
 class DiffPanelHunkTests(unittest.TestCase):
     """Stage, unstage and discard hunks and lines (RZG-23, spec §5.4)."""
 

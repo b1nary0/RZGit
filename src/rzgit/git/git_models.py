@@ -176,6 +176,9 @@ class FileDiff:
     line_count: int = 0  # lines of git's output; set even when too_large
     new_mode: str | None = None  # an added file's mode ("100644"), from git's header
     deleted_mode: str | None = None  # a deleted file's mode
+    # git's output's digest (``output_digest``): the next read skips the parse when it's
+    # the same (RZG-160). Not part of equality: it says nothing about the content.
+    digest: bytes = field(default=b"", compare=False, repr=False)
 
 
 @dataclass(frozen=True)

@@ -97,3 +97,11 @@ class RequestTargetTests(unittest.TestCase):
         t.ask("a", repo_open=True)  # asked again: the answer from before the drop is old
         t.settle(Answer(generation, read=True, value=2))
         self.assertEqual(sent, [("a", 1), (None, None)])
+
+    def test_an_unchanged_answer_sends_nothing_and_isn_t_asked_again(self):
+        t, sent = target()
+        t.ask("a", repo_open=True)
+        t.take(Refresh(0))
+        t.settle(Answer(t.generation, read=True, value=1))
+        t.settle(Answer(t.generation, wanted=True, read=True, unchanged=True))
+        self.assertEqual((t.value, sent, t.pending), (("a", 1), [("a", 1)], False))

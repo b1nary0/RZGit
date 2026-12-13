@@ -35,6 +35,7 @@ class Answer(Generic[T]):
     wanted: bool = False  # the job was to read it
     read: bool = False  # it tried; ``value`` is None if that failed
     value: T | None = None
+    unchanged: bool = False  # read, and the same as the value sent: nothing to send (RZG-160)
 
 
 def _never(_parts: Refresh, _request: object) -> bool:
@@ -90,6 +91,8 @@ class RequestTarget(Generic[R, V]):
         before it was read, the next job reads it by itself."""
         if answer.generation != self.generation or self.request is None:
             return  # an older request's, or cleared meanwhile
+        if answer.unchanged:
+            return  # the value sent stands (RZG-160)
 
         if answer.read:
             self.store(self._make(self.request, answer.value))

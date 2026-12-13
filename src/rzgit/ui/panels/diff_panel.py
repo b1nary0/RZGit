@@ -191,6 +191,8 @@ class DiffPanel(Panel):
         ctx = self.ctx
         ctx.selection.file_changed.connect(self._on_file)
         ctx.session.diff_changed.connect(self._on_diff)
+        # Hidden (deleted): no diff is read for it; a new panel asks again (RZG-160).
+        self.destroyed.connect(ctx.session.clear_diff)
         ctx.actions.side_by_side_diff.toggled.connect(lambda _on: self._render())
         ctx.actions.whole_file_diff.toggled.connect(self._on_whole_toggled)
 

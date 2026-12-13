@@ -126,7 +126,11 @@ QObject), `refresh.py`, `request_target.py`, `git_commands.py`, `network_worker.
   files, a commit's details, the last commit for Amend) isn't a part: a panel asks
   (`request_diff`, `request_commit_files`, …), the session reads it in the background,
   and a `*_changed` signal carries the target with the result, so a result for a target
-  since replaced is dropped. A refresh reads the current target again. The diff, a
+  since replaced is dropped. A refresh reads the current target again; when git's output
+  is the same as last time (by its digest), nothing is parsed, compared or sent, and the
+  status works the same way. **Why:** most refreshes change neither (RZG-160). A panel
+  that goes away clears its target (the Diff panel's `destroyed` → `clear_diff`), so
+  nothing is read for a panel that isn't there. The diff, a
   commit's files and its details are each one `RequestTarget` (`core/request_target.py`):
   a new target is a new instance, not new session code.
 - **Commands** change the repository. Each is a `GitCommand` queued on the session's

@@ -342,6 +342,34 @@ class RepoDiffTests(unittest.TestCase):
             self.repo.diff("missing.txt", DiffSource.UNTRACKED)
 
 
+    def test_the_same_output_comes_back_unparsed(self):
+        """RZG-160: the digest of git's output; the same digest again skips the parse."""
+        self.write("a.txt", "one\n2\nthree\n")
+        first = self.repo.diff("a.txt", DiffSource.WORKTREE)
+        self.assertEqual(len(first.digest), 16)
+
+        with mock.patch.object(repo_module, "parse_diff") as parse:
+            self.assertIsNone(self.repo.diff("a.txt", DiffSource.WORKTREE,
+                                             unchanged_if=first.digest))
+
+        parse.assert_not_called()
+        self.write("a.txt", "one\n3\nthree\n")
+        changed = self.repo.diff("a.txt", DiffSource.WORKTREE, unchanged_if=first.digest)
+        self.assertNotEqual(changed.digest, first.digest)
+        # The digest isn't part of equality: equal diffs from other output stay equal.
+        self.assertEqual(dataclasses.replace(changed, digest=b""), changed)
+
+    def test_an_unchanged_status_comes_back_as_none(self):
+        self.write("a.txt", "one\n2\nthree\n")
+        digest, status = self.repo.status_if_changed(None)
+        self.assertEqual(status, self.repo.status())
+        self.assertEqual(self.repo.status_if_changed(digest), (digest, None))
+        self.write("b.txt", "new\n")
+        other, status = self.repo.status_if_changed(digest)
+        self.assertNotEqual(other, digest)
+        self.assertEqual([f.path for f in status], ["a.txt", "b.txt"])
+
+
 class RepoCommitFilesTests(unittest.TestCase):
     """A commit's changed files (spec §4.1)."""
 

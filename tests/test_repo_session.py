@@ -24,6 +24,7 @@ DATA_SIGNALS = ("head_changed", "head_sha_changed", "branches_changed", "refs_ch
                 "stashes_changed", "commit_count_changed")
 ALL_SIGNALS = ("repo_changed", *DATA_SIGNALS, "error_occurred")
 BUSY = "busy_changed"
+A_WORKTREE = FileSelection("a.txt", FileSource.WORKTREE)
 
 
 class RepoSessionTests(unittest.TestCase):
@@ -291,9 +292,10 @@ class RepoSessionTests(unittest.TestCase):
     def test_refreshes_requested_while_busy_merge_into_one_job(self):
         self.open_and_clear()
         calls = []
-        real_status = Repo.status
+        real_status = Repo.status_if_changed
 
-        with mock.patch.object(Repo, "status", lambda r: calls.append(1) or real_status(r)):
+        with mock.patch.object(Repo, "status_if_changed",
+                               lambda r, known: calls.append(1) or real_status(r, known)):
             self.session.refresh(Refresh.STATUS)  # starts a job
             self.session.refresh(Refresh.HISTORY)  # these two wait,
             self.session.refresh(Refresh.STATUS)  # merged into one job
@@ -321,7 +323,7 @@ class RepoSessionTests(unittest.TestCase):
     def test_unexpected_exception_is_reported_and_not_left_busy(self):
         self.open_and_clear()
 
-        with (mock.patch.object(Repo, "status", side_effect=RuntimeError("bug")),
+        with (mock.patch.object(Repo, "status_if_changed", side_effect=RuntimeError("bug")),
               self.assertLogs("rzgit.core.session_job", "ERROR")):
             self.session.refresh(Refresh.STATUS)
             wait_idle(self.session)
@@ -1076,6 +1078,63 @@ class RepoSessionDiffTests(unittest.TestCase):
         self.addCleanup(session.shutdown)
         session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
         self.assertFalse(session.busy)
+
+
+class SessionUnchangedOutputTests(unittest.TestCase):
+    """The same git output again is neither parsed nor compared nor sent (RZG-160)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = make_repo(Path(self._tmp.name) / "repo")
+        commit_file(self.path, "a.txt", "1\n", "first")
+        (self.path / "a.txt").write_text("2\n")
+        self.session = RepoSession()
+        self.addCleanup(self.session.shutdown)
+        self.assertTrue(self.session.open(self.path))
+        self.session.request_diff(A_WORKTREE)
+        wait_idle(self.session)
+        self.rec = SignalRecorder(self.session, "status_changed", "diff_changed")
+        self.parsed = []
+
+        for name in ("parse_diff", "_parse_status"):
+            real = getattr(repo_module, name)
+            patch = mock.patch.object(
+                repo_module, name, lambda *a, real=real, name=name, **k:
+                self.parsed.append(name) or real(*a, **k))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def refresh(self):
+        self.session.refresh(Refresh.STATUS)
+        wait_idle(self.session)
+
+    def test_an_unchanged_status_and_diff_are_skipped(self):
+        self.refresh()
+        self.assertEqual((self.parsed, self.rec.names()), ([], []))
+
+    def test_a_changed_diff_is_read_while_its_status_stands(self):
+        (self.path / "a.txt").write_text("3\n")  # still " M": the status output is the same
+        self.refresh()
+        self.assertEqual(self.parsed, ["parse_diff"])
+        self.assertEqual(self.rec.names(), ["diff_changed"])
+
+    def test_a_reopened_repository_sends_its_status_again(self):
+        self.session.open(self.path)  # a forced load sends whatever it reads
+        wait_idle(self.session)
+        self.assertIn("status_changed", self.rec.names())
+        self.assertIn("_parse_status", self.parsed)
+
+    def test_a_cleared_target_asked_for_again_is_read_again(self):
+        self.session.clear_diff()
+        self.session.request_diff(A_WORKTREE)  # as a new Diff panel does
+        wait_idle(self.session)
+        self.assertEqual(self.parsed, ["parse_diff"])
+        self.assertEqual(self.rec.values("diff_changed"), [None, A_WORKTREE])
 
 
 class RepoSessionCommitFilesTests(unittest.TestCase):

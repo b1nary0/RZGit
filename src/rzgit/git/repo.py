@@ -40,6 +40,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import functools
+import hashlib
 import os
 import re
 import subprocess
@@ -596,19 +597,15 @@ class Repo:
         """The working tree's and the index's changes. ``untracked``: git's
         ``--untracked-files``: every untracked file, an untracked folder as one row, or
         none (no walk for them, the costly part in a big tree: RZG-155)."""
-        out = self.git("status", "--porcelain=v1", "-z", f"--untracked-files={untracked}")
-        entries = iter(out.split("\0"))
-        result = []
+        return _parse_status(self.git("status", *_STATUS_OPTIONS, f"--untracked-files={untracked}"))
 
-        for entry in entries:
-            if len(entry) < 4:
-                continue
-
-            x, y, path = entry[0], entry[1], entry[3:]
-            orig = next(entries) if x in "RC" else None  # rename/copy: the source path follows
-            result.append(FileStatus(x, y, path, orig))
-
-        return result
+    def status_if_changed(self, unchanged_if: bytes | None) -> tuple[bytes, list[FileStatus] | None]:
+        """``status()``'s output's digest, and the status; None for the status when the
+        digest is ``unchanged_if``, so the caller keeps the one it has (RZG-160). The
+        digest is of the decoded text, which is what the parse reads."""
+        out = self.git("status", *_STATUS_OPTIONS, "--untracked-files=all")
+        digest = output_digest(out.encode("utf-8", "surrogateescape"))
+        return digest, None if digest == unchanged_if else _parse_status(out)
 
     def commit_files(self, sha: str) -> list[FileStatus]:
         """The files commit ``sha`` changed, compared with its first parent (with
@@ -976,14 +973,16 @@ class Repo:
         max_bytes: int | None = None,
         max_lines: int | None = None,
         context: int | None = None,
-    ) -> FileDiff:
+        unchanged_if: bytes | None = None,
+    ) -> FileDiff | None:
         """The changes to ``path`` that ``source`` names.
 
         ``commit`` is needed for ``DiffSource.COMMIT``. ``old_path`` (a staged
         or committed rename's source) lets git show the change as a rename.
         Output over ``max_bytes`` or ``max_lines`` isn't parsed: the result
         is ``too_large`` and has no hunks. ``context``: lines of context around
-        each change (git's default, 3, when None).
+        each change (git's default, 3, when None). The result's ``digest`` is
+        git's output's; None comes back, unparsed, when that is ``unchanged_if`` (RZG-160).
         """
         paths = (old_path, path) if old_path else (path,)
         ok_codes: tuple[int, ...] = (0,)
@@ -1013,12 +1012,44 @@ class Repo:
             # Exit code 1 also means "can't read it"; a readable file always has a header.
             raise GitError(f"Can't read {path}", 1)
 
-        return parse_diff(raw, path, max_bytes=max_bytes, max_lines=max_lines)
+        digest = output_digest(raw)
+
+        if digest == unchanged_if:
+            return None
+
+        diff = parse_diff(raw, path, max_bytes=max_bytes, max_lines=max_lines)
+        return dataclasses.replace(diff, digest=digest)
 
 
 # Plain output whatever the user's config says; -M: show renames as renames.
 # --no-textconv: a diff driver the repository's config names doesn't run (spec §4.1).
 _DIFF_OPTIONS = ("--no-color", "--no-ext-diff", "--no-textconv", "-M")
+_STATUS_OPTIONS = ("--porcelain=v1", "-z")
+
+
+def output_digest(raw: bytes) -> bytes:
+    """A short digest of a git command's output: equal digests mean the same output
+    (RZG-160). blake2b: about 1 ms per MB, and nothing the size of the output is kept."""
+    return hashlib.blake2b(raw, digest_size=16).digest()
+
+
+def _parse_status(out: str) -> list[FileStatus]:
+    """``git status --porcelain=v1 -z``: one entry per NUL; a rename or copy's source
+    path follows it as an entry of its own."""
+    entries = iter(out.split("\0"))
+    result = []
+
+    for entry in entries:
+        if len(entry) < 4:
+            continue
+
+        x, y, path = entry[0], entry[1], entry[3:]
+        orig = next(entries) if x in "RC" else None  # rename/copy: the source path follows
+        result.append(FileStatus(x, y, path, orig))
+
+    return result
+
+
 _HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 

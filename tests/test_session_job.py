@@ -467,7 +467,7 @@ class CommandTests(_JobTestCase):
     def test_a_command_s_error_comes_before_a_part_s(self):
         commands = (GitCommand(CommandKind.STAGE, ("missing.txt",)),)
 
-        with mock.patch.object(self.repo, "status", side_effect=GitError("status broke")):
+        with mock.patch.object(self.repo, "status_if_changed", side_effect=GitError("status broke")):
             result = self.run_(Refresh.STATUS, commands=commands)
 
         self.assertIn("missing.txt", result.error)  # it happened first
@@ -485,7 +485,7 @@ class FailureTests(_JobTestCase):
         sha = self.repo.head_sha()
         diff = DiffRequest(FileSelection("a.txt", FileSource.WORKTREE))
 
-        with mock.patch.object(self.repo, "status", side_effect=GitError("status broke")):
+        with mock.patch.object(self.repo, "status_if_changed", side_effect=GitError("status broke")):
             result = self.run_(Refresh.HEAD | Refresh.STATUS | Refresh.STASHES, diff=diff,
                                files_sha=sha, details_sha=sha)
 
@@ -504,7 +504,7 @@ class FailureTests(_JobTestCase):
                          (True, None, "gone"))
 
     def test_a_bug_in_a_part_is_logged_and_reported(self):
-        with (mock.patch.object(self.repo, "status", side_effect=RuntimeError("bug")),
+        with (mock.patch.object(self.repo, "status_if_changed", side_effect=RuntimeError("bug")),
               self.assertLogs("rzgit.core.session_job", "ERROR")):
             result = self.run_(Refresh.STATUS)
 
@@ -526,3 +526,25 @@ class FailureTests(_JobTestCase):
         self.assertEqual((result.generation, result.error, result.command_failed,
                           result.commands, result.commands_ok),
                          (7, "Unexpected error: bug", True, commands, 0))
+
+
+class UnchangedOutputJobTests(_JobTestCase):
+    """A job given the digest of the output it would read sends nothing for it (RZG-160)."""
+
+    def setUp(self):
+        super().setUp()
+        commit_file(self.path, "a.txt", "1\n", "first")
+        (self.path / "a.txt").write_text("2\n")
+
+    def test_an_unchanged_status_is_left_out_with_its_digest(self):
+        first = self.run_(Refresh.STATUS)
+        self.assertIn(Refresh.STATUS, dict(first.values))
+        again = self.run_(Refresh.STATUS, status_digest=first.status_digest)
+        self.assertEqual((again.values, again.status_digest), ((), first.status_digest))
+
+    def test_an_unchanged_diff_is_answered_as_unchanged(self):
+        diff = DiffRequest(FileSelection("a.txt", FileSource.WORKTREE))
+        first = self.run_(diff=diff, diff_generation=3)
+        again = self.run_(diff=diff, diff_generation=3, diff_digest=first.diff.value.digest)
+        self.assertEqual((again.diff.read, again.diff.unchanged, again.diff.value),
+                         (True, True, None))

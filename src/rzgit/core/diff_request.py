@@ -54,10 +54,13 @@ class DiffRequest:
 
 
 def load_diff(repo: Repo, request: DiffRequest, status: tuple[FileStatus, ...],
-              commit_files: tuple[FileStatus, ...] = ()) -> FileDiff:
+              commit_files: tuple[FileStatus, ...] = (), *,
+              unchanged_if: bytes | None = None) -> FileDiff | None:
     """The diff ``request`` asks for. ``status`` is the latest status: it
     tells an untracked file and a staged rename's old path. ``commit_files``,
-    the files of the commit a commit file is from, tell its rename's old path."""
+    the files of the commit a commit file is from, tell its rename's old path.
+    None when git's output has the digest ``unchanged_if``: the last read of the
+    same request's (RZG-160)."""
     file = request.file
     changes = commit_files if file.source is FileSource.COMMIT else status
     entry = next((f for f in changes if f.path == file.path), None)
@@ -87,12 +90,13 @@ def load_diff(repo: Repo, request: DiffRequest, status: tuple[FileStatus, ...],
                                        "max_lines": request.max_lines or DIFF_MAX_LINES}
 
     if not request.whole and request.context == GIT_CONTEXT:
-        return repo.diff(file.path, source, commit=commit, old_path=old_path, **limit)
+        return repo.diff(file.path, source, commit=commit, old_path=old_path,
+                         unchanged_if=unchanged_if, **limit)
 
     context = WHOLE_CONTEXT if request.whole else request.context
     diff = repo.diff(file.path, source, commit=commit, old_path=old_path,
-                     context=context, **limit)
-    return split_hunks(diff)
+                     context=context, unchanged_if=unchanged_if, **limit)
+    return None if diff is None else split_hunks(diff)
 
 
 def split_hunks(diff: FileDiff) -> FileDiff:

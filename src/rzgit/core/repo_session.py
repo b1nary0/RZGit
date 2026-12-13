@@ -81,7 +81,7 @@ import logging
 from pathlib import Path
 import re
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
 from rzgit.core.background_worker import BackgroundWorker
 from rzgit.core.commit_index import CommitIndex
@@ -97,7 +97,7 @@ from rzgit.core.network_worker import (
     pushes_to_upstream,
 )
 from rzgit.core.refresh import EMPTY, PARTS, RESET, Refresh, reloads
-from rzgit.core.request_target import RequestTarget
+from rzgit.core.request_target import Answer, RequestTarget
 from rzgit.core.selection import FileSelection
 from rzgit.core.session_job import JobResult, ReaderSlot, SessionJob, failed_job, run_job
 from rzgit.core.trust_gate import Ask, TrustGate
@@ -180,6 +180,11 @@ class RepoSession(QObject):
             empty=(None, None), value=lambda sha, details: (sha, details),
             emit=lambda v: self.commit_details_changed.emit(*v),
             follows=lambda parts, _sha: Refresh.REFS in parts, key=lambda sha: sha)
+        # git's output's digest for the status and the diff, each with the value it gave
+        # (the same object): a job sends the digest only while that value stands, so
+        # the same output again comes back as unchanged, unparsed (RZG-160).
+        self._status_digest: tuple[bytes, object] | None = None
+        self._diff_digest: tuple[DiffRequest, bytes, _DiffValue] | None = None
         self._commands: list[GitCommand] = []  # waiting for the next job, in order
         self._job_commands: tuple[GitCommand, ...] = ()  # the running job's
         # One thread: git commands on a repo can clash on index.lock, and
@@ -642,6 +647,13 @@ class RepoSession(QObject):
         if self._diff.ask(request, repo_open=self._repo is not None) and not self._running:
             self._start_next()
 
+    @Slot()
+    def clear_diff(self) -> None:
+        """No diff target: for a Diff panel's ``destroyed``, so no diff is read while
+        none is shown (RZG-160). A bound slot, so Qt drops the connection if the
+        session goes first."""
+        self.request_diff(None)
+
     def request_commit_files(self, commit: Commit | None) -> None:
         """Make ``commit`` the commit files target and read the files it changed in
         the background; a ``Stash``'s include its untracked part (spec §4.1). The
@@ -847,6 +859,8 @@ class RepoSession(QObject):
         job = SessionJob(repo=self._repo, generation=self._generation, parts=parts,
                          loaded=loaded, more=more, diff=diff,
                          diff_generation=self._diff.generation, status=self.status,
+                         status_digest=self._known_status_digest(),
+                         diff_digest=self._known_diff_digest(diff),
                          commands=commands, files_sha=files_sha,
                          files_generation=self._files.generation, commit_files=known,
                          details_sha=details_sha, details_generation=self._details.generation,
@@ -878,10 +892,14 @@ class RepoSession(QObject):
 
                 self._store(part, value)
 
+            if result.status_digest is not None:
+                self._status_digest = (result.status_digest, self._values[Refresh.STATUS])
+
             self._files.settle(result.files)
             self._details.settle(result.details)
             # After the parts: a listener of status_changed may have changed the target.
             self._diff.settle(result.diff)
+            self._note_diff_digest(result.diff)
 
             if result.error is not None:
                 self.error_occurred.emit(result.error)
@@ -914,6 +932,33 @@ class RepoSession(QObject):
             self._more_pending = False
             self._unpend_targets()
             self._set_busy(False)
+
+    def _known_status_digest(self) -> bytes | None:
+        """The digest a job may skip the status for: the stored status's, unless a
+        forced load must send it whatever it is."""
+        known = self._status_digest
+
+        if known is None or Refresh.STATUS in self._forced:
+            return None
+
+        digest, value = known
+        return digest if value is self._values[Refresh.STATUS] else None
+
+    def _known_diff_digest(self, request: DiffRequest | None) -> bytes | None:
+        """The digest a job may skip ``request``'s diff for: the one its value sent was
+        read from, while that value is still the one sent."""
+        known = self._diff_digest
+
+        if known is None or request is None:
+            return None
+
+        asked, digest, value = known
+        return digest if asked == request and value is self._diff.value else None
+
+    def _note_diff_digest(self, answer: Answer[FileDiff]) -> None:
+        if (answer.generation == self._diff.generation and self._diff.request is not None
+                and isinstance(answer.value, FileDiff)):
+            self._diff_digest = (self._diff.request, answer.value.digest, self._diff.value)
 
     def _set_busy(self, busy: bool) -> None:
         if busy != self._busy:

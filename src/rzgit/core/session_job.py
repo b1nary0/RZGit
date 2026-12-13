@@ -88,6 +88,10 @@ class SessionJob:
     diff: DiffRequest | None  # read after the parts
     diff_generation: int
     status: tuple[FileStatus, ...]  # the latest status, for the diff, unless STATUS loads
+    # git's output's digests for ``status`` and for the diff request's last value: the
+    # same output again isn't parsed, and comes back as unchanged (RZG-160).
+    status_digest: bytes | None = None
+    diff_digest: bytes | None = None
     commands: tuple[GitCommand, ...] = ()  # run first, in order
     files_sha: str | None = None  # the commit whose files to read, after the parts
     files_generation: int = 0
@@ -121,6 +125,7 @@ class JobResult:
     diverged: tuple[tuple[GitCommand, PullDiverged], ...] = ()  # pulls that found it diverged
     history_order: HistoryOrder = HistoryOrder.DATE  # the job's (history_complete says if it loaded)
     count_sha: str | None = None  # the HEAD sha COUNT was made at, if it's in values
+    status_digest: bytes | None = None  # git's status output's, if STATUS was read
 
 
 @dataclass(frozen=True)
@@ -225,6 +230,14 @@ def _load(job: SessionJob) -> JobResult:
 
                 value = job.repo.commit_count(head) if head is not None else 0
                 result = dataclasses.replace(result, count_sha=head)
+            elif part is Refresh.STATUS:
+                digest, files = job.repo.status_if_changed(job.status_digest)
+                result = dataclasses.replace(result, status_digest=digest)
+
+                if files is None:
+                    continue  # git's output is the same: the session's status stands (RZG-160)
+
+                value = tuple(files)
             else:
                 value = _load_part(job.repo, part)
         except Exception as exc:
@@ -278,9 +291,14 @@ def _load(job: SessionJob) -> JobResult:
     status = parts_read.get(Refresh.STATUS, job.status)
 
     try:
-        loaded_diff = load_diff(job.repo, job.diff, status, commit_files)  # type: ignore[arg-type]
+        loaded_diff = load_diff(job.repo, job.diff, status, commit_files,  # type: ignore[arg-type]
+                                unchanged_if=job.diff_digest)
     except Exception as exc:
         return _answered(result, "diff", None, error=_error(exc, "the diff"))
+
+    if loaded_diff is None:  # git's output is the same as the value sent's (RZG-160)
+        return dataclasses.replace(result, diff=dataclasses.replace(
+            result.diff, read=True, unchanged=True))
 
     return _answered(result, "diff", loaded_diff)
 
@@ -313,8 +331,6 @@ def _load_part(repo: Repo, part: Refresh) -> object:
         return tuple(repo.branches())
     if part is Refresh.REFS:
         return tuple(repo.refs())
-    if part is Refresh.STATUS:
-        return tuple(repo.status())
     if part is Refresh.STASHES:
         return tuple(repo.stashes())
     if part is Refresh.COUNT:
