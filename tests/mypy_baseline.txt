@@ -3,8 +3,9 @@
 # when it has fewer, until the count is lowered (or the line removed at zero). A module not
 # listed has none. git/ and core/ are strict; their line is Arch's H4 item (RepoSession._values).
 src/rzgit/core/repo_session.py 4
+src/rzgit/ui/layout/layout_format.py 3
 src/rzgit/ui/layout/layout_host.py 24
-src/rzgit/ui/layout/layout_model.py 6
+src/rzgit/ui/layout/layout_model.py 3
 src/rzgit/ui/layout/saved_layouts.py 2
 src/rzgit/ui/panels/commit_files_panel.py 1
 src/rzgit/ui/panels/diff_panel.py 4

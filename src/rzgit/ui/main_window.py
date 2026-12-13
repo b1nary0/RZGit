@@ -41,7 +41,8 @@ from rzgit.ui.commit_window import CommitWindow
 from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_menu import LayoutMenu
 from rzgit.ui.layout.saved_layouts import SavedLayouts
-from rzgit.ui.layout.layout_model import Area, to_dict
+from rzgit.ui.layout.layout_format import to_dict
+from rzgit.ui.layout.layout_model import Area
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT, matching_preset, restore_layout
 from rzgit.ui.layout.panels_menu import PanelsMenu
 from rzgit.ui.panels.history_panel import HistoryPanel

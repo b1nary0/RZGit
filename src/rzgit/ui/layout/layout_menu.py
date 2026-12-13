@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QMenu, QWidget
 
 from rzgit.ui.layout.layout_host import LayoutHost
-from rzgit.ui.layout.layout_model import to_dict
+from rzgit.ui.layout.layout_format import to_dict
 from rzgit.ui.layout.layout_presets import PRESETS, Preset, restore_layout
 from rzgit.ui.layout.manage_layouts_dialog import ManageLayoutsDialog
 from rzgit.ui.layout.saved_layouts import SavedLayouts

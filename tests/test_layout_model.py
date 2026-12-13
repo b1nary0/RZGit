@@ -4,6 +4,7 @@ import subprocess
 import sys
 import unittest
 
+from rzgit.ui.layout.layout_format import from_dict, to_dict
 from rzgit.ui.layout.layout_model import (
     Anchor,
     Area,
@@ -17,13 +18,11 @@ from rzgit.ui.layout.layout_model import (
     TabsNode,
     anchor_of,
     drop_zone,
-    from_dict,
     insert_panel,
     move_panel,
     normalize,
     panel_ids,
     remove_panel,
-    to_dict,
 )
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT as DEFAULT_STATE
 from tests.support import flatten

@@ -71,7 +71,7 @@ class AppSettings:
 
     @property
     def layout(self) -> dict[str, Any] | None:
-        """The saved layout as ``layout_model.to_dict`` wrote it; ``None`` if
+        """The saved layout as ``layout_format.to_dict`` wrote it; ``None`` if
         there is none or it isn't a JSON object (logged)."""
         return self._json(_LAYOUT, dict, "Saved layout")
 

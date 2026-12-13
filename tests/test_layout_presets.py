@@ -1,6 +1,7 @@
 import dataclasses
 import unittest
 
+from rzgit.ui.layout.layout_format import to_dict
 from rzgit.ui.layout.layout_model import (
     Anchor,
     Area,
@@ -13,7 +14,6 @@ from rzgit.ui.layout.layout_model import (
     TabsNode,
     panel_ids,
     remove_panel,
-    to_dict,
 )
 from rzgit.ui.layout.layout_presets import (
     DEFAULT_LAYOUT,

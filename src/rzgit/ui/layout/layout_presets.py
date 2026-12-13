@@ -16,6 +16,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
+from rzgit.ui.layout.layout_format import from_dict
 from rzgit.ui.layout.layout_model import (
     Anchor,
     Area,
@@ -28,7 +29,6 @@ from rzgit.ui.layout.layout_model import (
     SplitNode,
     TabsNode,
     anchor_of,
-    from_dict,
     panel_ids,
     remove_panel,
 )

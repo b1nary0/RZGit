@@ -14,7 +14,8 @@ from rzgit.core.commit_drafts import CommitDrafts
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.ui import app_windows
 from rzgit.ui.app_actions import WorktreeOp
-from rzgit.ui.layout.layout_model import Area, to_dict
+from rzgit.ui.layout.layout_format import to_dict
+from rzgit.ui.layout.layout_model import Area
 from rzgit.ui.layout.layout_menu import LayoutMenu
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT
 from rzgit.ui.layout.manage_layouts_dialog import ManageLayoutsDialog

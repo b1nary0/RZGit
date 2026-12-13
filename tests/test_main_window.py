@@ -13,6 +13,7 @@ from rzgit.core.network_worker import NetworkCommand, NetworkKind
 from rzgit.core.selection import FileSelection, FileSource
 from rzgit.git.git_models import DiffSource, HistoryOrder
 from rzgit.git.repo import Repo
+from rzgit.ui.layout.layout_format import to_dict
 from rzgit.ui.layout.layout_model import (
     Area,
     LayoutState,
@@ -20,7 +21,6 @@ from rzgit.ui.layout.layout_model import (
     PanelNode,
     SplitNode,
     TabsNode,
-    to_dict,
 )
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT
 from rzgit.ui.app_actions import HunkHeaders, StashOp

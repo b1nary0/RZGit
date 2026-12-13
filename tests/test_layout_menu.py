@@ -8,13 +8,13 @@ from PySide6.QtCore import QCoreApplication, QEvent
 from rzgit.core.app_settings import AppSettings
 from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_menu import LayoutMenu
+from rzgit.ui.layout.layout_format import to_dict
 from rzgit.ui.layout.layout_model import (
     Area,
     LayoutState,
     Orientation,
     PanelNode,
     SplitNode,
-    to_dict,
 )
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT, PRESETS, matching_preset
 from rzgit.ui.layout.saved_layouts import SavedLayouts
