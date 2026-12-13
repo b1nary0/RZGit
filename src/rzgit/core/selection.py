@@ -61,14 +61,14 @@ class FileSelection:
             raise ValueError("commit must be set when, and only when, source is COMMIT")
 
 
-def file_rows(status: Iterable[FileStatus]) -> list[FileSelection]:
-    """The rows the file panels show for ``status``, top to bottom: a worktree
-    row for each unstaged or untracked file, then an index row for each staged one."""
-    status = tuple(status)
-    unstaged = [FileSelection(f.path, FileSource.WORKTREE)
-                for f in status if f.is_untracked or f.has_unstaged]
-    staged = [FileSelection(f.path, FileSource.INDEX) for f in status if f.is_staged]
-    return unstaged + staged
+def has_row(status: FileStatus, source: FileSource) -> bool:
+    """Whether the file panels show ``status`` as a row of ``source``: a worktree
+    row for an unstaged or untracked file, an index row for a staged one. Top to
+    bottom, the worktree rows come first, each in the status's order."""
+    if source is FileSource.INDEX:
+        return status.is_staged
+
+    return source is FileSource.WORKTREE and (status.is_untracked or status.has_unstaged)
 
 
 class CommitPresence:
@@ -221,8 +221,21 @@ class Selection(QObject):
         if not self._files and self._file is None:
             return
 
-        order = {row: i for i, row in enumerate(file_rows(status))}
+        files = {f.path: (i, f) for i, f in enumerate(status)}  # only the selected are looked up
         arrived: set[str] = set()
+
+        def shown(f: FileSelection) -> bool:
+            """Whether the new status has ``f``'s row."""
+            found = files.get(f.path)
+            return found is not None and has_row(found[1], f.source)
+
+        def order(f: FileSelection) -> tuple[int, int]:
+            """``f``'s place in the panels (``has_row``): the worktree rows, then the
+            index rows; a commit's row first, as it isn't in the status."""
+            if f.source is FileSource.COMMIT:
+                return (-1, 0)
+
+            return (f.source is FileSource.INDEX, files[f.path][0])
 
         def place(f: FileSelection) -> FileSelection | None:
             if f.source is FileSource.COMMIT:
@@ -230,15 +243,15 @@ class Selection(QObject):
 
             target = self._follow.get(f.path)
 
-            if target is not None and (moved := FileSelection(f.path, target)) in order:
+            if target is not None and shown(moved := FileSelection(f.path, target)):
                 arrived.add(f.path)
                 return moved
 
-            if f in order:
+            if shown(f):
                 return f
 
             other = FileSelection(f.path, other_source(f.source))
-            return other if other in order else None
+            return other if shown(other) else None
 
         placed = {p for f in self._files if (p := place(f)) is not None}
         current = place(self._file) if self._file is not None else None
@@ -246,5 +259,5 @@ class Selection(QObject):
         for path in arrived:
             del self._follow[path]
 
-        self.files = tuple(sorted(placed, key=lambda f: order.get(f, -1)))
+        self.files = tuple(sorted(placed, key=order))
         self.file = current

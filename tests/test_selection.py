@@ -6,7 +6,7 @@ from unittest import mock
 
 from rzgit.core.commit_index import CommitIndex
 from rzgit.core.repo_session import RepoSession
-from rzgit.core.selection import CommitPresence, FileSelection, FileSource, Selection, file_rows
+from rzgit.core.selection import CommitPresence, FileSelection, FileSource, Selection, has_row
 from rzgit.git.git_models import Commit, FileStatus, Stash
 from rzgit.git.repo import Repo
 from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle
@@ -190,12 +190,13 @@ def status(*entries):
     return tuple(FileStatus(e[0], e[1], e[3:]) for e in entries)
 
 
-class FileRowsTests(unittest.TestCase):
-    def test_unstaged_and_untracked_rows_then_staged_rows(self):
-        rows = file_rows(status("MM a.txt", "?? new.txt", "A  b.txt", " D gone.txt"))
-        self.assertEqual(rows, [FileSelection("a.txt", W), FileSelection("new.txt", W),
-                                FileSelection("gone.txt", W),
-                                FileSelection("a.txt", I), FileSelection("b.txt", I)])
+class HasRowTests(unittest.TestCase):
+    def test_unstaged_and_untracked_files_have_worktree_rows_and_staged_ones_index_rows(self):
+        found = {(f.path, source) for f in status("MM a.txt", "?? new.txt", "A  b.txt",
+                                                  " D gone.txt")
+                 for source in FileSource if has_row(f, source)}
+        self.assertEqual(found, {("a.txt", W), ("new.txt", W), ("gone.txt", W),
+                                 ("a.txt", I), ("b.txt", I)})
 
 
 class SelectionFollowsTheStatusTests(unittest.TestCase):
@@ -223,6 +224,21 @@ class SelectionFollowsTheStatusTests(unittest.TestCase):
         self.change(" M a.txt", "?? b.txt")
         self.assertEqual(self.selected(), ((a,), a))
         self.assertEqual(rec.events, [])
+
+    def test_the_rows_stay_in_panel_order_worktree_rows_then_index_rows(self):
+        rows = [FileSelection("b.txt", I), FileSelection("gone.txt", W),
+                FileSelection("a.txt", I), FileSelection("new.txt", W), FileSelection("a.txt", W)]
+        self.selection.select(rows, rows[0])
+        self.change("MM a.txt", "?? new.txt", "A  b.txt", " D gone.txt")
+        self.assertEqual(self.selection.files, (
+            FileSelection("a.txt", W), FileSelection("new.txt", W), FileSelection("gone.txt", W),
+            FileSelection("a.txt", I), FileSelection("b.txt", I)))
+
+    def test_a_commit_s_rows_stay_first_and_aren_t_matched_to_the_status(self):
+        commit = FileSelection("a.txt", FileSource.COMMIT, "abc")
+        self.selection.select([FileSelection("a.txt", W), commit], commit)
+        self.change(" M a.txt")
+        self.assertEqual(self.selected(), ((commit, FileSelection("a.txt", W)), commit))
 
     def test_a_row_moved_outside_the_app_takes_the_other_side(self):
         self.selection.select([FileSelection("a.txt", W)], FileSelection("a.txt", W))

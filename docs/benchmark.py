@@ -832,22 +832,39 @@ def m12_diff_render(ctx: Context) -> list[Row]:
 
 @measurement("13", "RZG-164", "the Files list at 10k untracked files")
 def m13_file_list(ctx: Context) -> list[Row]:
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtCore import QCoreApplication, Qt
+    from PySide6.QtTest import QTest
 
     repo = copy_repo(ctx.repos / "R3", ctx.scratch / "m13")
 
     with ctx.app("m13-app") as app:
         window = app.open(repo)
-        files = app.panel(window, "files")._list
+        files = app.panel(window, "files").file_list
+        tree = files.tree
         renders = Timings(files.render)
 
         for _ in range(3):
             renders()
 
         start = time.perf_counter()
-        files._tree.selectAll()
+        tree.selectAll()
         QCoreApplication.processEvents()
         selected = time.perf_counter() - start
+        kept = Timings(files.render)  # a status change keeps the 10k selected rows
+
+        for _ in range(3):
+            kept()
+
+        row = tree.visualItemRect(tree.topLevelItem(5)).center()
+        clicks = Timings(lambda: (QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton,
+                                                   Qt.KeyboardModifier.NoModifier, row),
+                                  QCoreApplication.processEvents()))
+
+        for _ in range(3):
+            clicks()
+
+        tree.selectAll()
+        QCoreApplication.processEvents()
         session = window.session
         start = time.perf_counter()
         window.ctx.actions.stage.trigger()
@@ -856,11 +873,12 @@ def m13_file_list(ctx: Context) -> list[Row]:
         QCoreApplication.processEvents()
         staged = time.perf_counter() - start
 
-    render = median_ms(renders.seconds)
-    numbers = {"render_ms": render, "select_all_ms": ms(selected), "stage_ms": ms(staged)}
-    return [Row("13", "RZG-164", "render / select all / Stage to shown",
-                f"{render} ms / {ms(selected)} ms / {ms(staged)} ms",
-                verdict(max(render, ms(selected)), 100, 20), numbers)]
+    render, kept_ms, click = (median_ms(t.seconds) for t in (renders, kept, clicks))
+    numbers = {"render_ms": render, "select_all_ms": ms(selected), "render_selected_ms": kept_ms,
+               "click_ms": click, "stage_ms": ms(staged)}
+    return [Row("13", "RZG-164", "render / select all / render, all selected / click / Stage",
+                f"{render} / {ms(selected)} / {kept_ms} / {click} ms / {ms(staged)} ms",
+                verdict(max(render, ms(selected), kept_ms, click), 100, 20), numbers)]
 
 
 @measurement("15", "RZG-165", "closing History's filter on a match deep in history")

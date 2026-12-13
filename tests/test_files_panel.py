@@ -57,10 +57,13 @@ class FilesPanelTests(unittest.TestCase):
         self.session.refresh()
         wait_idle(self.session)
 
-    def tree(self, source):
+    def file_list(self, source):
         panel = self.unstaged if source is W else self.staged
         self.assertIsNotNone(panel.file_list)  # Staged Files builds it when something is staged
-        return panel.file_list.tree
+        return panel.file_list
+
+    def tree(self, source):
+        return self.file_list(source).tree
 
     def shown(self, source):
         """[(path, status), ...] of a panel."""
@@ -78,10 +81,10 @@ class FilesPanelTests(unittest.TestCase):
         return found
 
     def item(self, path, source):
-        for item in self.all_items(source):
-            data = item.data(0, Qt.ItemDataRole.UserRole)
+        rows = self.file_list(source)
 
-            if data and data[0] == FileSelection(path, source):
+        for item in self.all_items(source):
+            if rows.file_at(item) == FileSelection(path, source):
                 return item
 
         self.fail(f"no row {path!r} in {source}")
@@ -103,9 +106,8 @@ class FilesPanelTests(unittest.TestCase):
 
     def highlighted(self, source):
         """Paths of the highlighted file rows (folder rows left out)."""
-        tree = self.tree(source)
-        return sorted(data[0].path for i in tree.selectedItems()
-                      if (data := i.data(0, Qt.ItemDataRole.UserRole)))
+        rows = self.file_list(source)
+        return sorted(f.path for i in rows.tree.selectedItems() if (f := rows.file_at(i)))
 
     def select(self, source, *paths):
         """Select rows like the user: the first becomes current, the rest are added."""
@@ -517,6 +519,38 @@ class FilesPanelTests(unittest.TestCase):
         self.assertIsNone(self.ctx.selection.file)  # a folder: nothing for Diff
         self.assertEqual(self.ctx.actions.selected(W), (
             "src/app/ui/panel.py", "src/app/ui/theme.py", "src/app/core.py"))
+
+    def test_a_selection_comes_back_as_one_range_per_run_of_rows(self):
+        """RZG-164: restoring N rows one by one left N ranges, which Qt checks one by
+        one; neighbouring rows under one parent make one range."""
+        self.make_nested_changes()
+        self.open()
+        rows = self.file_list(W)
+        model = rows.tree.selectionModel()
+        files = [FileSelection(p, W) for p in
+                 ("src/app/ui/panel.py", "src/app/ui/theme.py", "src/app/core.py", "a.txt")]
+        self.ctx.selection.select(files, files[0])
+        rows.render()  # a status change: the selection is put back
+        self.assertEqual(self.highlighted(W), sorted(f.path for f in files))
+        self.assertEqual(model.selection().count(), 3)  # ui's two, then core.py, then a.txt
+        self.assertEqual(rows.tree.currentItem(), self.item("src/app/ui/panel.py", W))
+        self.ctx.actions.file_tree.setChecked(False)  # flat: a.txt, docs/a.md, src/app/...
+        flat = [f.path for f in self.ctx.selection.files]
+        self.assertEqual(self.highlighted(W), sorted(flat))
+        self.assertEqual(model.selection().count(), 2)  # a.txt, a gap, then the three
+        self.ctx.selection.select([], None)
+        rows.render()
+        self.assertEqual((self.highlighted(W), model.selection().count()), ([], 0))
+
+    def test_rows_take_their_status_s_colour(self):
+        (self.repo / "a.txt").write_text("changed")
+        (self.repo / "new.txt").write_text("new")
+        self.open()
+        status = LIGHT_THEME.status
+        self.assertEqual(self.item("a.txt", W).foreground(1).color().name(), status.modified)
+        self.assertEqual(self.item("new.txt", W).foreground(1).color().name(),
+                         LIGHT_THEME.status_color("?"))
+        self.assertNotEqual(status.modified, LIGHT_THEME.status_color("?"))
 
     def vscode_entry(self, source):
         menu = (self.unstaged if source is W else self.staged).file_list.selection_menu()
