@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QLineEdit, QToolButton, QWidget
 
 from rzgit.core.network_worker import NetworkCommand, NetworkKind
-from rzgit.core.repo_session import Refresh
+from rzgit.core.refresh import Refresh
 from rzgit.git.git_models import Branch
 from rzgit.ui.app_actions import BranchOp
 from rzgit.ui.theme.app_theme import LIGHT_THEME

@@ -766,7 +766,7 @@ class MainWindowTests(unittest.TestCase):
         for n in range(1, 6):
             commit_file(repo, "a.txt", str(n), f"c{n}")
 
-        with mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 2):
+        with mock.patch("rzgit.core.session_job.HISTORY_PAGE", 2):
             window = self.start()
             window.session.open(repo)
             wait_idle(window.session)

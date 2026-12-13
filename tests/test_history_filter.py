@@ -252,7 +252,7 @@ class HistoryFilterRestoreTests(unittest.TestCase):
         for n in range(1, 11):
             commit_file(repo, "a.txt", str(n), f"c{n}")
 
-        page = mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 3)
+        page = mock.patch("rzgit.core.session_job.HISTORY_PAGE", 3)
         page.start()
         self.addCleanup(page.stop)
         self.ctx = ctx = make_panel_context()

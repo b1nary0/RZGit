@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from rzgit.core.repo_session import Refresh, RepoSession
+from rzgit.core.refresh import Refresh
+from rzgit.core.repo_session import RepoSession
 from rzgit.core import repo_watcher
 from rzgit.core.repo_watcher import REF_PARTS, RepoWatcher, _FolderTree
 from tests.support import SignalRecorder, commit_file, git, make_repo, pump, qt_app

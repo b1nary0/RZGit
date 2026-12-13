@@ -5,6 +5,11 @@ of data to whoever listens through its own signal, emitted only when the value
 changes. Git runs on one worker thread, one job at a time; signals are emitted
 on the main thread.
 
+This is the QObject: signals, latest values, queueing and the public commands. A
+job's work is ``run_job`` (``session_job.py``); what each command reloads is
+``reloads()`` (``refresh.py``); each target the UI asks for is a ``RequestTarget``
+(``request_target.py``) (RZG-137).
+
 **Opening and closing.** A failed ``open()`` leaves the current repository open.
 A successful one forgets the stored values first, so every signal fires for the
 new repository even when its data equals the old one's, ``repo_changed`` first.
@@ -13,7 +18,7 @@ that haven't run (they were for the repository that was open), cancel a network
 command and stop a search.
 
 **A job** merges the refreshes asked for while it waits, runs its commands, then
-loads its parts and emits them in ``_PARTS`` order. It stops at the first part
+loads its parts and emits them in ``PARTS`` order (``refresh.py``). It stops at the first part
 that fails and sends one error: parts already loaded keep their new values, the
 rest their old ones. Results of a repository closed or replaced meanwhile are
 dropped (``_generation``).
@@ -56,8 +61,8 @@ so those requests start their job from a zero-delay timer and share it (one
 ``git show``).
 
 **Commands** go on the same worker as loads, so they never overlap and run in
-the order asked for. Each adds the parts it changes to its job, which loads them
-after the commands (and the diff target with them). A failing command sends its
+the order asked for. Each adds the parts it changes, ``reloads(command)``, to its
+job, which loads them after the commands (and the diff target with them). A failing command sends its
 error and the job skips the commands after it, but still loads its parts, so the
 window shows what really happened. ``command_finished(command, ok)`` goes out for
 each, after the parts, the error and any notice: the object is the one the method
@@ -71,24 +76,18 @@ queues the PULL command here (a local upstream skips the fetch).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-import dataclasses
-from dataclasses import dataclass
-from enum import Flag, auto
+from collections.abc import Iterable, Sequence
 import logging
 from pathlib import Path
 import re
-from types import MappingProxyType
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from rzgit.core.background_worker import BackgroundWorker, error_text
+from rzgit.core.background_worker import BackgroundWorker
 from rzgit.core.commit_index import CommitIndex
 from rzgit.core.diff_patch import Line
-from rzgit.core.diff_request import GIT_CONTEXT, DiffRequest, load_diff
-from rzgit.core.git_commands import (
-    CommandKind, GitCommand, PullDiverged, PullMode, run_command,
-)
+from rzgit.core.diff_request import GIT_CONTEXT, DiffRequest
+from rzgit.core.git_commands import CommandKind, GitCommand, PullMode
 from rzgit.core.history_search import HistorySearch
 from rzgit.core.network_worker import (
     NetworkCommand,
@@ -97,7 +96,10 @@ from rzgit.core.network_worker import (
     NetworkWorker,
     pushes_to_upstream,
 )
+from rzgit.core.refresh import EMPTY, PARTS, RESET, Refresh, reloads
+from rzgit.core.request_target import RequestTarget
 from rzgit.core.selection import FileSelection
+from rzgit.core.session_job import JobResult, SessionJob, failed_job, run_job
 from rzgit.core.trust_gate import Ask, TrustGate
 from rzgit.git.git_models import (
     Branch,
@@ -108,51 +110,11 @@ from rzgit.git.git_models import (
     HistoryOrder,
     LastCommit,
     Ref,
-    Remotes,
     Stash,
 )
 from rzgit.git.repo import GitError, Repo
 
-HISTORY_PAGE = 500  # commits per page of history (spec §4.1)
-
 log = logging.getLogger(__name__)
-
-
-class Refresh(Flag):
-    """Which parts of the repository's data to reload."""
-
-    HEAD = auto()
-    BRANCHES = auto()
-    REFS = auto()  # branches and tags with their commits (History's labels); with BRANCHES or HISTORY
-    HISTORY = auto()
-    STATUS = auto()
-    COUNT = auto()  # commits reachable from HEAD; never in the same job as HISTORY
-    STASHES = auto()
-    REMOTES = auto()  # the remotes' names and remote.pushDefault (spec §4.1)
-    WORKSPACE_FILES = auto()  # tracked *.code-workspace files (spec §4.1, RZG-96)
-    ALL = HEAD | BRANCHES | REFS | HISTORY | STATUS | STASHES | COUNT | REMOTES | WORKSPACE_FILES
-    LAST_COMMIT = auto()  # HEAD's message, for amending: only when asked for, not in ALL
-
-
-# Reset by open() and close(): emitted for the new repo even if equal.
-_RESET = Refresh.ALL | Refresh.LAST_COMMIT
-
-
-# The order parts load and emit in (spec §4.1), and their value with no repo.
-_PARTS = (Refresh.HEAD, Refresh.BRANCHES, Refresh.REFS, Refresh.HISTORY, Refresh.STATUS, Refresh.STASHES,
-          Refresh.COUNT, Refresh.REMOTES, Refresh.WORKSPACE_FILES, Refresh.LAST_COMMIT)
-_EMPTY: Mapping[Refresh, object] = MappingProxyType({
-    Refresh.HEAD: (None, None),  # (branch, sha): two values, two signals (spec §4.1)
-    Refresh.BRANCHES: (),
-    Refresh.REFS: (),
-    Refresh.HISTORY: (),
-    Refresh.STATUS: (),
-    Refresh.STASHES: (),
-    Refresh.COUNT: None,
-    Refresh.REMOTES: Remotes(),
-    Refresh.WORKSPACE_FILES: (),
-    Refresh.LAST_COMMIT: None,
-})
 
 
 class RepoSession(QObject):
@@ -200,26 +162,24 @@ class RepoSession(QObject):
         self._loading_more = False  # the running job loads a history page
         self._history_order = HistoryOrder.DATE  # how history is listed (spec §4.1)
         self._loaded_order: HistoryOrder | None = None  # the order ``history`` was read in
-        # The diff target (spec §4.1). Each request bumps the counter, so the
-        # results of older requests are dropped.
-        self._diff_request: DiffRequest | None = None
-        self._diff_generation = 0
-        self._diff_pending = False  # the target waits for the next job
-        # The latest result: its file, its diff, whether it was read whole, and its
-        # context lines (None when whole).
-        self._diff: tuple[FileSelection | None, FileDiff | None, bool, int | None] = (
-            None, None, False, None)
-        # The commit files target, the same way (spec §4.1).
-        self._files_sha: str | None = None
-        self._files_stash: Stash | None = None  # the target, when it is a stash
-        self._files_generation = 0
-        self._files_pending = False
-        self._commit_files: tuple[str | None, tuple[FileStatus, ...] | None] = (None, None)
-        # The commit details target, the same way; read again for its refs (spec §4.1).
-        self._details_sha: str | None = None
-        self._details_generation = 0
-        self._details_pending = False
-        self._commit_details: tuple[str | None, CommitDetails | None] = (None, None)
+        # The targets the UI asks for (spec §4.1). The diff's value: its file, its diff,
+        # whether it was read whole, and its context lines (None when whole); read
+        # again when the status loads, if its request follows the status.
+        self._diff: RequestTarget[DiffRequest, _DiffValue] = RequestTarget(
+            empty=(None, None, False, None), value=_diff_value,
+            emit=lambda v: self.diff_changed.emit(v[0], v[1]),
+            follows=lambda parts, request: Refresh.STATUS in parts and request.follows_status)
+        # A commit's files: (sha, its stash if it is one). The same sha is skipped,
+        # unless it turns into a stash or back.
+        self._files: RequestTarget[_FilesRequest, _FilesValue] = RequestTarget(
+            empty=(None, None), value=lambda request, files: (request[0], files),
+            emit=lambda v: self.commit_files_changed.emit(*v),
+            key=lambda r: None if r is None else (r[0], r[1] is None))
+        # A commit's details: read again when the refs load, for its own (its %D).
+        self._details: RequestTarget[str, _DetailsValue] = RequestTarget(
+            empty=(None, None), value=lambda sha, details: (sha, details),
+            emit=lambda v: self.commit_details_changed.emit(*v),
+            follows=lambda parts, _sha: Refresh.REFS in parts, key=lambda sha: sha)
         self._commands: list[GitCommand] = []  # waiting for the next job, in order
         self._job_commands: tuple[GitCommand, ...] = ()  # the running job's
         # One thread: git commands on a repo can clash on index.lock, and
@@ -230,7 +190,7 @@ class RepoSession(QObject):
         self._kick.setSingleShot(True)
         self._kick.setInterval(0)
         self._kick.timeout.connect(self._on_kick)
-        self._values: dict[Refresh, object] = dict(_EMPTY)
+        self._values: dict[Refresh, object] = dict(EMPTY)
         self._history_index = CommitIndex()  # history's commits by sha (RZG-153)
         # Parts that must emit on their next store even if the value is equal:
         # after switching repos, equal data still belongs to a different repo.
@@ -386,42 +346,42 @@ class RepoSession(QObject):
     @property
     def diff_file(self) -> FileSelection | None:
         """The file the latest ``diff_changed`` was for."""
-        return self._diff[0]
+        return self._diff.value[0]
 
     @property
     def diff(self) -> FileDiff | None:
         """The latest diff, of ``diff_file``; None if it couldn't be read."""
-        return self._diff[1]
+        return self._diff.value[1]
 
     @property
     def diff_whole(self) -> bool:
         """Whether the latest diff was read as the whole file (spec §4.1)."""
-        return self._diff[2]
+        return self._diff.value[2]
 
     @property
     def diff_context(self) -> int | None:
         """The context lines the latest diff was read with; None when whole (spec §4.1)."""
-        return self._diff[3]
+        return self._diff.value[3]
 
     @property
     def commit_files_sha(self) -> str | None:
         """The commit the latest ``commit_files_changed`` was for."""
-        return self._commit_files[0]
+        return self._files.value[0]
 
     @property
     def commit_files(self) -> tuple[FileStatus, ...] | None:
         """The files ``commit_files_sha`` changed; None if they couldn't be read."""
-        return self._commit_files[1]
+        return self._files.value[1]
 
     @property
     def commit_details_sha(self) -> str | None:
         """The commit the latest ``commit_details_changed`` was for."""
-        return self._commit_details[0]
+        return self._details.value[0]
 
     @property
     def commit_details(self) -> CommitDetails | None:
         """``commit_details_sha`` in full; None if it couldn't be read."""
-        return self._commit_details[1]
+        return self._details.value[1]
 
     @property
     def commands_in_flight(self) -> tuple[GitCommand, ...]:
@@ -473,11 +433,9 @@ class RepoSession(QObject):
         self._pending = Refresh(0)
         self._more_pending = False
         self._history_complete = True
-        self._forced = _RESET if load == Refresh.ALL else load
+        self._forced = RESET if load == Refresh.ALL else load
         self._commands = []
-        self._drop_diff()
-        self._drop_commit_files()
-        self._drop_commit_details()
+        self._drop_targets()
         self.repo_changed.emit(repo)
 
         if load:
@@ -495,11 +453,9 @@ class RepoSession(QObject):
         self._search.stop()
         self._pending = Refresh(0)
         self._more_pending = False
-        self._forced = _RESET
+        self._forced = RESET
         self._commands = []
-        self._drop_diff()
-        self._drop_commit_files()
-        self._drop_commit_details()
+        self._drop_targets()
         self.repo_changed.emit(None)
         self._store_forced_as_empty()
 
@@ -508,9 +464,7 @@ class RepoSession(QObject):
         self._generation += 1
         self._pending = Refresh(0)
         self._more_pending = False
-        self._diff_pending = False
-        self._files_pending = False
-        self._details_pending = False
+        self._unpend_targets()
         self._commands = []
         self._network.shutdown()  # cancelled: quitting doesn't wait minutes for a fetch
         self._search.shutdown()
@@ -564,7 +518,7 @@ class RepoSession(QObject):
             return None
 
         return self._command(GitCommand(CommandKind.PULL, branch=self.head, mode=mode,
-                                        stash=stash), Refresh.ALL)
+                                        stash=stash))
 
     def push(self, remote: str | None = None) -> NetworkCommand | None:
         """Push the current branch in the background (spec §4.1): with no
@@ -608,7 +562,7 @@ class RepoSession(QObject):
         if result.ok and command.kind is NetworkKind.PULL:
             # Integrate: it reloads everything, the upstream counts too.
             self._command(GitCommand(CommandKind.PULL, branch=command.branch,
-                                     stash=command.stash), Refresh.ALL)
+                                     stash=command.stash))
         else:
             self.refresh(Refresh.BRANCHES)  # the upstream counts; ok or not, some may have changed
 
@@ -691,15 +645,11 @@ class RepoSession(QObject):
         (a setting, spec §8.2).
         Jobs that load the status read the target again.
         """
-        self._diff_generation += 1
-        self._diff_request = (DiffRequest(file=file, full=full, whole=whole, max_lines=max_lines,
-                                          context=context)
-                              if file is not None else None)
-        self._diff_pending = file is not None and self._repo is not None
+        request = (DiffRequest(file=file, full=full, whole=whole, max_lines=max_lines,
+                               context=context)
+                   if file is not None else None)
 
-        if file is None:
-            self._store_diff(None, None)
-        elif self._diff_pending and not self._running:
+        if self._diff.ask(request, repo_open=self._repo is not None) and not self._running:
             self._start_next()
 
     def request_commit_files(self, commit: Commit | None) -> None:
@@ -707,19 +657,10 @@ class RepoSession(QObject):
         the background; a ``Stash``'s include its untracked part (spec §4.1). The
         result comes as ``commit_files_changed(sha, files)``; results of older
         requests are dropped. ``None`` clears the target."""
-        sha = commit.sha if commit is not None else None
-        stash = commit if isinstance(commit, Stash) else None
+        request = None if commit is None else (
+            commit.sha, commit if isinstance(commit, Stash) else None)
 
-        if sha == self._files_sha and (stash is None) == (self._files_stash is None):
-            return
-
-        self._files_generation += 1
-        self._files_sha, self._files_stash = sha, stash
-        self._files_pending = sha is not None and self._repo is not None
-
-        if sha is None:
-            self._store_commit_files(None, None)
-        elif self._files_pending and not self._running:
+        if self._files.ask(request, repo_open=self._repo is not None) and not self._running:
             self._start_soon()
 
     def request_commit_details(self, sha: str | None) -> None:
@@ -727,16 +668,7 @@ class RepoSession(QObject):
         background. The result comes as ``commit_details_changed``; results of
         older requests are dropped. ``None`` clears the target. Jobs that load
         the branches or history read it again, for its refs."""
-        if sha == self._details_sha:
-            return
-
-        self._details_generation += 1
-        self._details_sha = sha
-        self._details_pending = sha is not None and self._repo is not None
-
-        if sha is None:
-            self._store_commit_details(None, None)
-        elif self._details_pending and not self._running:
+        if self._details.ask(sha, repo_open=self._repo is not None) and not self._running:
             self._start_soon()
 
     def _start_soon(self) -> None:
@@ -756,8 +688,8 @@ class RepoSession(QObject):
             self._set_busy(False)
 
     def _has_work(self) -> bool:
-        return bool(self._pending or self._more_pending or self._diff_pending
-                    or self._files_pending or self._details_pending)
+        return bool(self._pending or self._more_pending or self._diff.pending
+                    or self._files.pending or self._details.pending)
 
     # ---- commands (spec §4.1) ------------------------------------------------
     # Each returns the queued command, which ``command_finished`` reports, or
@@ -801,138 +733,102 @@ class RepoSession(QObject):
 
     def commit(self, message: str) -> GitCommand | None:
         """Commit the staged changes with ``message``."""
-        return self._command(GitCommand(CommandKind.COMMIT, message=message),
-                             Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY
-                             | Refresh.STATUS | Refresh.COUNT)
-
-    # Branches (spec §4.1, "Branch commands").
+        return self._command(GitCommand(CommandKind.COMMIT, message=message))
 
     def switch_branch(self, name: str, stash: bool = False) -> GitCommand | None:
         """Switch to ``name``; with ``stash``, stash every change first."""
-        return self._command(GitCommand(CommandKind.SWITCH, branch=name, stash=stash),
-                             Refresh.ALL)
+        return self._command(GitCommand(CommandKind.SWITCH, branch=name, stash=stash))
 
     def create_branch(self, name: str, start: str, switch: bool = False) -> GitCommand | None:
         """A new branch ``name`` at ``start``; ``switch`` to it too."""
         return self._command(
-            GitCommand(CommandKind.CREATE_BRANCH, branch=start, new_name=name, switch=switch),
-            Refresh.ALL if switch else Refresh.BRANCHES)
+            GitCommand(CommandKind.CREATE_BRANCH, branch=start, new_name=name, switch=switch))
 
     def rename_branch(self, old: str, new: str) -> GitCommand | None:
-        return self._command(GitCommand(CommandKind.RENAME_BRANCH, branch=old, new_name=new),
-                             Refresh.HEAD | Refresh.BRANCHES)
+        return self._command(GitCommand(CommandKind.RENAME_BRANCH, branch=old, new_name=new))
 
     def delete_branch(self, name: str, force: bool = False) -> GitCommand | None:
         """Delete ``name``; git refuses an unmerged one unless ``force``.
         Callers confirm first."""
-        return self._command(GitCommand(CommandKind.DELETE_BRANCH, branch=name, force=force),
-                             Refresh.BRANCHES)
+        return self._command(GitCommand(CommandKind.DELETE_BRANCH, branch=name, force=force))
 
     def merge(self, name: str) -> GitCommand | None:
         """Merge ``name`` into the current branch; a conflict aborts it."""
-        return self._command(GitCommand(CommandKind.MERGE, branch=name), Refresh.ALL)
+        return self._command(GitCommand(CommandKind.MERGE, branch=name))
 
     def rebase(self, onto: str) -> GitCommand | None:
         """Rebase the current branch onto ``onto``; a conflict aborts it.
         Callers confirm first: it rewrites commits."""
-        return self._command(GitCommand(CommandKind.REBASE, branch=onto), Refresh.ALL)
-
-    # Stashes (spec §4.1, "Stash commands"): by sha, which doesn't move.
+        return self._command(GitCommand(CommandKind.REBASE, branch=onto))
 
     def stash_changes(self, message: str, untracked: bool = True) -> GitCommand | None:
         """Stash the changes, with ``untracked`` files too; "" for git's own message."""
         return self._command(GitCommand(CommandKind.STASH_PUSH, message=message,
-                                        untracked=untracked),
-                             Refresh.STATUS | Refresh.STASHES)
+                                        untracked=untracked))
 
     def apply_stash(self, sha: str, pop: bool = False) -> GitCommand | None:
         """Apply stash ``sha`` to the clean working tree, rolled back if it fails;
         with ``pop``, drop it once applied."""
-        return self._command(GitCommand(CommandKind.STASH_APPLY, sha=sha, pop=pop),
-                             Refresh.STATUS | Refresh.STASHES)
+        return self._command(GitCommand(CommandKind.STASH_APPLY, sha=sha, pop=pop))
 
     def drop_stash(self, sha: str) -> GitCommand | None:
         """Drop stash ``sha``. No undo: callers confirm first."""
-        return self._command(GitCommand(CommandKind.STASH_DROP, sha=sha), Refresh.STASHES)
-
-    # Worktrees (spec §4.1): the list is the WorktreeReader's (§4.4), so they reload
+        return self._command(GitCommand(CommandKind.STASH_DROP, sha=sha))
     # only the branches.
     def add_worktree(self, path: str, branch: str,
                      start: str | None = None) -> GitCommand | None:
         """A worktree at ``path`` on a new branch ``branch`` from ``start``, or
         on the existing ``branch`` without ``start``."""
         return self._command(GitCommand(CommandKind.WORKTREE_ADD, path=str(path),
-                                        branch=branch, start=start), Refresh.BRANCHES)
+                                        branch=branch, start=start))
 
     def remove_worktree(self, path: str, force: bool = False) -> GitCommand | None:
         """Delete the worktree at ``path``; git refuses one with changes unless
         ``force``. Callers confirm first."""
         return self._command(GitCommand(CommandKind.WORKTREE_REMOVE, path=str(path),
-                                        force=force), Refresh.BRANCHES)
+                                        force=force))
 
     def prune_worktrees(self) -> GitCommand | None:
         """Drop the records of missing worktrees. Callers confirm first."""
-        return self._command(GitCommand(CommandKind.WORKTREE_PRUNE), Refresh.BRANCHES)
+        return self._command(GitCommand(CommandKind.WORKTREE_PRUNE))
 
     def amend(self, message: str) -> GitCommand | None:
         """Replace HEAD's commit with the staged changes, if any, and ``message``."""
-        return self._command(GitCommand(CommandKind.AMEND, message=message),
-                             Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY
-                             | Refresh.STATUS | Refresh.COUNT)  # what Commit does (RZG-156)
+        return self._command(GitCommand(CommandKind.AMEND, message=message))
 
-    def _command(self, command: GitCommand, parts: Refresh = Refresh.STATUS) -> GitCommand | None:
-        """Queue ``command``; its job then loads ``parts``, what it changes."""
+    def _command(self, command: GitCommand) -> GitCommand | None:
+        """Queue ``command``; its job then loads ``reloads(command)``, what it changes."""
         if self._repo is None:
             return None
 
         self._commands.append(command)
-        self.refresh(parts)
+        self.refresh(reloads(command))
         return command
 
-    def _drop_diff(self) -> None:
-        """Forget the target and its diff (the repo changes)."""
-        self._diff_generation += 1
-        self._diff_request = None
-        self._diff_pending = False
-        self._store_diff(None, None)
+    def _drop_targets(self) -> None:
+        """Forget the targets and their values (the repo changes)."""
+        for target in (self._diff, self._files, self._details):
+            target.drop()
 
-    def _drop_commit_files(self) -> None:
-        self._files_generation += 1
-        self._files_sha = None
-        self._files_stash = None
-        self._files_pending = False
-        self._store_commit_files(None, None)
-
-    def _drop_commit_details(self) -> None:
-        self._details_generation += 1
-        self._details_sha = None
-        self._details_pending = False
-        self._store_commit_details(None, None)
+    def _unpend_targets(self) -> None:
+        for target in (self._diff, self._files, self._details):
+            target.pending = False
 
     def _start_next(self) -> None:
         assert self._repo is not None  # each caller starts a job only while a repo is open
         parts, self._pending = self._pending, Refresh(0)
         more, self._more_pending = self._more_pending, False
-        diff = self._diff_request
+        diff, _ = self._diff.take(parts)
+        files, _ = self._files.take(parts)
+        files_sha, files_stash = files if files is not None else (None, None)
 
-        if not (self._diff_pending or (Refresh.STATUS in parts and diff and diff.follows_status)):
-            diff = None
-
-        self._diff_pending = False
-        files_sha = self._files_sha if self._files_pending else None
-        files_stash = self._files_stash if files_sha is not None else None
-        self._files_pending = False
-        refs_may_change = bool(parts & (Refresh.BRANCHES | Refresh.HISTORY))
-
-        if refs_may_change:
+        if parts & (Refresh.BRANCHES | Refresh.HISTORY):
             parts |= Refresh.REFS  # whatever moves a branch or HEAD may move a ref (spec §4.1)
 
         # A ref read again may be a new tag on the commit shown: its %D (RZG-154). Unless
         # asked for, it is read only if REFS or HEAD come out different (RZG-156).
-        details_sha = (self._details_sha if self._details_pending or Refresh.REFS in parts
-                       else None)
-        details_if_refs_changed = details_sha is not None and not self._details_pending
-        self._details_pending = False
+        details_sha, asked = self._details.take(parts)
+        details_if_refs_changed = details_sha is not None and not asked
         commands, self._commands = tuple(self._commands), []
         self._job_commands = commands
 
@@ -952,23 +848,23 @@ class RepoSession(QObject):
         fresh = Refresh.HISTORY in self._forced or self._loaded_order is not self._history_order
         loaded = () if fresh else self.history
         known = self.commit_files or ()
-        job = _Job(repo=self._repo, generation=self._generation, parts=parts, loaded=loaded,
-                   more=more, diff=diff, diff_generation=self._diff_generation,
-                   status=self.status, commands=commands, files_sha=files_sha,
-                   files_generation=self._files_generation, commit_files=known,
-                   details_sha=details_sha, details_generation=self._details_generation,
-                   files_stash=files_stash, history_order=self._history_order,
-                   count_at=count_at, known_branches=branches,
-                   details_if_refs_changed=details_if_refs_changed, refs=self.refs,
-                   head=self._values[Refresh.HEAD])  # type: ignore[arg-type]
+        job = SessionJob(repo=self._repo, generation=self._generation, parts=parts,
+                         loaded=loaded, more=more, diff=diff,
+                         diff_generation=self._diff.generation, status=self.status,
+                         commands=commands, files_sha=files_sha,
+                         files_generation=self._files.generation, commit_files=known,
+                         details_sha=details_sha, details_generation=self._details.generation,
+                         files_stash=files_stash, history_order=self._history_order,
+                         count_at=count_at, known_branches=branches,
+                         details_if_refs_changed=details_if_refs_changed, refs=self.refs,
+                         head=self._values[Refresh.HEAD])  # type: ignore[arg-type]
         self._running = True
         self._loading_more = more
         self._set_busy(True)
-        self._worker.start(
-            lambda: dataclasses.replace(_run_job(job), history_order=job.history_order),
-            self._on_done, failed=lambda exc: self._on_done(_failed_job(job, exc)))
+        self._worker.start(lambda: run_job(job), self._on_done,
+                           failed=lambda exc: self._on_done(failed_job(job, exc)))
 
-    def _on_done(self, result: _JobResult) -> None:
+    def _on_done(self, result: JobResult) -> None:
         # _running stays True while the results are emitted: a listener that
         # asks for more (a refresh, the next page) only queues it, and it
         # starts below. Otherwise it would start mid-way and busy would lie.
@@ -985,26 +881,10 @@ class RepoSession(QObject):
 
                 self._store(part, value)
 
-            if result.files_generation == self._files_generation and self._files_sha:
-                if result.files_read:
-                    self._store_commit_files(self._files_sha, result.files)
-                elif result.files_wanted:  # an earlier part failed: read them by themselves
-                    self._files_pending = True
-
-            if result.details_generation == self._details_generation and self._details_sha:
-                if result.details_read:
-                    self._store_commit_details(self._details_sha, result.details)
-                elif result.details_wanted:  # an earlier part failed: read it by itself
-                    self._details_pending = True
-
+            self._files.settle(result.files)
+            self._details.settle(result.details)
             # After the parts: a listener of status_changed may have changed the target.
-            if result.diff_generation == self._diff_generation and self._diff_request:
-                if result.diff_read:
-                    request = self._diff_request
-                    self._store_diff(request.file, result.diff, request.whole,
-                                     None if request.whole else request.context)
-                elif result.diff_wanted:  # an earlier part failed: read it by itself
-                    self._diff_pending = True
+            self._diff.settle(result.diff)
 
             if result.error is not None:
                 self.error_occurred.emit(result.error)
@@ -1032,9 +912,7 @@ class RepoSession(QObject):
         else:
             self._pending = Refresh(0)
             self._more_pending = False
-            self._diff_pending = False
-            self._files_pending = False
-            self._details_pending = False
+            self._unpend_targets()
             self._set_busy(False)
 
     def _set_busy(self, busy: bool) -> None:
@@ -1065,303 +943,21 @@ class RepoSession(QObject):
         else:
             self._signals[part].emit(value)
 
-    def _store_diff(self, file: FileSelection | None, diff: FileDiff | None,
-                    whole: bool = False, context: int | None = None) -> None:
-        if (file, diff, whole, context) == self._diff:
-            return
-
-        self._diff = (file, diff, whole, context)
-        self.diff_changed.emit(file, diff)
-
-    def _store_commit_files(self, sha: str | None,
-                            files: tuple[FileStatus, ...] | None) -> None:
-        if (sha, files) == self._commit_files:
-            return
-
-        self._commit_files = (sha, files)
-        self.commit_files_changed.emit(sha, files)
-
-    def _store_commit_details(self, sha: str | None, details: CommitDetails | None) -> None:
-        if (sha, details) == self._commit_details:
-            return
-
-        self._commit_details = (sha, details)
-        self.commit_details_changed.emit(sha, details)
-
     def _store_forced_as_empty(self) -> None:
-        for part in _PARTS:
+        for part in PARTS:
             if part in self._forced and part not in self._pending:  # queued: still coming
                 if part is Refresh.HISTORY:
                     self._history_complete = True
 
-                self._store(part, _EMPTY[part])
+                self._store(part, EMPTY[part])
 
 
-# ---- the worker side (runs on the session's pool thread; no Qt objects) -----
+_DiffValue = tuple[FileSelection | None, FileDiff | None, bool, int | None]
+_FilesRequest = tuple[str, Stash | None]
+_FilesValue = tuple[str | None, tuple[FileStatus, ...] | None]
+_DetailsValue = tuple[str | None, CommitDetails | None]
 
 
-@dataclass(frozen=True)
-class _Job:
-    repo: Repo
-    generation: int
-    parts: Refresh
-    loaded: tuple[Commit, ...]  # history so far; shared safely, it's immutable
-    more: bool  # add a page of history
-    diff: DiffRequest | None  # read after the parts
-    diff_generation: int
-    status: tuple[FileStatus, ...]  # the latest status, for the diff, unless STATUS loads
-    commands: tuple[GitCommand, ...] = ()  # run first, in order
-    files_sha: str | None = None  # the commit whose files to read, after the parts
-    files_generation: int = 0
-    commit_files: tuple[FileStatus, ...] = ()  # the latest, for a commit file's diff
-    details_sha: str | None = None  # the commit to read in full, after its files
-    details_generation: int = 0
-    files_stash: Stash | None = None  # files_sha's stash, if it is one
-    history_order: HistoryOrder = HistoryOrder.DATE
-    count_at: str | None = None  # the HEAD sha the count was made at: not counted again
-    known_branches: tuple[Branch, ...] = ()  # their merged flags hold while HEAD and tips do
-    # The details target is read only if REFS or HEAD come out different (RZG-156):
-    details_if_refs_changed: bool = False
-    refs: tuple[Ref, ...] = ()  # the session's, before the job
-    head: tuple[str | None, str | None] = (None, None)
-
-
-@dataclass(frozen=True)
-class _JobResult:
-    generation: int
-    values: tuple[tuple[Refresh, object], ...]  # in _PARTS order
-    history_complete: bool | None = None  # None: history wasn't loaded
-    error: str | None = None
-    diff_generation: int = 0
-    diff_wanted: bool = False  # the job was to read the diff
-    diff_read: bool = False  # it tried; ``diff`` is None if that failed
-    diff: FileDiff | None = None
-    command_failed: bool = False  # ``error`` is a command's; the parts still loaded
-    commands: tuple[GitCommand, ...] = ()  # the job's
-    commands_ok: int = 0  # how many of them ran without error, from the first
-    files_generation: int = 0
-    files_wanted: bool = False  # the job was to read a commit's files
-    files_read: bool = False  # it tried; ``files`` is None if that failed
-    files: tuple[FileStatus, ...] | None = None
-    details_generation: int = 0
-    details_wanted: bool = False  # the job was to read a commit's details
-    details_read: bool = False  # it tried; ``details`` is None if that failed
-    details: CommitDetails | None = None
-    notices: tuple[str, ...] = ()  # the commands'
-    diverged: tuple[tuple[GitCommand, PullDiverged], ...] = ()  # pulls that found it diverged
-    history_order: HistoryOrder = HistoryOrder.DATE  # the job's (history_complete says if it loaded)
-    count_sha: str | None = None  # the HEAD sha COUNT was made at, if it's in values
-
-
-_UNREAD = object()  # a value the job hasn't read yet
-
-
-def _failed_job(job: _Job, exc: Exception) -> _JobResult:
-    """The result of a job that raised past its parts' catches (a bug, logged by
-    BackgroundWorker): its error, and its commands as failed. Nothing is read again."""
-    return _JobResult(generation=job.generation, values=(), error=error_text(exc),
-                      command_failed=bool(job.commands), commands=job.commands,
-                      history_order=job.history_order)
-
-
-def _run_job(job: _Job) -> _JobResult:
-    values: list[tuple[Refresh, object]] = []
-    complete: bool | None = None
-    # What the job was asked to read; each step below adds what it read.
-    result = _JobResult(generation=job.generation, values=(),
-                        diff_generation=job.diff_generation, diff_wanted=job.diff is not None,
-                        files_generation=job.files_generation,
-                        files_wanted=job.files_sha is not None,
-                        details_generation=job.details_generation,
-                        details_wanted=job.details_sha is not None)
-    notices: list[str] = []
-    diverged: list[tuple[GitCommand, PullDiverged]] = []
-
-    for ran, command in enumerate(job.commands):
-        try:
-            notice = run_command(job.repo, command)
-        except Exception as exc:
-            # Skip the commands after it, but load the parts: show what really happened.
-            loaded = _run_job(dataclasses.replace(job, commands=()))
-            # The command's error comes first: it happened first.
-            return dataclasses.replace(loaded, error=_error(exc, command.kind),
-                                       command_failed=True, commands=job.commands,
-                                       commands_ok=ran, notices=tuple(notices),
-                                       diverged=tuple(diverged))
-
-        if isinstance(notice, PullDiverged):
-            diverged.append((command, notice))
-        elif notice:
-            notices.append(notice)
-
-    if job.commands:
-        loaded = _run_job(dataclasses.replace(job, commands=()))
-        return dataclasses.replace(loaded, commands=job.commands, commands_ok=len(job.commands),
-                                   notices=tuple(notices), diverged=tuple(diverged))
-
-    head: str | object | None = _UNREAD  # HEAD's sha, read once per job (RZG-156)
-
-    def head_sha() -> str | None:
-        nonlocal head
-
-        if head is _UNREAD:
-            head = job.repo.head_sha()
-
-        return head  # type: ignore[return-value]
-
-    for part in _PARTS:
-        wanted = part in job.parts or (part is Refresh.HISTORY and job.more)
-
-        if not wanted:
-            continue
-
-        value: object
-
-        try:
-            if part is Refresh.HEAD:
-                head_pair = job.repo.head()
-                head = head_pair[1]
-                value = head_pair
-            elif part is Refresh.HISTORY:
-                history, complete = _load_history(job, head_sha())
-                value = history
-            elif part is Refresh.BRANCHES:
-                value = tuple(job.repo.branches(job.known_branches))
-            elif part is Refresh.COUNT:
-                head = head_sha()
-
-                if head is not None and head == job.count_at:
-                    continue  # counted at this commit already: the value stands (RZG-154)
-
-                value = job.repo.commit_count(head) if head is not None else 0
-                result = dataclasses.replace(result, count_sha=head)
-            else:
-                value = _load(job.repo, part)
-        except Exception as exc:
-            return dataclasses.replace(result, values=tuple(values), history_complete=complete,
-                                       error=_error(exc, part))
-
-        values.append((part, value))
-
-    result = dataclasses.replace(result, values=tuple(values), history_complete=complete)
-    commit_files = job.commit_files
-    details_sha = job.details_sha
-    parts_read = dict(values)
-
-    if (details_sha is not None and job.details_if_refs_changed
-            and parts_read.get(Refresh.REFS, job.refs) == job.refs
-            and parts_read.get(Refresh.HEAD, job.head) == job.head):
-        details_sha = None  # its %D names nothing that changed (RZG-156)
-        result = dataclasses.replace(result, details_wanted=False)
-
-    # One `git show` for both when they're the same commit's (RZG-156).
-    both = details_sha is not None and details_sha == job.files_sha and job.files_stash is None
-
-    if job.files_sha is not None:
-        try:
-            if job.files_stash is not None:
-                commit_files = tuple(job.repo.stash_files(job.files_stash))
-            elif both:
-                files, details = job.repo.commit_files_and_details(job.files_sha)
-                commit_files = tuple(files)
-                result = dataclasses.replace(result, details_read=True, details=details)
-                details_sha = None
-            else:
-                commit_files = tuple(job.repo.commit_files(job.files_sha))
-        except Exception as exc:
-            return dataclasses.replace(result, error=_error(exc, "the commit's files"),
-                                       files_read=True)
-
-        result = dataclasses.replace(result, files_read=True, files=commit_files)
-
-    if details_sha is not None:
-        try:
-            details = job.repo.commit_details(details_sha)
-        except Exception as exc:
-            return dataclasses.replace(result, error=_error(exc, "the commit's details"),
-                                       details_read=True)
-
-        result = dataclasses.replace(result, details_read=True, details=details)
-
-    if job.diff is None:
-        return result
-
-    status = parts_read.get(Refresh.STATUS, job.status)
-
-    try:
-        loaded_diff = load_diff(job.repo, job.diff, status, commit_files)  # type: ignore[arg-type]
-    except Exception as exc:
-        return dataclasses.replace(result, error=_error(exc, "the diff"), diff_read=True)
-
-    return dataclasses.replace(result, diff_read=True, diff=loaded_diff)
-
-
-def _error(exc: Exception, what: object) -> str:
-    """The message for a failed load. A bug must not leave the session busy forever."""
-    if isinstance(exc, GitError):
-        return str(exc)
-
-    log.exception("Loading %s failed", what, exc_info=exc)
-    return f"Unexpected error: {exc}"
-
-
-def _load(repo: Repo, part: Refresh) -> object:
-    if part is Refresh.HEAD:
-        return repo.head()
-    if part is Refresh.BRANCHES:
-        return tuple(repo.branches())
-    if part is Refresh.REFS:
-        return tuple(repo.refs())
-    if part is Refresh.STATUS:
-        return tuple(repo.status())
-    if part is Refresh.STASHES:
-        return tuple(repo.stashes())
-    if part is Refresh.COUNT:
-        return repo.commit_count()
-    if part is Refresh.REMOTES:
-        return repo.remotes_config()
-    if part is Refresh.WORKSPACE_FILES:
-        return tuple(repo.workspace_files())
-    if part is Refresh.LAST_COMMIT:
-        return repo.last_commit()
-
-    raise ValueError(f"not a single part: {part!r}")
-
-
-def _load_history(job: _Job, head: str | None) -> tuple[tuple[Commit, ...], bool | None]:
-    """The commits to show, and whether they reach the first commit (None: unknown).
-    ``head``: HEAD's sha, as the job read it (None before the first commit).
-
-    Reads ask git for one commit more than they keep, to know whether there
-    are more.
-    """
-    loaded, page = job.loaded, HISTORY_PAGE
-
-    if head is None:
-        return (), True  # no commits yet
-
-    if loaded and head == loaded[0].sha:
-        # HEAD hasn't moved, so the loaded commits are still exactly right.
-        if not job.more:
-            return loaded, None
-
-        new = job.repo.log(page + 1, skip=len(loaded), order=job.history_order, head=head)
-        return loaded + tuple(new[:page]), len(new) <= page
-
-    # Reload. Read a page more than was loaded, for commits that are new on
-    # top, then keep everything down to the oldest commit loaded before, so
-    # what the user scrolled to and selected is still there.
-    pages = max(1, -(-len(loaded) // page)) * page  # loaded, in whole pages
-    extra = page if job.more else 0
-    want = pages + (page if loaded else 0) + extra
-    commits = job.repo.log(want + 1, order=job.history_order, head=head)
-    keep = pages + extra
-
-    if loaded:
-        oldest = loaded[-1].sha
-        found = next((i for i, c in enumerate(commits) if c.sha == oldest), -1)
-
-        if found >= 0:
-            keep = min(want, found + 1 + extra)
-
-    return tuple(commits[:keep]), len(commits) <= keep
+def _diff_value(request: DiffRequest, diff: FileDiff | None) -> _DiffValue:
+    """What ``diff_changed`` sends for a diff read for ``request``."""
+    return request.file, diff, request.whole, None if request.whole else request.context

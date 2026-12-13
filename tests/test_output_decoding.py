@@ -16,7 +16,8 @@ import unittest
 from pathlib import Path
 
 from rzgit.core.commit_drafts import CommitDrafts
-from rzgit.core.repo_session import Refresh, RepoSession
+from rzgit.core.refresh import Refresh
+from rzgit.core.repo_session import RepoSession
 from rzgit.core.repo_watcher import RepoWatcher
 from rzgit.core.vscode_socket import socket_path
 from rzgit.git.git_models import DiffSource

@@ -1,0 +1,330 @@
+"""The session's worker side: one job's work (spec §4.1, RZG-137).
+
+``run_job(SessionJob)`` runs on the session's thread, with no QObject or event
+loop, so it runs and is tested without them. It works in two phases:
+
+1. **Commands**, in order. One that fails skips those after it; its error comes
+   first in the result, since it happened first.
+2. **Loads**: the parts in ``PARTS`` order, then the asked-for targets (the
+   commit's files, its details, the diff). A failing part ends the loads with its
+   error; the targets it left unread go to the next job (``Answer.wanted``).
+
+HEAD's sha is read once per job (RZG-156). The count and ``--merged`` walk the
+history only when what they depend on moved (RZG-154).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+from dataclasses import dataclass, field
+
+from rzgit.core.background_worker import error_text
+from rzgit.core.diff_request import DiffRequest, load_diff
+from rzgit.core.git_commands import GitCommand, PullDiverged, run_command
+from rzgit.core.refresh import PARTS, Refresh
+from rzgit.core.request_target import Answer
+from rzgit.git.git_models import (
+    Branch,
+    Commit,
+    CommitDetails,
+    FileDiff,
+    FileStatus,
+    HistoryOrder,
+    Ref,
+    Stash,
+)
+from rzgit.git.repo import GitError, Repo
+
+HISTORY_PAGE = 500  # commits per page of history (spec §4.1)
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class SessionJob:
+    repo: Repo
+    generation: int
+    parts: Refresh
+    loaded: tuple[Commit, ...]  # history so far; shared safely, it's immutable
+    more: bool  # add a page of history
+    diff: DiffRequest | None  # read after the parts
+    diff_generation: int
+    status: tuple[FileStatus, ...]  # the latest status, for the diff, unless STATUS loads
+    commands: tuple[GitCommand, ...] = ()  # run first, in order
+    files_sha: str | None = None  # the commit whose files to read, after the parts
+    files_generation: int = 0
+    commit_files: tuple[FileStatus, ...] = ()  # the latest, for a commit file's diff
+    details_sha: str | None = None  # the commit to read in full, after its files
+    details_generation: int = 0
+    files_stash: Stash | None = None  # files_sha's stash, if it is one
+    history_order: HistoryOrder = HistoryOrder.DATE
+    count_at: str | None = None  # the HEAD sha the count was made at: not counted again
+    known_branches: tuple[Branch, ...] = ()  # their merged flags hold while HEAD and tips do
+    # The details target is read only if REFS or HEAD come out different (RZG-156):
+    details_if_refs_changed: bool = False
+    refs: tuple[Ref, ...] = ()  # the session's, before the job
+    head: tuple[str | None, str | None] = (None, None)
+
+
+@dataclass(frozen=True)
+class JobResult:
+    generation: int
+    values: tuple[tuple[Refresh, object], ...]  # in PARTS order
+    history_complete: bool | None = None  # None: history wasn't loaded
+    error: str | None = None
+    command_failed: bool = False  # ``error`` is a command's; the parts still loaded
+    commands: tuple[GitCommand, ...] = ()  # the job's
+    commands_ok: int = 0  # how many of them ran without error, from the first
+    diff: Answer[FileDiff] = field(default_factory=Answer)
+    files: Answer[tuple[FileStatus, ...]] = field(default_factory=Answer)
+    details: Answer[CommitDetails] = field(default_factory=Answer)
+    notices: tuple[str, ...] = ()  # the commands'
+    diverged: tuple[tuple[GitCommand, PullDiverged], ...] = ()  # pulls that found it diverged
+    history_order: HistoryOrder = HistoryOrder.DATE  # the job's (history_complete says if it loaded)
+    count_sha: str | None = None  # the HEAD sha COUNT was made at, if it's in values
+
+
+@dataclass(frozen=True)
+class _Ran:
+    """What a job's commands did."""
+
+    ok: int  # how many ran without error, from the first
+    error: str | None
+    notices: tuple[str, ...]
+    diverged: tuple[tuple[GitCommand, PullDiverged], ...]
+
+
+_UNREAD = object()  # a value the job hasn't read yet
+
+
+def failed_job(job: SessionJob, exc: Exception) -> JobResult:
+    """The result of a job that raised past its parts' catches (a bug, logged by
+    BackgroundWorker): its error, and its commands as failed. Nothing is read again."""
+    return JobResult(generation=job.generation, values=(), error=error_text(exc),
+                     command_failed=bool(job.commands), commands=job.commands,
+                     history_order=job.history_order)
+
+
+def run_job(job: SessionJob) -> JobResult:
+    """The job's commands, then its loads (the module's docstring)."""
+    ran = _run_commands(job)
+    result = _load(job)
+
+    if not job.commands:
+        return result
+
+    result = dataclasses.replace(result, commands=job.commands, commands_ok=ran.ok,
+                                 notices=ran.notices, diverged=ran.diverged)
+
+    if ran.error is not None:  # the command's error comes first: it happened first
+        result = dataclasses.replace(result, error=ran.error, command_failed=True)
+
+    return result
+
+
+def _run_commands(job: SessionJob) -> _Ran:
+    notices: list[str] = []
+    diverged: list[tuple[GitCommand, PullDiverged]] = []
+
+    for ran, command in enumerate(job.commands):
+        try:
+            notice = run_command(job.repo, command)
+        except Exception as exc:
+            # Skip the commands after it, but load the parts: show what really happened.
+            return _Ran(ran, _error(exc, command.kind), tuple(notices), tuple(diverged))
+
+        if isinstance(notice, PullDiverged):
+            diverged.append((command, notice))
+        elif notice:
+            notices.append(notice)
+
+    return _Ran(len(job.commands), None, tuple(notices), tuple(diverged))
+
+
+def _load(job: SessionJob) -> JobResult:
+    values: list[tuple[Refresh, object]] = []
+    complete: bool | None = None
+    # What the job was asked to read; each step below adds what it read.
+    result = JobResult(generation=job.generation, values=(), history_order=job.history_order,
+                       diff=Answer(job.diff_generation, wanted=job.diff is not None),
+                       files=Answer(job.files_generation, wanted=job.files_sha is not None),
+                       details=Answer(job.details_generation,
+                                      wanted=job.details_sha is not None))
+    head: str | object | None = _UNREAD  # HEAD's sha, read once per job (RZG-156)
+
+    def head_sha() -> str | None:
+        nonlocal head
+
+        if head is _UNREAD:
+            head = job.repo.head_sha()
+
+        return head  # type: ignore[return-value]
+
+    for part in PARTS:
+        wanted = part in job.parts or (part is Refresh.HISTORY and job.more)
+
+        if not wanted:
+            continue
+
+        value: object
+
+        try:
+            if part is Refresh.HEAD:
+                head_pair = job.repo.head()
+                head = head_pair[1]
+                value = head_pair
+            elif part is Refresh.HISTORY:
+                history, complete = load_history(job, head_sha())
+                value = history
+            elif part is Refresh.BRANCHES:
+                value = tuple(job.repo.branches(job.known_branches))
+            elif part is Refresh.COUNT:
+                head = head_sha()
+
+                if head is not None and head == job.count_at:
+                    continue  # counted at this commit already: the value stands (RZG-154)
+
+                value = job.repo.commit_count(head) if head is not None else 0
+                result = dataclasses.replace(result, count_sha=head)
+            else:
+                value = _load_part(job.repo, part)
+        except Exception as exc:
+            return dataclasses.replace(result, values=tuple(values), history_complete=complete,
+                                       error=_error(exc, part))
+
+        values.append((part, value))
+
+    result = dataclasses.replace(result, values=tuple(values), history_complete=complete)
+    commit_files = job.commit_files
+    details_sha = job.details_sha
+    parts_read = dict(values)
+
+    if (details_sha is not None and job.details_if_refs_changed
+            and parts_read.get(Refresh.REFS, job.refs) == job.refs
+            and parts_read.get(Refresh.HEAD, job.head) == job.head):
+        details_sha = None  # its %D names nothing that changed (RZG-156)
+        result = dataclasses.replace(result, details=Answer(job.details_generation))
+
+    # One `git show` for both when they're the same commit's (RZG-156).
+    both = details_sha is not None and details_sha == job.files_sha and job.files_stash is None
+
+    if job.files_sha is not None:
+        try:
+            if job.files_stash is not None:
+                commit_files = tuple(job.repo.stash_files(job.files_stash))
+            elif both:
+                files, details = job.repo.commit_files_and_details(job.files_sha)
+                commit_files = tuple(files)
+                result = _answered(result, "details", details)
+                details_sha = None
+            else:
+                commit_files = tuple(job.repo.commit_files(job.files_sha))
+        except Exception as exc:
+            return _answered(result, "files", None, error=_error(exc, "the commit's files"))
+
+        result = _answered(result, "files", commit_files)
+
+    if details_sha is not None:
+        try:
+            details = job.repo.commit_details(details_sha)
+        except Exception as exc:
+            return _answered(result, "details", None,
+                             error=_error(exc, "the commit's details"))
+
+        result = _answered(result, "details", details)
+
+    if job.diff is None:
+        return result
+
+    status = parts_read.get(Refresh.STATUS, job.status)
+
+    try:
+        loaded_diff = load_diff(job.repo, job.diff, status, commit_files)  # type: ignore[arg-type]
+    except Exception as exc:
+        return _answered(result, "diff", None, error=_error(exc, "the diff"))
+
+    return _answered(result, "diff", loaded_diff)
+
+
+def _answered(result: JobResult, target: str, value: object,
+              error: str | None = None) -> JobResult:
+    """``result`` with ``target`` read: ``value``, None if it failed with ``error``."""
+    answer = dataclasses.replace(getattr(result, target), read=True, value=value)
+    changes: dict[str, object] = {target: answer}
+
+    if error is not None:
+        changes["error"] = error
+
+    return dataclasses.replace(result, **changes)  # type: ignore[arg-type]
+
+
+def _error(exc: Exception, what: object) -> str:
+    """The message for a failed load. A bug must not leave the session busy forever."""
+    if isinstance(exc, GitError):
+        return str(exc)
+
+    log.exception("Loading %s failed", what, exc_info=exc)
+    return f"Unexpected error: {exc}"
+
+
+def _load_part(repo: Repo, part: Refresh) -> object:
+    if part is Refresh.HEAD:
+        return repo.head()
+    if part is Refresh.BRANCHES:
+        return tuple(repo.branches())
+    if part is Refresh.REFS:
+        return tuple(repo.refs())
+    if part is Refresh.STATUS:
+        return tuple(repo.status())
+    if part is Refresh.STASHES:
+        return tuple(repo.stashes())
+    if part is Refresh.COUNT:
+        return repo.commit_count()
+    if part is Refresh.REMOTES:
+        return repo.remotes_config()
+    if part is Refresh.WORKSPACE_FILES:
+        return tuple(repo.workspace_files())
+    if part is Refresh.LAST_COMMIT:
+        return repo.last_commit()
+
+    raise ValueError(f"not a single part: {part!r}")
+
+
+def load_history(job: SessionJob, head: str | None) -> tuple[tuple[Commit, ...], bool | None]:
+    """The commits to show, and whether they reach the first commit (None: unknown).
+    ``head``: HEAD's sha, as the job read it (None before the first commit).
+
+    Reads ask git for one commit more than they keep, to know whether there
+    are more.
+    """
+    loaded, page = job.loaded, HISTORY_PAGE
+
+    if head is None:
+        return (), True  # no commits yet
+
+    if loaded and head == loaded[0].sha:
+        # HEAD hasn't moved, so the loaded commits are still exactly right.
+        if not job.more:
+            return loaded, None
+
+        new = job.repo.log(page + 1, skip=len(loaded), order=job.history_order, head=head)
+        return loaded + tuple(new[:page]), len(new) <= page
+
+    # Reload. Read a page more than was loaded, for commits that are new on
+    # top, then keep everything down to the oldest commit loaded before, so
+    # what the user scrolled to and selected is still there.
+    pages = max(1, -(-len(loaded) // page)) * page  # loaded, in whole pages
+    extra = page if job.more else 0
+    want = pages + (page if loaded else 0) + extra
+    commits = job.repo.log(want + 1, order=job.history_order, head=head)
+    keep = pages + extra
+
+    if loaded:
+        oldest = loaded[-1].sha
+        found = next((i for i, c in enumerate(commits) if c.sha == oldest), -1)
+
+        if found >= 0:
+            keep = min(want, found + 1 + extra)
+
+    return tuple(commits[:keep]), len(commits) <= keep

@@ -24,7 +24,8 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from rzgit.core.app_settings import AppSettings
-from rzgit.core.repo_session import Refresh, RepoSession
+from rzgit.core.refresh import Refresh
+from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import CommitPresence, Selection
 from rzgit.git.git_models import Commit, Stash
 from rzgit.ui.app_actions import AppActions, ViewToggles

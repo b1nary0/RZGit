@@ -115,7 +115,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.assertEqual(self.selection.commit, self.second)
 
     def test_a_parent_history_hasnt_loaded_is_plain_text(self):
-        with mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 2):
+        with mock.patch("rzgit.core.session_job.HISTORY_PAGE", 2):
             self.session.open(self.repo)  # one page: third and second
             wait_idle(self.session)
 

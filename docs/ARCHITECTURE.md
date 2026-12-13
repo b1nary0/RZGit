@@ -108,7 +108,8 @@ cue to split.
 `RepoSession` (`core/repo_session.py`) is the single owner of "the open repository". There
 is one per main window (§8.1); what one window does never reaches another's session. Its
 signals, methods and latest values are listed in the class; how each part and command
-behaves is in the docstrings of `repo_session.py`, `git_commands.py`, `network_worker.py`,
+behaves is in the docstrings of `repo_session.py`, `session_job.py` (a job's work, with no
+QObject), `refresh.py`, `request_target.py`, `git_commands.py`, `network_worker.py`,
 `history_search.py`, `diff_request.py` and `diff_patch.py`.
 
 **Principles**
@@ -125,10 +126,13 @@ behaves is in the docstrings of `repo_session.py`, `git_commands.py`, `network_w
   files, a commit's details, the last commit for Amend) isn't a part: a panel asks
   (`request_diff`, `request_commit_files`, …), the session reads it in the background,
   and a `*_changed` signal carries the target with the result, so a result for a target
-  since replaced is dropped. A refresh reads the current target again.
+  since replaced is dropped. A refresh reads the current target again. The diff, a
+  commit's files and its details are each one `RequestTarget` (`core/request_target.py`):
+  a new target is a new instance, not new session code.
 - **Commands** change the repository. Each is a `GitCommand` queued on the session's
-  worker, with the parts it changes: the job runs its commands in order, then reloads
-  those parts, so every command is followed by a refresh of what it changed. A command
+  worker, with the parts it changes: `reloads(command)`, from the one `RELOADS` table in
+  `core/refresh.py`, which a test keeps complete. The job runs its commands in order,
+  then reloads those parts, so every command is followed by a refresh of what it changed. A command
   reads the state it depends on itself, never trusting the window's. `command_finished`
   reports each command, by identity, with whether it ran without error. A failing
   command skips the ones after it in its job, but the parts are still reloaded.

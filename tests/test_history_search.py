@@ -152,7 +152,7 @@ class SessionSearchTests(unittest.TestCase):
         self.assertEqual(self.done().commits, (target,))
 
     def test_not_only_the_loaded_page(self):
-        with mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 2):
+        with mock.patch("rzgit.core.session_job.HISTORY_PAGE", 2):
             self.session.close()
             self.session.open(self.path)
             wait_idle(self.session)

@@ -240,7 +240,7 @@ class CommitWindowTests(unittest.TestCase):
     def test_a_commit_not_loaded_yet_isnt_gone(self):
         """RZG-88, RZG-128: one opened from History's filter may be older than the
         loaded pages; it isn't gone until it has been loaded once."""
-        self.enterContext(mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 1))
+        self.enterContext(mock.patch("rzgit.core.session_job.HISTORY_PAGE", 1))
         self.main.session.open(self.repo)  # one commit a page: only `second`
         wait_idle(self.main.session)
         self.assertEqual(self.main.session.history, (self.second,))

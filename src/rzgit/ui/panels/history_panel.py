@@ -57,7 +57,7 @@ from PySide6.QtWidgets import (
 
 from rzgit.core.history_search import HistoryMatches
 from rzgit.core.ref_labels import labels_by_commit
-from rzgit.core.repo_session import HISTORY_PAGE
+from rzgit.core.session_job import HISTORY_PAGE
 from rzgit.git.git_models import Commit, Stash
 from rzgit.ui.app_actions import OPEN_COMMIT_TEXT
 from rzgit.ui.panels.back_to_top_button import BackToTopButton

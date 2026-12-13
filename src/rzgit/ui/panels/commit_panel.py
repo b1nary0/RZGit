@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from rzgit.core.git_commands import CommandKind, GitCommand
-from rzgit.core.repo_session import Refresh
+from rzgit.core.refresh import Refresh
 from rzgit.git.git_models import LastCommit
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.style_roles import Role, set_role

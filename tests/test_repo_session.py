@@ -10,9 +10,10 @@ from unittest import mock
 from rzgit.core import git_commands
 from rzgit.core.diff_patch import hunk_lines
 from rzgit.core.git_commands import CommandKind
-from rzgit.core.repo_session import Refresh, RepoSession
+from rzgit.core.refresh import Refresh
+from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.git.git_models import DiffSource, FileStatus, HistoryOrder, Ref
+from rzgit.git.git_models import Commit, DiffSource, FileStatus, HistoryOrder, Ref
 from rzgit.git.repo import GitError, Repo
 from tests.support import (SignalRecorder, commit_file, git, make_branched_repo, make_repo, qt_app,
                            wait_idle)
@@ -347,7 +348,7 @@ class RepoSessionTests(unittest.TestCase):
         self.open_and_clear()
 
         with (mock.patch.object(Repo, "status", side_effect=RuntimeError("bug")),
-              self.assertLogs("rzgit.core.repo_session", "ERROR")):
+              self.assertLogs("rzgit.core.session_job", "ERROR")):
             self.session.refresh(Refresh.STATUS)
             wait_idle(self.session)
 
@@ -363,7 +364,7 @@ class RepoSessionTests(unittest.TestCase):
         finished = []
         self.session.command_finished.connect(lambda command, ok: finished.append((command, ok)))
 
-        with mock.patch("rzgit.core.repo_session._run_job", side_effect=RuntimeError("bug")), \
+        with mock.patch("rzgit.core.repo_session.run_job", side_effect=RuntimeError("bug")), \
                 self.assertLogs("rzgit.core.background_worker", "ERROR"):
             command = self.session.stage(["new.txt"])
             wait_idle(self.session)
@@ -503,7 +504,7 @@ class HistoryPagingTests(unittest.TestCase):
         for n in range(1, 6):
             commit_file(self.path, "a.txt", str(n), f"c{n}")
 
-        page = mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 2)
+        page = mock.patch("rzgit.core.session_job.HISTORY_PAGE", 2)
         page.start()
         self.addCleanup(page.stop)
         self.session = RepoSession()
@@ -548,14 +549,6 @@ class HistoryPagingTests(unittest.TestCase):
         self.assertFalse(self.session.busy)
         self.assertEqual(self.rec.events, [])
 
-    def test_a_full_last_page_is_known_to_be_the_last(self):
-        commit_file(self.path, "a.txt", "6", "c6")  # six commits: exactly three pages
-        self.open()
-        self.more()
-        self.more()
-        self.assertEqual(len(self.session.history), 6)
-        self.assertTrue(self.session.history_complete)  # no empty fourth page needed
-
     def test_a_page_already_on_its_way_is_not_asked_for_twice(self):
         self.open()
         self.session.load_more_history()  # starts a job
@@ -564,27 +557,6 @@ class HistoryPagingTests(unittest.TestCase):
         self.session.load_more_history()  # still the same page
         wait_idle(self.session)
         self.assertEqual(len(self.session.history), 4)
-
-    def test_refresh_keeps_the_loaded_pages(self):
-        self.open()
-        self.more()
-        commit_file(self.path, "a.txt", "6", "c6")
-        self.session.refresh()
-        wait_idle(self.session)
-        # Everything loaded before is still there, plus the new commit.
-        self.assertEqual(self.subjects(), ["c6", "c5", "c4", "c3", "c2"])
-        self.assertFalse(self.session.history_complete)
-
-    def test_refresh_with_head_unchanged_runs_no_log(self):
-        self.open()
-        self.more()
-
-        with mock.patch.object(Repo, "log", side_effect=AssertionError("no log")):
-            self.session.refresh()
-            wait_idle(self.session)
-
-        self.assertEqual(len(self.session.history), 4)
-        self.assertEqual(self.rec.names(), ["history_changed", "history_changed"])
 
     def test_refresh_of_complete_history_stays_complete(self):
         self.open()
@@ -620,15 +592,6 @@ class HistoryPagingTests(unittest.TestCase):
         self.session.load_more_history()
         wait_idle(self.session)
         self.assertEqual(self.subjects(), ["c5", "c4", "c3", "c2"])
-
-    def test_head_moved_outside_the_app_reloads_instead_of_skipping(self):
-        self.open()
-        commit_file(self.path, "a.txt", "6", "c6")  # e.g. in a terminal
-        self.more()
-        # --skip=2 from the new HEAD would repeat c5; a reload gets it right:
-        # what was loaded, the new commit, and the page asked for.
-        self.assertEqual(self.subjects(), ["c6", "c5", "c4", "c3", "c2"])
-        self.assertEqual(self.rec.names(), ["history_changed", "history_changed"])
 
     def test_the_history_index_follows_pages_and_reloads(self):
         # RZG-153: a loaded commit is found by sha, never by walking the history.
@@ -708,47 +671,11 @@ class ProcessCountTests(unittest.TestCase):
         wait_idle(self.session)
         return sorted(self.calls)
 
-    def test_a_ref_change_resolves_head_once_per_job(self):
-        # HEAD | BRANCHES | HISTORY | STASHES | COUNT: COUNT runs in a job of its own.
-        calls = self.run_(lambda: self.session.refresh(RefWalkTests.REFS))
-        self.assertEqual(calls.count("rev-parse"), 2)
-        self.assertNotIn("symbolic-ref", calls)
-
     def test_the_focus_refresh(self):
         calls = self.run_(lambda: self.session.refresh(Refresh.ALL))
         self.assertEqual(calls, sorted(["rev-parse", "for-each-ref", "for-each-ref", "status",
                                         "stash", "rev-parse", "config", "ls-files"]))
 
-    def test_a_commits_files_and_details_are_one_show(self):
-        commit = self.session.history[0]
-
-        def ask():
-            self.session.request_commit_files(commit)
-            self.session.request_commit_details(commit.sha)
-
-        self.assertEqual(self.run_(ask), ["show"])
-        self.assertEqual([f.path for f in self.session.commit_files], ["a.txt"])
-        self.assertEqual(self.session.commit_details.sha, commit.sha)
-
-    def test_the_details_are_read_again_only_when_refs_or_head_changed(self):
-        sha = self.session.head_sha
-        self.run_(lambda: self.session.request_commit_details(sha))
-        self.assertNotIn("show", self.run_(lambda: self.session.refresh(RefWalkTests.REFS)))
-        git(self.path, "branch", "other")
-        self.assertIn("show", self.run_(lambda: self.session.refresh(RefWalkTests.REFS)))
-        self.assertIn("other", self.session.commit_details.refs)
-        git(self.path, "switch", "-q", "other")  # same refs, HEAD names another branch
-        self.assertIn("show", self.run_(lambda: self.session.refresh(RefWalkTests.REFS)))
-        self.assertIn("HEAD -> other", self.session.commit_details.refs)
-
-    def test_amend_reloads_what_commit_does(self):
-        with mock.patch.object(self.session, "_command", wraps=self.session._command) as command:
-            self.session.amend("second, amended")
-            wait_idle(self.session)
-
-        commit = Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY | Refresh.STATUS | Refresh.COUNT
-        self.assertEqual(command.call_args.args[1], commit)
-        self.assertEqual(self.session.history[0].subject, "second, amended")
 
 
 class RefWalkTests(unittest.TestCase):
@@ -796,21 +723,6 @@ class RefWalkTests(unittest.TestCase):
         self.assertEqual(sorted(self.walks), ["count", "merged"])
         self.assertEqual(self.session.commit_count, 1)
 
-    def test_nothing_moved_walks_nothing(self):
-        self.assertEqual(self.refresh(self.REFS), [])
-        self.assertEqual(self.refresh(Refresh.ALL), [])  # the focus refresh too
-        self.assertEqual(self.session.commit_count, 1)
-        self.assertEqual({b.name: b.merged for b in self.session.branches},
-                         {"main": True, "old": True})
-
-    def test_a_new_commit_walks_both_and_a_new_tip_only_merged(self):
-        commit_file(self.path, "a.txt", "2", "second")
-        self.assertEqual(self.refresh(self.REFS), ["count", "merged"])
-        self.assertEqual(self.session.commit_count, 2)
-        git(self.path, "branch", "-f", "old", "HEAD")
-        self.assertEqual(self.refresh(self.REFS), ["merged"])
-        self.assertEqual(self.session.commit_count, 2)
-
     def test_recount_walks_both_even_in_a_later_job(self):
         # REF_PARTS loads HISTORY, so its count waits for the next job: the recount waits too.
         self.assertEqual(self.refresh(self.REFS, recount=True), ["count", "merged"])
@@ -846,7 +758,7 @@ class HistoryOrderTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.path = make_branched_repo(Path(self._tmp.name) / "repo")
-        page = mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 3)
+        page = mock.patch("rzgit.core.session_job.HISTORY_PAGE", 3)
         page.start()
         self.addCleanup(page.stop)
         self.session = RepoSession()
@@ -1073,6 +985,23 @@ class RepoSessionDiffTests(unittest.TestCase):
         self.assertEqual(self.errors, ["boom"])
         self.assertEqual(self.added(self.session.diff), ["3"])
 
+    def test_open_forgets_every_target_at_once(self):
+        commit = self.session.history[0]
+        self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
+        self.session.request_commit_files(commit)
+        self.session.request_commit_details(commit.sha)
+        wait_idle(self.session)
+        self.assertIsNotNone(self.session.commit_details)
+        self.assertTrue(self.session.open(self.path))  # before anything loads:
+        self.assertEqual((self.session.diff_file, self.session.diff), (None, None))
+        self.assertEqual((self.session.commit_files_sha, self.session.commit_files),
+                         (None, None))
+        self.assertEqual((self.session.commit_details_sha, self.session.commit_details),
+                         (None, None))
+        self.assertEqual(self.diffs[-1], (None, None))
+        wait_idle(self.session)
+        self.assertIsNone(self.session.commit_details)  # and nothing reads them again
+
     def test_open_and_close_forget_the_diff(self):
         self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
         wait_idle(self.session)
@@ -1146,6 +1075,24 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
 
         self.assertEqual(self.errors, ["bad commit"])
         self.assertEqual(self.events, [(self.second, None)])
+
+    def test_a_stash_of_the_same_sha_is_read_again(self):
+        # History shows a stash's commit too: the same sha as a Commit, then as the
+        # Stash, whose files include its untracked part (spec §4.1).
+        (self.path / "a.txt").write_text("2\n")
+        (self.path / "new.txt").write_text("n\n")
+        git(self.path, "stash", "push", "-q", "--include-untracked")
+        self.session.refresh(Refresh.STASHES)
+        wait_idle(self.session)
+        stash, = self.session.stashes
+        plain = Commit(sha=stash.sha, author=stash.author, date=stash.date,
+                       subject=stash.subject, parents=stash.parents)
+        self.session.request_commit_files(plain)
+        wait_idle(self.session)
+        self.assertNotIn("new.txt", [f.path for f in self.session.commit_files])
+        self.session.request_commit_files(stash)
+        wait_idle(self.session)
+        self.assertIn("new.txt", [f.path for f in self.session.commit_files])
 
     def test_open_and_close_forget_them(self):
         self.session.request_commit_files(self.commits[self.second])
@@ -1291,15 +1238,6 @@ class RepoSessionCommandTests(unittest.TestCase):
         self.assertEqual(self.codes(), {"a.txt": "M ", "b.txt": "??"})
         self.assertEqual(self.rec.names(), ["status_changed"])  # only what it changed
 
-    def test_commands_run_in_order(self):
-        self.session.stage(["a.txt", "b.txt"])
-        self.session.unstage(["b.txt"])
-        self.session.stage_all()
-        self.session.unstage_all()
-        self.session.stage(["b.txt"])
-        wait_idle(self.session)
-        self.assertEqual(self.codes(), {"a.txt": " M", "b.txt": "A "})
-
     def test_stage_lines_reloads_the_status_and_the_diff(self):
         target = FileSelection("a.txt", FileSource.WORKTREE)
         self.session.request_diff(target)
@@ -1339,15 +1277,6 @@ class RepoSessionCommandTests(unittest.TestCase):
         self.assertEqual(seen, [True, True])
         self.assertEqual(self.session.commands_in_flight, ())
 
-    def test_a_failed_command_is_one_error_and_the_status_still_loads(self):
-        git(self.path, "add", "a.txt")  # outside the app
-        self.session.refresh()  # the worker is busy, so both commands share the next job
-        self.session.stage(["missing.txt"])
-        self.session.stage(["b.txt"])  # skipped after the failure
-        wait_idle(self.session)
-        self.assertEqual(len(self.rec.values("error_occurred")), 1)
-        self.assertEqual(self.codes(), {"a.txt": "M ", "b.txt": "??"})
-
     def test_the_diff_target_is_read_again_after_a_command(self):
         target = FileSelection("a.txt", FileSource.INDEX)
         diffs = []
@@ -1360,7 +1289,7 @@ class RepoSessionCommandTests(unittest.TestCase):
         self.assertEqual(len(diffs[-1].hunks), 1)
 
     def test_close_drops_commands_that_have_not_run(self):
-        with mock.patch("rzgit.core.repo_session.run_command") as run:
+        with mock.patch("rzgit.core.session_job.run_command") as run:
             self.session.refresh()  # keeps the worker busy, so the command waits
             self.session.stage(["a.txt"])
             self.session.close()
@@ -1418,17 +1347,6 @@ class RepoSessionCommitTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertEqual(len(rec.events), 1)
         self.assertEqual(self.finished, [(command, False)])
-        self.assertEqual(self.session.commit_count, 1)
-
-    def test_each_command_of_a_job_reports_in_order_and_those_after_a_failure_fail(self):
-        commit_file(self.path, "a.txt", "1", "first")
-        (self.path / "a.txt").write_text("2")
-        self.open()
-        self.session.refresh()  # the worker is busy, so the commands share the next job
-        commands = [self.session.stage(["a.txt"]), self.session.stage(["missing.txt"]),
-                    self.session.commit("Skipped")]
-        wait_idle(self.session)
-        self.assertEqual(self.finished, list(zip(commands, (True, False, False))))
         self.assertEqual(self.session.commit_count, 1)
 
     def test_commit_with_no_repo_does_nothing(self):

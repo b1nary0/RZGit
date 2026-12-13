@@ -338,7 +338,7 @@ class HistoryPanelPagingTests(unittest.TestCase):
         for n in range(1, 11):
             commit_file(self.repo, "a.txt", str(n), f"c{n}")
 
-        page = mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 3)
+        page = mock.patch("rzgit.core.session_job.HISTORY_PAGE", 3)
         page.start()
         self.addCleanup(page.stop)
         self.ctx = make_panel_context()
@@ -677,7 +677,7 @@ class HistoryGraphPagingTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.repo = make_branched_repo(Path(self._tmp.name) / "repo")
-        page = mock.patch("rzgit.core.repo_session.HISTORY_PAGE", 2)
+        page = mock.patch("rzgit.core.session_job.HISTORY_PAGE", 2)
         page.start()
         self.addCleanup(page.stop)
         self.ctx = make_panel_context()
@@ -1043,7 +1043,7 @@ class HistoryGraphFitTests(unittest.TestCase):
 
     def open_panel(self, page=None):
         if page is not None:
-            patch = mock.patch("rzgit.core.repo_session.HISTORY_PAGE", page)
+            patch = mock.patch("rzgit.core.session_job.HISTORY_PAGE", page)
             patch.start()
             self.addCleanup(patch.stop)
 

@@ -60,7 +60,8 @@ from PySide6.QtCore import QObject, QTimer
 from rzgit.core.background_worker import BackgroundWorker
 from rzgit.core.git_commands import CommandKind, GitCommand
 from rzgit.core.inotify_watcher import InotifyEvent, InotifyWatcher
-from rzgit.core.repo_session import Refresh, RepoSession
+from rzgit.core.refresh import Refresh
+from rzgit.core.repo_session import RepoSession
 from rzgit.git.repo import GitError, Repo
 
 log = logging.getLogger(__name__)
