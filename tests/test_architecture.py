@@ -559,7 +559,7 @@ class SignalNameTests(unittest.TestCase):
 MODULE_STATE = {
     "core/preferences.py:_DECLARED": "the settings registry, filled by declare() at import",
     "ui/settings_window.py:_BUTTONS": "the page button registry, filled at import",
-    "git/repo.py:_safe_directories": "the trusted folders of other users (safe.directory), "
+    "git/git_env.py:_safe_directories": "the trusted folders of other users (safe.directory), "
                                      "which TrustGate hands over for every git process",
     "core/commit_index.py:_sha": "a function (attrgetter), not state",
 }

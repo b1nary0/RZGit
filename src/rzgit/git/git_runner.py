@@ -2,7 +2,7 @@
 runner" and "Output decoding", RZG-135).
 
 Every git process starts in ``start()``; no other module calls ``subprocess``.
-The caller passes the environment (``repo._git_env`` or ``repo.network_env``):
+The caller passes the environment (``git_env.command_env`` or ``git_env.network_env``):
 the runner knows how to start git, not what is safe for a repository. stdin is
 closed unless a command passes input, so nothing can wait on a prompt.
 

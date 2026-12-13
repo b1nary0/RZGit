@@ -16,10 +16,10 @@ from pathlib import Path
 from unittest import mock
 
 from rzgit.core.repo_session import RepoSession
-from rzgit.git import repo as repo_module
+from rzgit.git import git_env
+from rzgit.git.git_env import command_env, runs_hooks
 from rzgit.git.git_models import DiffSource
-from rzgit.git.repo import (GitError, Repo, _git_env, fsmonitor_value, list_worktrees,
-                            run_git, runs_hooks, worktree_state)
+from rzgit.git.repo import GitError, Repo, fsmonitor_value, list_worktrees, run_git, worktree_state
 from tests.support import commit_file, git, make_repo, qt_app, wait_idle
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -198,7 +198,7 @@ class FsmonitorValueTests(MarkerCase):
 
     def test_a_repository_carries_its_value(self):
         git(self.path, "config", "core.fsmonitor", "true")
-        env = _git_env(("status",), Repo(self.path).fsmonitor)
+        env = command_env(("status",), Repo(self.path).fsmonitor)
         pairs = {env[f"GIT_CONFIG_KEY_{n}"]: env[f"GIT_CONFIG_VALUE_{n}"]
                  for n in range(int(env["GIT_CONFIG_COUNT"]))}
         self.assertEqual(pairs["core.fsmonitor"], "true")
@@ -210,8 +210,8 @@ class EnvironmentTests(MarkerCase):
                 for n in range(int(env["GIT_CONFIG_COUNT"]))}
 
     def test_reads_get_no_hooks_and_writes_keep_them(self):
-        self.assertEqual(self.overrides(_git_env(("status",)))["core.hooksPath"], os.devnull)
-        self.assertNotIn("core.hooksPath", self.overrides(_git_env(("commit", "-q"))))
+        self.assertEqual(self.overrides(command_env(("status",)))["core.hooksPath"], os.devnull)
+        self.assertNotIn("core.hooksPath", self.overrides(command_env(("commit", "-q"))))
 
     def test_runs_hooks(self):
         cases = {
@@ -250,14 +250,14 @@ class EnvironmentTests(MarkerCase):
             self.assertEqual(repo.log()[0].subject, "first")
 
     def test_an_old_git_is_refused(self):
-        with (mock.patch.object(repo_module, "git_version", return_value=(2, 30)),
+        with (mock.patch.object(git_env, "git_version", return_value=(2, 30)),
               self.assertRaises(GitError) as caught):
             Repo(self.path)
 
         self.assertEqual(str(caught.exception), "RZGit needs git 2.31 or later (found 2.30)")
 
     def test_this_git_is_new_enough(self):
-        self.assertGreaterEqual(repo_module.git_version(), repo_module.MIN_GIT_VERSION)
+        self.assertGreaterEqual(git_env.git_version(), git_env.MIN_GIT_VERSION)
 
     def test_a_bare_main_repositorys_worktrees_are_listed(self):
         bare = self.tmp / "bare.git"
@@ -280,7 +280,7 @@ class HookCommandsTests(unittest.TestCase):
             used |= {node.value for node in ast.walk(tree)
                      if isinstance(node, ast.Constant) and node.value in known}
 
-        hooks = repo_module._HOOK_COMMANDS
+        hooks = git_env._HOOK_COMMANDS
         self.assertEqual(hooks & READS, set())
         self.assertEqual(sorted(used - hooks - READS - NOT_COMMANDS), [],
                          "add each new command to _HOOK_COMMANDS (it writes) or READS")

@@ -19,7 +19,7 @@ from rzgit.core.network_worker import (
     progress_text,
 )
 from rzgit.core.repo_session import RepoSession
-from rzgit.git.repo import network_env
+from rzgit.git.git_env import network_env
 from tests.support import (SignalRecorder, clone_repo, commit_file, git, make_repo, qt_app, wait_idle,
                            wait_network, wait_until)
 

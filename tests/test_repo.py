@@ -11,8 +11,8 @@ from rzgit.git import repo as repo_module
 from rzgit.git.git_models import (Commit, DiffLine, DiffSource, FileStatus, HistoryOrder,
                                         LineKind, Ref)
 from rzgit.git.git_models import Remotes, Worktree, WorktreeState
-from rzgit.git.repo import (GitError, Repo, canonical_path, parse_diff, parse_worktree_status,
-                                  parse_worktrees, run_git, run_git_bytes, worktree_state)
+from rzgit.git.diff_parser import parse_diff
+from rzgit.git.repo import (GitError, Repo, canonical_path, parse_worktree_status, parse_worktrees, run_git, run_git_bytes, worktree_state)
 from tests.support import add_hook, clone_repo, commit_file, git, make_branched_repo, make_repo
 
 

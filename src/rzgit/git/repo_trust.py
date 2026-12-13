@@ -1,6 +1,6 @@
 """What in a repository's own config and hooks runs programs (spec §4.1, RZG-122).
 
-RZGit's command-scope overrides (``_git_env``) stop what a read would run, but not a
+RZGit's command-scope overrides (``git_env.command_env``) stop what a read would run, but not a
 filter, a hook on Stage or Switch, a network key on Fetch, or a key git adds later.
 ``inspect`` lists those before a repository is first opened, so the user can decide.
 Pure: git and the file system only, no Qt.

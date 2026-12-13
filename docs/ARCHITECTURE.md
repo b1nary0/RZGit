@@ -68,8 +68,9 @@ window. It also stops the usual drift where widgets start reaching into each oth
 ```
 src/rzgit/
   app.py          the composition root (§8.1)
-  git/            the git CLI: running it (git_runner), reading and writing a repository
-                  (repo), the value types (git_models), what a repository's config runs
+  git/            the git CLI: running it (git_runner) in its environment (git_env),
+                  reading and writing a repository (repo), parsing a diff (diff_parser),
+                  the value types (git_models), what a repository's config runs
                   (repo_trust). Pure Python.
   core/           application state: RepoSession and its workers, Selection, the watchers,
                   the settings objects, and the plain-Python logic the UI needs (patches,
@@ -191,7 +192,7 @@ on the main thread only (`core/gc_on_main_thread.py` says why).
   (`test_git_env.py`, `test_repo.py`).
 - **A repository's own config runs nothing on reads:** command-scope overrides beat its
   local config for every key that would run a program on `status`, `log` or `diff`
-  (`repo.py`'s docstring lists them), and git older than 2.31, which can't take them, is
+  (`git_env.py`'s docstring lists them), and git older than 2.31, which can't take them, is
   refused. `test_git_env.py`.
 - **Trusted repositories:** what the overrides can't name (filters, hooks on writes,
   network keys) is checked once, before a folder's first load, against an allowlist of

@@ -4,28 +4,12 @@ Using the CLI (rather than libgit2) means the user's existing config,
 credential helpers and SSH keys behave exactly as in a terminal, and so do hooks
 on what the user does.
 
-**A repository's own config runs nothing on reads** (spec §4.1). A downloaded
-folder's ``.git/config`` can name commands git runs on ``status``, ``log`` or
-``diff``, so every process (``_git_env``) carries command-scope overrides, added
-after any the environment has, which beat the local config and its includes:
-``core.fsmonitor`` (a command only from the user's own config, see
-``fsmonitor_value``), ``log.showSignature=false`` (so ``gpg.program`` never runs),
-``safe.bareRepository=explicit`` (a bare folder inside a clone can't be opened),
-``core.hooksPath=/dev/null`` unless the command writes (``runs_hooks``: a worktree
-``git diff`` refreshes the index and would run ``post-index-change``), and
-``safe.directory`` for each folder of another user the user trusted. Diffs pass
+**A repository's own config runs nothing on reads** (spec §4.1): every command
+runs in ``git_env.command_env``, whose overrides beat the repository's config;
+``fsmonitor_value`` picks the one override that depends on it. Diffs pass
 ``--no-textconv``, trusted or not: Stage Selected Lines builds patches from the
-diff, and a textconv's output can't be applied back. The app's own repository
-variables (``GIT_DIR``, …) are dropped, so RZGit started from a hook acts on the
-repository it opened. git 2.31 is the first with ``GIT_CONFIG_COUNT``, so an
-older git is refused (``check_git_version``) rather than ignoring the overrides.
-What overrides can't name (filters, hooks on writes, network keys) is
-``repo_trust``'s.
-
-**Reads write nothing:** ``GIT_OPTIONAL_LOCKS=0``, so ``git status`` doesn't
-refresh ``.git/index`` (the watcher would see it and refresh for ever). Paths go
-to commands with ``--literal-pathspecs`` (``_literal``), so ``:x`` or ``*.c``
-means itself.
+diff, and a textconv's output can't be applied back. Paths go to commands with
+``--literal-pathspecs`` (``_literal``), so ``:x`` or ``*.c`` means itself.
 
 **Names:** branches are read as full refnames and stripped here (``_short``), so
 ``Branch.name`` is exact even when a tag shares it. Records (``log``, ``search_log``,
@@ -39,29 +23,26 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import functools
 import hashlib
 import os
 import re
 import subprocess
-from collections.abc import Collection, Generator, Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Collection, Generator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+from rzgit.git.diff_parser import parse_diff
+from rzgit.git.git_env import check_git_version, command_env, network_env
 from rzgit.git.git_models import (
     Branch,
     Commit,
     CommitDetails,
-    DiffLine,
     DiffSource,
     FileDiff,
     FileStatus,
     HistoryOrder,
-    Hunk,
     LastCommit,
-    LineKind,
     Ref,
     Remotes,
     Stash,
@@ -90,153 +71,12 @@ def canonical_path(path: str | Path) -> Path:
     return Path(path).expanduser().resolve()
 
 
-# The first git with GIT_CONFIG_COUNT, which the overrides below need (spec §4.1).
-MIN_GIT_VERSION = (2, 31)
-
-# Variables that point git at a repository: RZGit started from a hook or an alias
-# would otherwise act on that one, not the one it opened (spec §4.1).
-_REPOSITORY_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-                         "GIT_COMMON_DIR", "GIT_NAMESPACE")
-
-# Commands that change the repository: they run its hooks, as in a terminal. Every
-# other command runs with none, so a read never runs one (spec §4.1).
-_HOOK_COMMANDS = frozenset({
-    "add", "apply", "branch", "clean", "commit", "fetch", "merge", "pull", "push", "rebase",
-    "reset", "restore", "rm", "stash", "switch", "worktree",
-})
-
-# Reads under a command that otherwise writes.
-_READ_FORMS = frozenset({("stash", "list"), ("worktree", "list")})
-
 # A config value git reads as a boolean (git-config(1), "boolean").
 _BOOLEAN = re.compile(r"(?i)(?:true|yes|on|false|no|off|-?\d+)")
 
 # Scopes of the user's own config, not the repository's: system, global, and the
 # command line or environment RZGit was started with.
 _USER_SCOPES = frozenset({"system", "global", "command"})
-
-
-# Folders owned by another user that the user trusted: every command passes them as
-# safe.directory, so git's ownership check lets RZGit in (spec §4.1, RZG-122).
-_safe_directories: list[str] = []
-
-# git's refusal of a folder another user owns (LC_ALL=C).
-_OWNERSHIP = re.compile(r"detected dubious ownership in repository at '(.+?)'")
-
-
-def allow_directories(folders: Iterable[str | Path]) -> None:
-    """Let git into each of ``folders`` though another user owns it (spec §4.1)."""
-    for folder in folders:
-        if str(folder) not in _safe_directories:
-            _safe_directories.append(str(folder))
-
-
-@contextmanager
-def allowing_directory(folder: str | Path) -> Iterator[None]:
-    """``folder`` allowed for the commands run inside, then not again (unless it was)."""
-    added = str(folder) not in _safe_directories
-    allow_directories([folder])
-
-    try:
-        yield
-    finally:
-        if added:
-            _safe_directories.remove(str(folder))
-
-
-def ownership_refusal(exc: GitError) -> Path | None:
-    """The folder git refused because another user owns it, or None if ``exc`` is
-    another error."""
-    found = _OWNERSHIP.search(str(exc))
-    return Path(found.group(1)) if found else None
-
-
-def _subcommand(args: Sequence[str]) -> tuple[str, str]:
-    """git's command in ``args`` and the word after it ("" if none), past the
-    options before it (``--literal-pathspecs``, ``--git-dir=…``)."""
-    words = [arg for arg in args if not arg.startswith("-")]
-    return (words[0] if words else "", words[1] if len(words) > 1 else "")
-
-
-def runs_hooks(args: Sequence[str]) -> bool:
-    """Whether git runs the repository's hooks for ``args`` (spec §4.1)."""
-    command = _subcommand(args)
-    return command[0] in _HOOK_COMMANDS and command not in _READ_FORMS
-
-
-def _git_env(args: Sequence[str] = (), fsmonitor: str | None = "false") -> dict[str, str]:
-    """The environment of the git command ``args``. ``fsmonitor`` is the value
-    for ``core.fsmonitor`` (``Repo.fsmonitor``); None leaves it as configured."""
-    env = os.environ.copy()
-
-    for name in _REPOSITORY_VARIABLES:
-        env.pop(name, None)
-
-    env["LC_ALL"] = "C"  # stable, parseable output
-    env["GIT_TERMINAL_PROMPT"] = "0"  # never block on a hidden prompt
-    env["GIT_EDITOR"] = "false"  # a command that wants an editor fails instead of waiting
-    # Reads write nothing: `git status` would otherwise refresh .git/index, and the
-    # repo watcher would see that and refresh again (spec §4.1, §4.3).
-    env["GIT_OPTIONAL_LOCKS"] = "0"
-    # The repository's own config names no command that a read runs (spec §4.1).
-    # Command scope beats the local config and whatever it includes.
-    overrides = [("log.showSignature", "false"), ("safe.bareRepository", "explicit")]
-
-    if fsmonitor is not None:
-        overrides.append(("core.fsmonitor", fsmonitor))
-
-    if not runs_hooks(args):
-        overrides.append(("core.hooksPath", os.devnull))
-
-    # Folders of other users the user trusted (RZG-122): git honours this scope for it.
-    overrides += [("safe.directory", folder) for folder in _safe_directories]
-
-    try:
-        count = int(env.get("GIT_CONFIG_COUNT") or 0)
-    except ValueError:  # git would refuse it anyway
-        count = 0
-
-    for key, value in overrides:  # after the environment's own, so they win
-        env[f"GIT_CONFIG_KEY_{count}"] = key
-        env[f"GIT_CONFIG_VALUE_{count}"] = value
-        count += 1
-
-    env["GIT_CONFIG_COUNT"] = str(count)
-    return env
-
-
-def network_env(args: Sequence[str] = (), fsmonitor: str = "false") -> dict[str, str]:
-    """The environment of a git command that talks to a remote (spec §4.1): a
-    desktop askpass, if one is set, answers ssh's prompts even without DISPLAY."""
-    env = _git_env(args, fsmonitor)
-
-    if env.get("SSH_ASKPASS") and "SSH_ASKPASS_REQUIRE" not in env:
-        env["SSH_ASKPASS_REQUIRE"] = "prefer"
-
-    return env
-
-
-@functools.cache
-def git_version() -> tuple[int, int]:
-    """The installed git's (major, minor): ``git --version``, once per run."""
-    out = decode(run(None, ("--version",), env=_git_env()))
-
-    match = re.search(r"(\d+)\.(\d+)", out)
-
-    if match is None:
-        raise GitError(f"Can't tell git's version from {out.strip()!r}")
-
-    return int(match[1]), int(match[2])
-
-
-def check_git_version() -> None:
-    """Raise GitError if the installed git is older than ``MIN_GIT_VERSION``:
-    the config overrides would be ignored without a word (spec §4.1)."""
-    found = git_version()
-
-    if found < MIN_GIT_VERSION:
-        need = ".".join(map(str, MIN_GIT_VERSION))
-        raise GitError(f"RZGit needs git {need} or later (found {found[0]}.{found[1]})")
 
 
 def fsmonitor_value(cwd: str | Path) -> str:
@@ -335,23 +175,23 @@ def run_git(
 ) -> str:
     """git's output as text (newlines normalised). Raises GitError for any
     exit code not in ``ok_codes``. ``stdin_text`` is written to git's stdin, which
-    is otherwise closed. ``fsmonitor``: as ``_git_env``."""
+    is otherwise closed. ``fsmonitor``: as ``git_env.command_env``."""
     data = None if stdin_text is None else stdin_text.encode("utf-8", "surrogateescape")  # as it came
-    return decode(run(cwd, args, env=_git_env(args, fsmonitor), ok_codes=ok_codes, input=data))
+    return decode(run(cwd, args, env=command_env(args, fsmonitor), ok_codes=ok_codes, input=data))
 
 
 def run_git_bytes(cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,),
                   stdin_bytes: bytes | None = None, fsmonitor: str = "false") -> bytes:
     """git's output exactly as written, e.g. a diff whose CRLF line ends matter.
     ``stdin_bytes`` is written to git's stdin as it is."""
-    return run(cwd, args, env=_git_env(args, fsmonitor), ok_codes=ok_codes, input=stdin_bytes)
+    return run(cwd, args, env=command_env(args, fsmonitor), ok_codes=ok_codes, input=stdin_bytes)
 
 
 def run_git_limited(cwd: str | Path, *args: str, limit: int, ok_codes: Collection[int] = (0,),
                     fsmonitor: str = "false") -> bytes | None:
     """``run_git_bytes``, or None once the output passes ``limit`` bytes (git is
     killed then: ``git_runner.run_limited``)."""
-    return run_limited(cwd, args, env=_git_env(args, fsmonitor), limit=limit, ok_codes=ok_codes)
+    return run_limited(cwd, args, env=command_env(args, fsmonitor), limit=limit, ok_codes=ok_codes)
 
 
 def _search_record(fields: list[str]) -> tuple[Commit, str, str, str]:
@@ -572,7 +412,7 @@ class Repo:
         pages (``LogReader``, RZG-138)."""
         args = ("log", "-z", str(order), _LOG.arg, *((f"--skip={skip}",) if skip else ()),
                 "--end-of-options", head, "--")
-        proc = start(self.root, args, env=_git_env(args, self.fsmonitor))
+        proc = start(self.root, args, env=command_env(args, self.fsmonitor))
 
         for fields in stream_records(proc, _LOG.size):  # closed early, it kills git
             r = _LOG.parse(fields)
@@ -596,7 +436,7 @@ class Repo:
             return
 
         args = ("log", "-z", str(order), _SEARCH.arg)
-        proc = start(self.root, args, env=_git_env(args, self.fsmonitor))
+        proc = start(self.root, args, env=command_env(args, self.fsmonitor))
 
         for fields in stream_records(proc, _SEARCH.size):  # closed early, it kills git
             yield _search_record(fields)
@@ -1072,7 +912,7 @@ def _parse_status(out: str) -> list[FileStatus]:
     return result
 
 
-_HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
 
 
 def list_worktrees(common_dir: str | Path) -> list[Worktree]:
@@ -1164,89 +1004,6 @@ def parse_worktree_status(out: str) -> WorktreeState:
     return WorktreeState(changed, upstream, ahead, behind)
 
 
-def parse_diff(
-    raw: bytes, path: str, *, max_bytes: int | None = None, max_lines: int | None = None
-) -> FileDiff:
-    """Parse ``git diff`` output for one file (several file sections are merged).
-
-    Hunks are read by their line counts, so a removed line that starts with
-    "--" can't be taken for a header. Text is UTF-8; bytes that aren't are
-    replaced.
-    """
-    line_count = raw.count(b"\n")
-
-    if (max_bytes is not None and len(raw) > max_bytes) or (
-        max_lines is not None and line_count > max_lines
-    ):
-        return FileDiff(path, too_large=True, line_count=line_count)
-
-    hunks: list[Hunk] = []
-    old_path: str | None = None
-    new_mode: str | None = None
-    deleted_mode: str | None = None
-    binary = False
-    lines: list[DiffLine] = []
-    header = ""
-    old_start = new_start = old_no = new_no = old_left = new_left = 0
-
-    def end_hunk() -> None:
-        if header:
-            hunks.append(Hunk(header, old_start, new_start, tuple(lines)))
-
-    for line in raw.decode("utf-8", "replace").split("\n"):
-        if old_left > 0 or new_left > 0:  # inside a hunk
-            kind = line[:1]
-
-            if kind == "+":
-                lines.append(DiffLine(LineKind.ADDED, None, new_no, line[1:]))
-                new_no, new_left = new_no + 1, new_left - 1
-                continue
-
-            if kind == "-":
-                lines.append(DiffLine(LineKind.REMOVED, old_no, None, line[1:]))
-                old_no, old_left = old_no + 1, old_left - 1
-                continue
-
-            if kind == " " or line == "":  # some tools strip the space of a blank line
-                lines.append(DiffLine(LineKind.CONTEXT, old_no, new_no, line[1:]))
-                old_no, new_no = old_no + 1, new_no + 1
-                old_left, new_left = old_left - 1, new_left - 1
-                continue
-
-        if line.startswith("\\"):  # "\ No newline at end of file"
-            if lines:
-                last = lines[-1]
-                lines[-1] = dataclasses.replace(last, no_newline=True)
-
-            continue
-
-        if m := _HUNK_HEADER.match(line):
-            end_hunk()
-            lines = []
-            header = line
-            old_start, new_start = int(m[1]), int(m[3])
-            old_left = int(m[2]) if m[2] is not None else 1
-            new_left = int(m[4]) if m[4] is not None else 1
-            old_no, new_no = old_start, new_start
-            continue
-
-        if line.startswith("diff "):  # another file section: close this one's hunk
-            end_hunk()
-            header, lines = "", []
-        elif line.startswith(("rename from ", "copy from ")):
-            old_path = _unquote(line.split(" ", 2)[2])
-        elif line.startswith("new file mode "):
-            new_mode = line[len("new file mode "):]
-        elif line.startswith("deleted file mode "):
-            deleted_mode = line[len("deleted file mode "):]
-        elif line.startswith("Binary files ") or line == "GIT binary patch":
-            binary = True
-
-    end_hunk()
-    return FileDiff(path, tuple(hunks), old_path, binary, line_count=line_count,
-                    new_mode=new_mode, deleted_mode=deleted_mode)
-
-
 _STASH_SUBJECT = re.compile(r"^(?:WIP on|On) (.+?): (.*)$", re.DOTALL)
 
 
@@ -1267,12 +1024,3 @@ def _aborted(exc: GitError, what: str) -> GitError:
     lines = [line for line in str(exc).splitlines() if not line.startswith("hint:")]
     return GitError("\n".join(lines) + f"\n\nThe {what} was aborted, so nothing changed.",
                     exc.returncode)
-
-
-def _unquote(name: str) -> str:
-    """A path as git prints it in headers: C-quoted if it has unusual characters."""
-    if not (len(name) >= 2 and name[0] == name[-1] == '"'):
-        return name
-
-    raw = name[1:-1].encode("latin-1", "backslashreplace").decode("unicode_escape")
-    return raw.encode("latin-1", "replace").decode("utf-8", "replace")

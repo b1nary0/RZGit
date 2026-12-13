@@ -17,7 +17,7 @@ from rzgit.core.app_settings import AppSettings
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.trust_gate import TrustGate, TrustRequest
-from rzgit.git import repo as repo_module
+from rzgit.git import git_env
 from rzgit.git.repo import GitError, Repo, canonical_path
 from rzgit.git.repo_trust import Risk
 from rzgit.ui.theme.theme_manager import ThemeManager
@@ -54,7 +54,7 @@ class GateCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
         # The process-wide list of allowed folders, empty for each test.
-        patcher = mock.patch.object(repo_module, "_safe_directories", [])
+        patcher = mock.patch.object(git_env, "_safe_directories", [])
         patcher.start()
         self.addCleanup(patcher.stop)
         self.settings = AppSettings(self.tmp / "settings.ini")
@@ -140,7 +140,7 @@ class OtherOwnerTest(GateCase):
         with mock.patch.dict(os.environ, OTHER_OWNER), self.assertRaises(GitError) as caught:
             Repo(self.clean)
 
-        self.assertEqual(repo_module.ownership_refusal(caught.exception), self.clean)
+        self.assertEqual(git_env.ownership_refusal(caught.exception), self.clean)
 
     def test_the_same_prompt_asks_and_yes_lets_git_in(self):
         ask = Asker(True)

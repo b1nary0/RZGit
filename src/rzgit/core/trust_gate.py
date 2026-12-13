@@ -23,13 +23,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from rzgit.core.app_settings import AppSettings
+from rzgit.git.git_env import allow_directories, allowing_directory, ownership_refusal
 from rzgit.git.repo import (
     GitError,
     Repo,
-    allow_directories,
-    allowing_directory,
     canonical_path,
-    ownership_refusal,
 )
 from rzgit.git.repo_trust import Risk, inspect
 
