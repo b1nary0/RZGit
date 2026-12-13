@@ -14,7 +14,8 @@ the rows. Find and word highlights see only what is shown.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Sequence
+from bisect import bisect_right
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from enum import StrEnum
@@ -260,6 +261,54 @@ def fold(rows: Sequence[DiffRow], found: Sequence[Stretch], folded: Collection[F
         n += 1
 
     return tuple(out), marks
+
+
+@dataclass(frozen=True, eq=False)
+class BuiltRows:
+    """A diff's rows for one view before folding, with what folding needs: built once
+    per diff and way of showing it, so a fold click only folds (RZG-163). Compared by
+    identity: comparing the rows would cost what building them does."""
+
+    sides: tuple[tuple[DiffRow, ...], ...]  # one (unified) or two (left, right)
+    stretches: tuple[Stretch, ...]  # foldable; none unless the whole file
+    partners: tuple[dict[int, str], ...]  # each side's paired rows → the other's text
+
+
+def build_rows(diff: FileDiff, *, side_by_side: bool, whole: bool, headers: str,
+               fold_min: int = FOLD_MIN_LINES, fold_kept: int = FOLD_KEEP) -> BuiltRows:
+    """``diff``'s rows, unified or side by side, with ``headers`` (whole file only)."""
+    sides: tuple[tuple[DiffRow, ...], ...]
+
+    if side_by_side:
+        sides = whole_split_rows(diff, headers) if whole else split_rows(diff)
+        partners: tuple[dict[int, str], ...] = split_partners(*sides)
+    else:
+        sides = (whole_rows(diff, headers) if whole else unified_rows(diff),)
+        partners = (unified_partners(sides[0]),)
+
+    found = tuple(stretches(sides[0], fold_min, fold_kept)) if whole else ()
+    return BuiltRows(sides, found, partners)
+
+
+def fold_built(built: BuiltRows, folded: Collection[FoldKey]
+               ) -> tuple[tuple[tuple[DiffRow, ...], ...], dict[int, FoldKey],
+                          tuple[dict[int, str], ...]]:
+    """``built``'s sides with the stretches in ``folded`` folded (``fold``), the fold
+    marks, and each side's partners at their rows' new numbers. A fold hides only
+    unchanged rows, so the same rows pair up: they just move up."""
+    sides = [fold(rows, built.stretches, folded) for rows in built.sides]
+    gone = sorted((s.end, s.end - s.start - 1) for s in built.stretches if s.key in folded)
+    ends = [end for end, _ in gone]
+    before = [0]  # rows gone above the nth folded stretch's end, and so on
+
+    for _end, count in gone:
+        before.append(before[-1] + count)
+
+    def moved(partners: Mapping[int, str]) -> dict[int, str]:
+        return {n - before[bisect_right(ends, n)]: text for n, text in partners.items()}
+
+    return (tuple(rows for rows, _ in sides), sides[0][1],
+            tuple(moved(p) for p in built.partners))
 
 
 def _rows(line: DiffLine, hunk: int, index: int) -> list[DiffRow]:

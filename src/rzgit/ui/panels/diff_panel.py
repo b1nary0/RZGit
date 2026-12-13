@@ -50,20 +50,14 @@ from rzgit.git.git_models import FileDiff, LineKind
 from rzgit.ui.panels.diff_rows import (
     FOLD_KEEP,
     FOLD_MIN_LINES,
-    DiffRow,
+    BuiltRows,
     FoldKey,
     Stretch,
-    fold,
+    build_rows,
+    fold_built,
     new_line_at,
     symbol_line_at,
-    split_partners,
-    split_rows,
-    stretches,
-    unified_partners,
-    unified_rows,
     whole_file,
-    whole_rows,
-    whole_split_rows,
 )
 from rzgit.ui.panels.diff_view import TAB_WIDTH, DiffView, Numbers, Place
 from rzgit.ui.panels.diff_find import DiffFind
@@ -139,7 +133,14 @@ class DiffPanel(Panel):
         self._diff: FileDiff | None = None
         self._whole = False  # the shown diff is of the whole file
         self._folded: set[FoldKey] = set()  # the whole file's folded stretches
-        self._stretches: list[Stretch] = []  # the shown rows' foldable stretches
+        self._stretches: tuple[Stretch, ...] = ()  # the shown rows' foldable stretches
+        # The shown diff (by identity), the headers and fold settings, and its rows
+        # before folding unified (False) and side by side (True) (RZG-163): a fold only
+        # folds, and a toggle back builds nothing.
+        self._built: tuple[FileDiff, tuple[object, ...], dict[bool, BuiltRows]] | None = None
+        # What each view's document shows: its rows' build and folds. A view showing
+        # them already isn't given them again (a toggle back costs nothing).
+        self._view_shows: dict[int, tuple[BuiltRows, frozenset[FoldKey]]] = {}
         self._fold_new = True  # the next render sets the folds as a diff opens
         self._place: list[Place] | None = None  # to go back to once the toggled diff is in
         self._by_hunk = False  # ... by its top hunk (a new context count), not its top line
@@ -453,7 +454,8 @@ class DiffPanel(Panel):
         keep_scroll = file == self._shown
         whole = self.ctx.session.diff_whole
 
-        if (file, diff, whole) != (self._shown, self._diff, self._whole):
+        # By identity: the session sends a diff only when it differs (RZG-163).
+        if file != self._shown or diff is not self._diff or whole != self._whole:
             self._folded.clear()  # a new diff: its stretches are new
             self._fold_new = True
 
@@ -504,47 +506,83 @@ class DiffPanel(Panel):
         added = whole_file(diff) if side_by_side else None
         self._hint.setText(f"Unified: whole file {added}" if added else "")
         self._hint.setVisible(bool(added))
-        headers = self.ctx.actions.hunk_headers_mode()
-        sides: tuple[tuple[DiffRow, ...], ...]
-
-        if side_by_side and not added:
-            sides = whole_split_rows(diff, headers) if self._whole else split_rows(diff)
-        else:
-            sides = (whole_rows(diff, headers) if self._whole else unified_rows(diff),)
-
-        prefs = self.ctx.prefs
-        self._stretches = (stretches(sides[0], prefs.value(FOLD_MIN), prefs.value(FOLD_KEPT))
-                           if self._whole else [])
+        built = self._build(diff, side_by_side and not added)
+        self._stretches = built.stretches
 
         if self._fold_new:
             self._fold_new = False
-            on = prefs.value(FOLD_ON_OPEN)
+            on = self.ctx.prefs.value(FOLD_ON_OPEN)
             self._folded = {s.key for s in self._stretches} if on else set()
 
-        folded = [fold(rows, self._stretches, self._folded) for rows in sides]
-        marks = folded[0][1]
+        shows = (built, frozenset(self._folded))
+        sides, marks, partners = fold_built(built, self._folded) if self._shows_new(shows) \
+            else ((), {}, ())
 
-        if len(folded) == 2:
-            (left_rows, _), (right_rows, _) = folded
-            left_partners, right_partners = split_partners(left_rows, right_rows)
-            left, right = self._split_views()
-
-            for view, rows, partners in ((left, left_rows, left_partners),
-                                         (right, right_rows, right_partners)):
-                view.set_line_buttons(verb if link else "")
-                view.set_rows(rows, keep_scroll, partners=partners, fold_marks=marks)
-                view.set_hunk_link(link, why or "")
-
-            self._stack.setCurrentWidget(self._split)
+        if len(built.sides) == 2:
+            views: tuple[DiffView, ...] = self._split_views()
+            assert self._split is not None  # made with the side views
+            page: QWidget = self._split
         else:
-            view = self._unified_view()
-            view.set_line_buttons(verb if link else "")
-            rows = folded[0][0]
-            view.set_rows(rows, keep_scroll, partners=unified_partners(rows), fold_marks=marks)
+            views = (self._unified_view(),)
+            page = views[0]
+
+        buttons = verb if link and verb else ""
+
+        for n, view in enumerate(views):
+            view.set_line_buttons(buttons)
+
+            if self._view_shows.get(id(view)) != shows:
+                view.set_rows(sides[n], keep_scroll, partners=partners[n], fold_marks=marks)
+                self._view_shows[id(view)] = shows
+            elif not keep_scroll:
+                view.go_to_top()  # as new rows would: the same document, from the top
+
             view.set_hunk_link(link, why or "")
-            self._stack.setCurrentWidget(view)
+
+        self._stack.setCurrentWidget(page)
 
         self.diff_find.rows_changed()
+
+    def _build(self, diff: FileDiff, side_by_side: bool) -> BuiltRows:
+        """``diff``'s rows before folding, shown this way: built again only when the
+        diff or the way changes. A new diff clears the views it leaves behind, so at
+        most the shown diff's documents are kept (decided 2026-12-12)."""
+        prefs = self.ctx.prefs
+        headers = self.ctx.actions.hunk_headers_mode()
+        fold_min, fold_kept = prefs.value(FOLD_MIN), prefs.value(FOLD_KEPT)
+        settings = (self._whole, headers if self._whole else None, fold_min, fold_kept)
+
+        if self._built is None or self._built[0] is not diff:
+            self._clear_views(keep=self._ways_views(side_by_side))
+
+        if self._built is None or self._built[0] is not diff or self._built[1] != settings:
+            self._built = (diff, settings, {})
+
+        ways = self._built[2]
+
+        if side_by_side not in ways:
+            ways[side_by_side] = build_rows(diff, side_by_side=side_by_side, whole=self._whole,
+                                            headers=headers, fold_min=fold_min,
+                                            fold_kept=fold_kept)
+
+        return ways[side_by_side]
+
+    def _ways_views(self, side_by_side: bool) -> tuple[DiffView | None, ...]:
+        """The views that show a diff this way (None: not made yet)."""
+        return (self._left, self._right) if side_by_side else (self._unified,)
+
+    def _shows_new(self, shows: tuple[BuiltRows, frozenset[FoldKey]]) -> bool:
+        """Some view of the current way doesn't show ``shows`` yet: the rows must be folded."""
+        return any(view is None or self._view_shows.get(id(view)) != shows
+                   for view in self._ways_views(len(shows[0].sides) == 2))
+
+    def _clear_views(self, keep: tuple[DiffView | None, ...]) -> None:
+        """Empty the documents of the views other than ``keep``: the diff they showed
+        is gone. ``keep`` get the new rows, staying where they were scrolled to."""
+        for view in (self._unified, self._left, self._right):
+            if (view is not None and view not in keep
+                    and self._view_shows.pop(id(view), None) is not None):
+                view.set_rows(())
 
     # ---- folding the whole file (spec §5.4) ----------------------------------
 

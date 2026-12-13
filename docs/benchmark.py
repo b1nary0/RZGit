@@ -52,6 +52,7 @@ import timeit
 import tracemalloc
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+import dataclasses
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -753,6 +754,17 @@ def m11_late_page(ctx: Context) -> list[Row]:
     return rows
 
 
+def edited(diff: Any) -> Any:
+    """``diff`` with its middle hunk's middle line's text changed."""
+    hunks = list(diff.hunks)
+    k = len(hunks) // 2
+    lines = list(hunks[k].lines)
+    n = len(lines) // 2
+    lines[n] = dataclasses.replace(lines[n], text=lines[n].text + " (edited)")
+    hunks[k] = dataclasses.replace(hunks[k], lines=tuple(lines))
+    return dataclasses.replace(diff, hunks=tuple(hunks))
+
+
 def profile_share(fn: Callable[[], Any], name: str) -> tuple[float, float]:
     """``fn``'s time, and the share of it in functions called ``name``."""
     profile = cProfile.Profile()
@@ -773,18 +785,26 @@ def m12_diff_render(ctx: Context) -> list[Row]:
 
     with ctx.app("m12-app") as app:
         window = app.open(repo)
-        panel, _file = show_big_diff(app, window)
+        panel, file = show_big_diff(app, window)
+        toggle = window.ctx.actions.side_by_side_diff
+
+        diffs = [panel._diff, edited(panel._diff)]
+
+        def new_diff() -> None:
+            """A new diff of the shown file arrives, one line changed (as when it's saved)."""
+            diffs.reverse()
+            panel._show(file, diffs[0])
 
         for side_by_side in (False, True):
-            window.ctx.actions.side_by_side_diff.setChecked(side_by_side)
+            toggle.setChecked(side_by_side)
             app.settle(window)
             pump(0.1)
-            renders = Timings(panel._render)
+            renders = Timings(new_diff)
 
             for _ in range(3):
                 renders()
 
-            _total, share = profile_share(panel._render, "setPlainText")
+            _total, share = profile_share(new_diff, "setPlainText")
             folds = Timings(panel._toggle_fold)
 
             if panel._stretches:
@@ -793,13 +813,18 @@ def m12_diff_render(ctx: Context) -> list[Row]:
                 for _ in range(2):
                     folds(key)
 
+            toggle.setChecked(not side_by_side)  # the other view, then back to this one
+            back = Timings(toggle.setChecked)
+            back(side_by_side)
             mode = "side by side" if side_by_side else "unified"
             render, fold = median_ms(renders.seconds), median_ms(folds.seconds)
+            back_ms = median_ms(back.seconds)
             worst = max(render, fold)
-            rows.append(Row("12", "RZG-163", f"render / fold click, {mode} (setPlainText share)",
-                            f"{render} ms / {fold} ms ({share:.0%})",
+            rows.append(Row("12", "RZG-163",
+                            f"new diff / fold click / toggle back, {mode} (setPlainText share)",
+                            f"{render} ms / {fold} ms / {back_ms} ms ({share:.0%})",
                             verdict(worst, 50, 20),
-                            {"render_ms": render, "fold_ms": fold,
+                            {"render_ms": render, "fold_ms": fold, "toggle_back_ms": back_ms,
                              "setPlainText_share": round(share, 3)}))
 
     return rows

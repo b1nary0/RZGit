@@ -11,7 +11,7 @@ src/rzgit/ui/layout/panel_tabs.py 2
 src/rzgit/ui/layout/saved_layouts.py 2
 src/rzgit/ui/new_worktree_dialog.py 1
 src/rzgit/ui/panels/commit_files_panel.py 1
-src/rzgit/ui/panels/diff_panel.py 4
+src/rzgit/ui/panels/diff_panel.py 1
 src/rzgit/ui/panels/diff_view.py 2
 src/rzgit/ui/panels/file_list.py 3
 src/rzgit/ui/panels/history_panel.py 2

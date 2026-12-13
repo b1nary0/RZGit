@@ -1,9 +1,11 @@
+import dataclasses
 import unittest
+from unittest import mock
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPlainTextEdit
 
 from rzgit.ui.panels.diff_rows import NO_NEWLINE, DiffRow, RowKind, TextPos
 from rzgit.ui.panels.diff_gutter import MARKS
@@ -464,3 +466,115 @@ class DiffViewTextSelectionTests(unittest.TestCase):
         self.assertTrue(near(colour(), selected, 6))
         view.select_text(TextPos(3, 2), TextPos(4, 0))  # ends at its start: not in it
         self.assertTrue(near(colour(), hunk, 6))
+
+
+class DiffViewRenderTests(unittest.TestCase):
+    """What set_rows works out from the rows alone (RZG-163)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def width_for(self, rows):
+        view = DiffView(Numbers.BOTH)
+        self.addCleanup(view.deleteLater)
+        view.set_theme(LIGHT_THEME)
+        view.set_rows(rows)
+        return view.gutter_width()
+
+    def test_the_gutter_fits_the_largest_old_or_new_number(self):
+        C, R, A = RowKind.CONTEXT, RowKind.REMOVED, RowKind.ADDED
+        two, three = self.width_for((DiffRow(C, "x", 10, 10),)), \
+            self.width_for((DiffRow(C, "x", 100, 100),))
+        self.assertLess(two, three)
+        # The new numbers end higher: the last row has no old number.
+        self.assertEqual(self.width_for((DiffRow(C, "a", 99, 99), DiffRow(A, "b", None, 100))),
+                         three)
+        # The old numbers end higher, above the last new number.
+        self.assertEqual(self.width_for((DiffRow(C, "a", 98, 98), DiffRow(R, "b", 99, None),
+                                         DiffRow(R, "c", 100, None), DiffRow(A, "d", None, 99))),
+                         three)
+
+    def test_hunk_headers_and_notes_have_their_colour_and_the_rest_don_t(self):
+        view = DiffView(Numbers.BOTH)
+        self.addCleanup(view.deleteLater)
+        view.set_theme(LIGHT_THEME)
+        view.set_rows(UNIFIED)
+        hunk = QColor(LIGHT_THEME.colors.diff_hunk_text)
+        doc = view.document()
+        colours = [doc.findBlockByNumber(n).begin().fragment().charFormat().foreground().color()
+                   for n in range(len(UNIFIED))]
+        self.assertEqual(colours[0], hunk)  # the first row: a hunk header
+        self.assertNotEqual(colours[1], hunk)
+        self.assertEqual(colours[-1], QColor(LIGHT_THEME.colors.text_muted))  # the note
+
+    def blocks(self, view):
+        """Each block's text and its first character's colour."""
+        doc = view.document()
+        return [(b.text(), b.begin().fragment().charFormat().foreground().color().name())
+                for b in (doc.findBlockByNumber(n) for n in range(doc.blockCount()))]
+
+    def test_new_rows_sharing_the_ends_replace_only_the_blocks_between(self):
+        C, H, N = RowKind.CONTEXT, RowKind.HUNK, RowKind.NOTE
+        rows = [DiffRow(H, "@@ 1"), *(DiffRow(C, f"line {n}", n, n) for n in range(1, 9)),
+                DiffRow(N, "note")]
+        fold = DiffRow(RowKind.FOLD, "⋯ 3 unchanged lines")
+        cases = {
+            "fold in the middle": [*rows[:3], fold, *rows[6:]],
+            "fold at the start": [fold, *rows[3:]],
+            "fold at the end": [*rows[:7], fold],
+            "insert at the start": [DiffRow(H, "@@ 0"), *rows],
+            "insert at the end": [*rows, DiffRow(C, "more", 9, 9)],
+            "a repeat at the end": [*rows, rows[-1]],  # the kept ends mustn't overlap
+            "delete at the start": rows[2:],
+            "delete in the middle": [*rows[:4], *rows[5:]],
+            "delete at the end": rows[:-2],
+            "the same text, a new kind": [DiffRow(C, "@@ 1", 1, 1), *rows[1:]],
+            "a new diff, one line changed": [*(dataclasses.replace(r) for r in rows[:4]),
+                                             DiffRow(C, "edited", 4, 4),
+                                             *(dataclasses.replace(r) for r in rows[5:])],
+            "all new": [DiffRow(C, "other", 1, 1)],
+            "none": [],
+        }
+        fresh = DiffView(Numbers.BOTH)
+        self.addCleanup(fresh.deleteLater)
+        fresh.set_theme(LIGHT_THEME)
+
+        for name, new in cases.items():
+            with self.subTest(name):
+                view = DiffView(Numbers.BOTH)
+                self.addCleanup(view.deleteLater)
+                view.set_theme(LIGHT_THEME)
+                view.set_rows(rows)
+                full = name in ("all new", "none")
+
+                texts = []
+
+                def set_text(view, text, texts=texts):
+                    texts.append(text)
+                    QPlainTextEdit.setPlainText(view, text)
+
+                with mock.patch.object(DiffView, "setPlainText", set_text):
+                    view.set_rows(new, keep_scroll=True)
+
+                self.assertEqual(bool(texts), full)
+                fresh.set_rows(())
+                fresh.set_rows(new)
+                self.assertEqual(self.blocks(view), self.blocks(fresh))
+                self.assertEqual(view.rows, tuple(new))
+
+    def test_rows_shown_afresh_start_at_the_top_even_when_their_ends_are_kept(self):
+        rows = [DiffRow(RowKind.CONTEXT, f"line {n}", n, n) for n in range(1, 301)]
+        view = DiffView(Numbers.BOTH)
+        self.addCleanup(view.deleteLater)
+        view.set_theme(LIGHT_THEME)
+        view.resize(300, 200)
+        view.show()
+        view.set_rows(rows)
+        view.verticalScrollBar().setValue(100)
+        rows[150] = DiffRow(RowKind.CONTEXT, "changed", 151, 151)
+        view.set_rows(rows, keep_scroll=True)
+        self.assertEqual(view.verticalScrollBar().value(), 100)
+        rows[150] = DiffRow(RowKind.CONTEXT, "changed again", 151, 151)
+        view.set_rows(rows)
+        self.assertEqual(view.verticalScrollBar().value(), 0)

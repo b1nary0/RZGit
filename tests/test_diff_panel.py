@@ -1,3 +1,4 @@
+import dataclasses
 import os
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from rzgit.core.selection import FileSelection, FileSource
 from rzgit.ui.app_actions import HunkHeaders
 from rzgit.ui.panels import diff_panel
 from rzgit.ui.panels.diff_panel import DiffPanel
+from rzgit.ui.panels.diff_view import DiffView
 from rzgit.ui.panels.diff_rows import (
     MAX_LINE_CHARS,
     RowKind,
@@ -934,6 +936,78 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.session.refresh()
         self.settle()
         self.assertEqual(self.fold_rows(), [])
+
+    # ---- rendering only what changed (RZG-163) ----------------------------------
+
+    def test_a_fold_click_doesn_t_build_the_rows_again(self):
+        self.whole()
+
+        with mock.patch.object(diff_panel, "build_rows", wraps=diff_panel.build_rows) as build:
+            self.view().fold_clicked.emit((34, 34))
+            self.panel.unfold_all()
+
+        build.assert_not_called()
+        self.assertEqual(self.fold_rows(), [])
+
+    def test_a_fold_click_replaces_only_the_stretch_s_text(self):
+        self.whole()
+        view = self.view()
+
+        with mock.patch.object(DiffView, "setPlainText", autospec=True) as set_text:
+            view.fold_clicked.emit((34, 34))
+
+        set_text.assert_not_called()
+        self.assertEqual(view.toPlainText(), "\n".join(r.text for r in view.rows))
+        self.assertEqual(len(self.fold_rows()), 1)
+
+    def test_toggling_back_keeps_the_document_and_starts_at_the_top(self):
+        self.whole()
+        view = self.view()
+        self.actions.side_by_side_diff.setChecked(True)
+        view.verticalScrollBar().setValue(10)
+        view.selection.set_rows([5])
+
+        with mock.patch.object(DiffView, "set_rows", autospec=True) as set_rows:
+            self.actions.side_by_side_diff.setChecked(False)
+
+        set_rows.assert_not_called()  # the same rows: the same document
+        self.assertIs(self.panel.shown_views[0], view)
+        self.assertEqual((view.verticalScrollBar().value(), view.selection.rows), (0, frozenset()))
+
+    def test_a_new_diff_empties_the_view_left_behind(self):
+        self.whole()
+        self.actions.side_by_side_diff.setChecked(True)
+        self.assertTrue(self.view().rows)  # kept for the diff on screen
+        (self.repo / "a.txt").write_text((self.repo / "a.txt").read_text() + "more\n")
+        self.session.refresh()
+        self.settle()
+        self.assertEqual(self.view().rows, ())
+        self.assertTrue(self.panel.side_views[0].rows)
+
+    def test_a_diff_is_new_by_identity_not_by_value(self):
+        """The session sends a diff only when it differs, so the panel never compares
+        a 20k-line diff again: an equal diff that's another object is a new one."""
+        self.whole()
+        self.panel.fold_all()
+        diff = self.session.diff
+        self.session.diff_changed.emit(A, diff)  # the same object: the folds stay
+        self.assertEqual(len(self.fold_rows()), 3)
+        self.session.diff_changed.emit(A, dataclasses.replace(diff))
+        self.assertEqual(self.fold_rows(), [])
+
+    def test_the_gutter_fits_the_largest_number_shown(self):
+        self.whole()
+        three = self.view().gutter_width()  # up to line 100
+        self.panel.fold_all()  # the last stretch hides lines 74 to 100
+        two = self.view().gutter_width()
+        self.assertLess(two, three)
+        self.actions.side_by_side_diff.setChecked(True)
+        left, right = self.panel.side_views  # one number each: the old, the new
+        folded = left.gutter_width()
+        self.assertEqual(right.gutter_width(), folded)
+        self.panel.unfold_all()
+        self.assertGreater(left.gutter_width(), folded)  # line 100 shows again
+        self.assertEqual(right.gutter_width(), left.gutter_width())
 
     def test_a_click_on_a_fold_mark_or_a_fold_row_folds_and_unfolds(self):
         self.whole()

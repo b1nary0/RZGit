@@ -1,7 +1,9 @@
 """Read-only diff text beside a DiffGutter (spec §5.4).
 
 The text goes in with one ``setPlainText``: QPlainTextEdit lays out lazily,
-so a long diff costs little until it's scrolled to. Row backgrounds are
+so a long diff costs little until it's scrolled to. New rows that share their
+start and end with the shown ones (a fold, an unfold, a file saved again) only
+replace the blocks between (RZG-163). Row backgrounds are
 painted for the visible rows only, under the text, from each row's kind,
 and so are the changed words of a paired removed and added line, and Find's
 matches.
@@ -137,6 +139,8 @@ class DiffView(QPlainTextEdit):
         if not same:
             self.selection.clear()
 
+        old = self._rows
+        start, old_end, new_end = _changed_span(old, rows)
         self._rows = rows
         self._partners = partners or {}
         self._fold_marks = fold_marks or {}
@@ -144,21 +148,60 @@ class DiffView(QPlainTextEdit):
         self._spans = {}
         self._find_spans = {}  # for the old rows: the panel finds them again
         self._find_current = None
-        self.setPlainText("\n".join(r.text for r in self._rows))
-        numbers = [n for r in self._rows for n in (r.old_no, r.new_no) if n is not None]
-        self.gutter.set_digits(len(str(max(numbers, default=1))))
-        self._color_text()
+
+        if start == 0 and old_end == len(old):  # nothing kept: all new text
+            self.setCurrentCharFormat(QTextCharFormat())  # not the caret's colour
+            self.setPlainText("\n".join(r.text for r in rows))
+            self._color_text(0, len(rows))
+        else:
+            self._replace_blocks(start, old_end, len(old), rows[start:new_end])
+            self._color_text(start, new_end)
+
+        self.gutter.set_digits(len(str(_largest_number(self._rows))))
         self._update_margins()
+        cursor = QTextCursor(self.document())  # at the start, as new text leaves it
 
         if caret is not None:  # the same text: the same caret and text selection
-            cursor = QTextCursor(self.document())
             cursor.setPosition(caret[0])
             cursor.setPosition(caret[1], QTextCursor.MoveMode.KeepAnchor)
-            self.setTextCursor(cursor)
 
-        if keep_scroll:
-            self.verticalScrollBar().setValue(v)
-            self.horizontalScrollBar().setValue(h)
+        self.setTextCursor(cursor)
+
+        if not keep_scroll:  # from the top, as new text is shown
+            v = h = 0
+
+        self.verticalScrollBar().setValue(v)
+        self.horizontalScrollBar().setValue(h)
+
+    def _replace_blocks(self, start: int, end: int, count: int, rows: Sequence[DiffRow]) -> None:
+        """Put ``rows``' text in place of blocks ``start`` to ``end`` of the ``count``
+        there are, in plain format (``_color_text`` colours them)."""
+        doc = self.document()
+        cursor = QTextCursor(doc)
+
+        if end < count:  # whole lines, each with its line break, before block ``end``
+            cursor.setPosition(doc.findBlockByNumber(start).position())
+            cursor.setPosition(doc.findBlockByNumber(end).position(),
+                               QTextCursor.MoveMode.KeepAnchor)
+            text = "".join(r.text + "\n" for r in rows)
+        else:  # to the end, which has no line break: from the one before ``start``
+            before = doc.findBlockByNumber(start - 1)
+            cursor.setPosition(before.position() + before.length() - 1)
+            cursor.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.KeepAnchor)
+            text = "".join("\n" + r.text for r in rows)
+
+        cursor.beginEditBlock()
+        cursor.removeSelectedText()
+        cursor.insertText(text, QTextCharFormat())
+        cursor.endEditBlock()
+
+    def go_to_top(self) -> None:
+        """Back to the top, nothing selected, as ``set_rows`` leaves new rows: for rows
+        shown again as they are (RZG-163)."""
+        self.selection.clear()
+        self.setTextCursor(QTextCursor(self.document()))
+        self.verticalScrollBar().setValue(0)
+        self.horizontalScrollBar().setValue(0)
 
     def place(self) -> Place:
         """Where the view is, by line rather than by row: the selected lines, the
@@ -590,7 +633,7 @@ class DiffView(QPlainTextEdit):
         self.setFont(theme.mono_font())
         self.gutter.set_theme(theme)
         self._set_tab_stop()
-        self._color_text()
+        self._color_text(0, len(self._rows))
         self._update_margins()
         self.viewport().update()
 
@@ -715,21 +758,15 @@ class DiffView(QPlainTextEdit):
 
         painter.end()
 
-    def _color_text(self) -> None:
-        """Colour the text of hunk headers, notes and folds (there are few of them)."""
-        if not self._rows:
-            return
-
+    def _color_text(self, start: int, end: int) -> None:
+        """Colour the text of hunk headers, notes and folds in rows ``start`` to ``end``."""
         doc = self.document()
         cursor = QTextCursor(doc)
         cursor.beginEditBlock()
+        colors = self._text_colors
 
-        for n, row in enumerate(self._rows):
-            color = self._text_colors.get(row.kind)
-
-            if color is None:
-                continue
-
+        for n in [n for n in range(start, end) if self._rows[n].kind in colors]:
+            color = colors[self._rows[n].kind]
             block = doc.findBlockByNumber(n)
             cursor.setPosition(block.position())
             cursor.setPosition(block.position() + block.length() - 1,
@@ -825,3 +862,39 @@ def _from_utf16(text: str, u: int) -> int:
         units += 2 if ord(ch) > 0xFFFF else 1
 
     return len(text)
+
+
+def _changed_span(old: Sequence[DiffRow], new: Sequence[DiffRow]) -> tuple[int, int, int]:
+    """Where ``new`` differs from ``old``, as (start, old end, new end): the rows
+    before ``start`` and from the ends on show the same text the same way."""
+    limit = min(len(old), len(new))
+    start = 0
+
+    while start < limit and _same_block(old[start], new[start]):
+        start += 1
+
+    kept = 0  # at the end
+
+    while kept < limit - start and _same_block(old[-1 - kept], new[-1 - kept]):
+        kept += 1
+
+    return start, len(old) - kept, len(new) - kept
+
+
+def _same_block(a: DiffRow, b: DiffRow) -> bool:
+    return a is b or (a.kind is b.kind and a.text == b.text)
+
+
+def _largest_number(rows: Sequence[DiffRow]) -> int:
+    """The largest line number ``rows`` show (1 with none). Each side's numbers grow
+    down the rows, so it's in the last row with an old number or with a new one."""
+    old = new = None
+
+    for row in reversed(rows):
+        old = row.old_no if old is None else old
+        new = row.new_no if new is None else new
+
+        if old is not None and new is not None:
+            break
+
+    return max(old or 1, new or 1)

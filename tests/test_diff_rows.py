@@ -4,6 +4,8 @@ from rzgit.git.git_models import DiffLine, FileDiff, Hunk, LineKind
 from rzgit.ui.panels.diff_rows import (
     MAX_LINE_CHARS,
     NO_NEWLINE,
+    build_rows,
+    fold_built,
     WORD_MAX_LENGTH,
     DiffRow,
     RowKind,
@@ -418,3 +420,29 @@ class PartnerTests(unittest.TestCase):
         old, new = split_partners(left, right)
         self.assertEqual({left[n].text for n in old}, {"old 1"})
         self.assertEqual(set(new.values()), {"old 1"})
+
+
+class BuiltRowsTests(unittest.TestCase):
+    """Rows built once and folded after give what building the folded rows gives (RZG-163)."""
+
+    def test_folding_the_built_rows_is_folding_from_scratch(self):
+        diff = whole_diff(200, {30, 31, 90, 150})
+
+        for side_by_side in (False, True):
+            built = build_rows(diff, side_by_side=side_by_side, whole=True, headers="slim")
+            sides = whole_split_rows(diff, "slim") if side_by_side else (whole_rows(diff, "slim"),)
+            self.assertEqual(built.sides, tuple(sides))
+            self.assertEqual(list(built.stretches), stretches(sides[0]))
+
+            for folded in ([], [built.stretches[0].key], [s.key for s in built.stretches],
+                           [built.stretches[-1].key]):
+                rows, marks, partners = fold_built(built, folded)
+                expected = [fold(side, built.stretches, folded) for side in sides]
+                self.assertEqual(rows, tuple(r for r, _ in expected))
+                self.assertEqual(marks, expected[0][1])
+                self.assertEqual(partners, split_partners(*rows) if side_by_side
+                                 else (unified_partners(rows[0]),))
+
+    def test_the_hunks_view_has_no_stretches(self):
+        built = build_rows(DIFF, side_by_side=False, whole=False, headers="full")
+        self.assertEqual((built.sides, built.stretches), ((unified_rows(DIFF),), ()))
