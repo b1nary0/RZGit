@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.recent_repos import RecentRepos
-from tests.support import SignalRecorder, qt_app
+from tests.support import SignalRecorder, memory_settings, qt_app
 
 
 def repo(root, main=None):
@@ -129,7 +129,7 @@ class RecentReposTests(unittest.TestCase):
         self.assertEqual(recent.last_opened(self.tmp / "a"), 5.0)
 
     def test_without_settings_it_is_in_memory(self):
-        recent = RecentRepos()
+        recent = RecentRepos(memory_settings())
         recent.touch(repo(self.tmp / "a"))
         self.assertEqual(recent.repositories(), (self.tmp / "a",))
         self.assertEqual(self.reopen().repositories(), ())

@@ -52,7 +52,7 @@ class DiffPanelTests(unittest.TestCase):
         commit_file(self.repo, "b.txt", "b\n", "second")
         (self.repo / "a.txt").write_text("".join(f"LINE {n}\n" for n in range(300)))  # 600 rows
         (self.repo / "b.txt").write_text("B\n")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.session = self.ctx.session
         self.session.open(self.repo)
         wait_idle(self.session)
@@ -258,7 +258,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
         (self.repo / "a.txt").write_text(changed)
         (self.repo / "new.txt").write_text("one\ntwo\n")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.session = self.ctx.session
         self.session.open(self.repo)
         wait_idle(self.session)
@@ -700,7 +700,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         # Two changes, far apart: lines 30 and 70.
         changed = base.replace("line 30\n", "THIRTY\n").replace("line 70\n", "SEVENTY\n")
         (self.repo / "a.txt").write_text(changed)
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.actions = self.ctx.actions
         self.session = self.ctx.session
         self.session.open(self.repo)

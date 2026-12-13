@@ -274,10 +274,10 @@ class NewWorktreeDialog(QDialog):
 
 class WorktreeDialogs(QObject):
     def __init__(self, window: QWidget, session: RepoSession, actions: AppActions,
-                 reader: WorktreeReader | None, *,
+                 reader: WorktreeReader, *,
                  open_in_window: Callable[[str], object],
                  window_for: Callable[[str], QWidget | None],
-                 prefs: Preferences | None = None):
+                 prefs: Preferences):
         """``open_in_window``: show a worktree in a window of its own (§8.1).
         ``window_for``: the window showing a worktree, if any. ``prefs``: the
         terminal command setting's (§8.2)."""
@@ -300,7 +300,7 @@ class WorktreeDialogs(QObject):
 
     @property
     def worktrees(self) -> tuple[Worktree, ...]:
-        return self._reader.worktrees if self._reader is not None else ()
+        return self._reader.worktrees
 
     def _worktree(self, path: str) -> Worktree | None:
         return next((w for w in self.worktrees if w.path == path), None)
@@ -348,7 +348,7 @@ class WorktreeDialogs(QObject):
                     [(REMOVE, _Role.DestructiveRole)], warn=True) != REMOVE:
             return
 
-        state = self._reader.state(path) if self._reader is not None else None
+        state = self._reader.state(path)
         force = False
 
         if state is not None and state.changed and not worktree.missing:
@@ -409,8 +409,7 @@ class WorktreeDialogs(QObject):
         if command.kind not in WORKTREE_COMMANDS:
             return
 
-        if self._reader is not None:
-            self._reader.refresh()  # even without inotify (spec §4.4)
+        self._reader.refresh()  # even without inotify (spec §4.4)
 
         path = self._open_after.pop(command, None)
 
@@ -455,7 +454,7 @@ class WorktreeDialogs(QObject):
         return QDesktopServices.openUrl(url)
 
     def terminal(self) -> list[str] | None:
-        command = self._prefs.value(TERMINAL_COMMAND) if self._prefs is not None else ""
+        command = self._prefs.value(TERMINAL_COMMAND)
         return find_terminal(command=command)
 
     def start_detached(self, argv: list[str], folder: str) -> bool:

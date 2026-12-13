@@ -17,7 +17,6 @@ from PySide6.QtWidgets import QApplication, QStyle
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.column_prefs import ColumnPrefs
 from rzgit.core.commit_drafts import CommitDrafts
-from rzgit.core.file_saver import FileSaver
 from rzgit.core.preferences import Preferences
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.repo_session import RepoSession
@@ -65,19 +64,15 @@ class _Window:
 class AppWindows(QObject):
     def __init__(self, app: QApplication, settings: AppSettings, theme: ThemeManager,
                  drafts: CommitDrafts, columns: ColumnPrefs, sorts: SortPrefs,
-                 parent: QObject | None = None, *, prefs: Preferences | None = None,
-                 recent: RecentRepos | None = None, saver: SaveDialog | None = None,
-                 layouts: SavedLayouts | None = None, find: FindOptions | None = None):
+                 parent: QObject | None = None, *, prefs: Preferences,
+                 recent: RecentRepos, saver: SaveDialog, layouts: SavedLayouts,
+                 find: FindOptions):
         """``prefs``: the app's settings (§8.2); ``recent``: the repositories opened
         recently (§6.3); ``saver``: saving files (§8.3); ``layouts``: the saved layouts
-        (§6.3); ``find``: the find bars' toggles (§5.4). Each is in memory if not given
-        (tests)."""
+        (§6.3); ``find``: the find bars' toggles (§5.4). app.py makes one of each."""
         super().__init__(parent)
-        self._prefs = prefs if prefs is not None else Preferences(parent=self)
-        self._recent = recent if recent is not None else RecentRepos(parent=self)
-        self._saver = saver if saver is not None else SaveDialog(FileSaver(parent=self))
-        self._layouts = layouts if layouts is not None else SavedLayouts(parent=self)
-        self._find = find if find is not None else FindOptions()
+        self._prefs, self._recent, self._saver = prefs, recent, saver
+        self._layouts, self._find = layouts, find
         self._settings_window: SettingsWindow | None = None
         self._app = app
         self._settings = settings

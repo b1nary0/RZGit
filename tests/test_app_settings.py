@@ -100,6 +100,15 @@ class AppSettingsTests(unittest.TestCase):
         self.assertIsNone(again.last_repo)
         self.assertIsNone(again.layout)
 
+    def test_an_empty_json_value_removes_its_key(self):
+        """Nothing saved, rather than "[]" or "{}": the file holds only what was chosen."""
+        s = self.settings
+        s.saved_layouts, s.column_prefs, s.sort_prefs = [("A", {"version": 3})], {"x": {}}, {"x": {}}
+        s.recent_repos, s.save_folders, s.trusted_repos = [{"root": "/r"}], {"k": "/f"}, ["/r"]
+        s.saved_layouts, s.column_prefs, s.sort_prefs = [], {}, {}
+        s.recent_repos, s.save_folders, s.trusted_repos = [], {}, []
+        self.assertEqual(s._settings.allKeys(), [])
+
     def test_corrupt_layout_is_ignored_with_a_warning(self):
         self.path.write_text('[General]\nlayout="{not json"\n')
 

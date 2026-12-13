@@ -22,7 +22,7 @@ class PanelsMenuTests(unittest.TestCase):
         qt_app()
 
     def setUp(self):
-        self.host = LayoutHost(make_panel_context())
+        self.host = LayoutHost(make_panel_context(self))
         self.host.apply(DEFAULT_LAYOUT)
         self.menu = PanelsMenu(self.host)
         self.actions = {t.panel_id: a for t, a in zip(PANEL_TYPES, self.menu.actions())}

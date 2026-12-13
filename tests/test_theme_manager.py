@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QHeaderView, QLabel, QLineEdit, QListWidget, QMen
 from rzgit.ui.theme.app_theme import (DARK_CB_THEME, DARK_THEME, LIGHT_CB_THEME,
                                             LIGHT_THEME, FontKind)
 from rzgit.ui.theme.theme_manager import MONO_FAMILY, MONO_SIZE, ThemeManager, ThemeMode
-from tests.support import qt_app
+from tests.support import memory_settings, qt_app
 
 
 def _variant():
@@ -163,7 +163,7 @@ class MonoFontSettingTests(unittest.TestCase):
     def setUp(self):
         from rzgit.core.preferences import Preferences
         self.app = qt_app()
-        self.prefs = Preferences()
+        self.prefs = Preferences(memory_settings())
         self.prefs.set(MONO_SIZE, 13.0)
         self.manager = ThemeManager(self.app, mode=ThemeMode.LIGHT, prefs=self.prefs)
         self.addCleanup(lambda: shiboken6.delete(ThemeManager(self.app, LIGHT_THEME)))

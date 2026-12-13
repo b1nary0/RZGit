@@ -197,7 +197,7 @@ class RepositoryTextTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1\n", "first")
         self.name = "<img src=zero>.txt"
         (self.path / self.name).write_text("x\n")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
 
     def test_the_files_panel_tooltip_shows_the_name(self):

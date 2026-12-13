@@ -141,7 +141,6 @@ class SessionSearchTests(unittest.TestCase):
 
     def test_not_only_the_loaded_page(self):
         with mock.patch("rzgit.core.session_job.HISTORY_PAGE", 2):
-            self.session.close()
             self.session.open(self.path)
             wait_idle(self.session)
 
@@ -200,12 +199,11 @@ class SessionSearchTests(unittest.TestCase):
         self.assertEqual((result.search_id, result.commits, result.done), (search_id, ("a",), True))
         self.assertEqual(self.rec.values("error_occurred"), ["Unexpected error: a bug"])
 
-    def test_stop_and_close_emit_nothing_more(self):
+    def test_stop_and_open_emit_nothing_more(self):
         self.session.search_history([re.compile("odd")])
         self.session.search_history(None)  # stops it
         self.session.search_history([re.compile("even")])
-        self.session.close()
-        self.session.search_history([re.compile("odd")])  # no repo: nothing starts
+        self.session.open(self.path)  # stops it too
         QThread.msleep(200)
         self.app.processEvents()
         self.assertEqual(self.rec.values("history_matches_changed"), [])

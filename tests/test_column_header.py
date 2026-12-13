@@ -9,7 +9,7 @@ from rzgit.core.column_prefs import ColumnPrefs
 from rzgit.ui.theme.app_theme import DARK_THEME, LIGHT_THEME
 from rzgit.ui.widgets.column_header import (PADDING_X, RESET_WIDTHS, ColumnHeader,
                                                    short_label)
-from tests.support import click_column_label, drag_column_edge, qt_app
+from tests.support import click_column_label, drag_column_edge, memory_settings, qt_app
 
 LABELS = ("Message", "Branch", "Status")
 
@@ -22,7 +22,7 @@ class ColumnHeaderTests(unittest.TestCase):
         qt_app()
 
     def setUp(self):
-        self.prefs = ColumnPrefs()
+        self.prefs = ColumnPrefs(memory_settings())
         self.view, self.header = self.make_view()
 
     def make_view(self, **options) -> tuple[QTreeView, ColumnHeader]:
@@ -230,7 +230,7 @@ class ColumnWidthTests(unittest.TestCase):
         qt_app()
 
     def setUp(self):
-        self.prefs = ColumnPrefs()
+        self.prefs = ColumnPrefs(memory_settings())
         self.view, self.header = self.make_view()
         self.fitted = self.sizes()
 

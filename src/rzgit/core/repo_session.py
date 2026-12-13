@@ -10,12 +10,12 @@ job's work is ``run_job`` (``session_job.py``); what each command reloads is
 ``reloads()`` (``refresh.py``); each target the UI asks for is a ``RequestTarget``
 (``request_target.py``) (RZG-137).
 
-**Opening and closing.** A failed ``open()`` leaves the current repository open.
-A successful one forgets the stored values first, so every signal fires for the
-new repository even when its data equals the old one's, ``repo_changed`` first.
-``close()`` sends ``repo_changed(None)``, then empty data. Both drop the commands
-that haven't run (they were for the repository that was open), cancel a network
-command and stop a search.
+**Opening.** A failed ``open()`` leaves the current repository open. A successful
+one forgets the stored values first, so every signal fires for the new repository
+even when its data equals the old one's, ``repo_changed`` first. It drops the
+commands that haven't run (they were for the repository that was open), cancels a
+network command and stops a search. A session never goes back to no repository: a
+window shows one until it closes.
 
 **A job** merges the refreshes asked for while it waits, runs its commands, then
 loads its parts and emits them in ``PARTS`` order (``refresh.py``). It stops at the first part
@@ -51,7 +51,7 @@ dropped (``_generation``).
 **Asked-for targets** (the diff, a commit's files, its details): a request makes
 the target current, queues it on the same worker (so it is never read between two
 parts of a refresh), and its result is emitted after the job's parts, only when it
-differs. A newer request, ``open()`` and ``close()`` make older results stale;
+differs. A newer request and ``open()`` make older results stale;
 ``None`` clears the target. The diff is read again by every job that loads
 STATUS (a worktree or index target); a commit's files never change, so they
 aren't; its details are read again when a job's REFS or HEAD came out different
@@ -152,7 +152,7 @@ class RepoSession(QObject):
         self.trust_gate: TrustGate | None = None
         self.ask_trust: Ask | None = None
         self.trust_declined = False  # the last open() was one the user didn't trust
-        # Bumped by open() and close(); results of older jobs are dropped.
+        # Bumped by open(); results of older jobs are dropped.
         self._generation = 0
         self._pending = Refresh(0)  # parts waiting for the next job
         self._running = False
@@ -442,22 +442,6 @@ class RepoSession(QObject):
             self.refresh(load)
 
         return True
-
-    def close(self) -> None:
-        if self._repo is None:
-            return
-
-        self._repo = None
-        self._generation += 1
-        self._network.cancel()
-        self._search.stop()
-        self._pending = Refresh(0)
-        self._more_pending = False
-        self._forced = RESET
-        self._commands = []
-        self._drop_targets()
-        self.repo_changed.emit(None)
-        self._store_forced_as_empty()
 
     def shutdown(self) -> None:
         """Drop queued work and wait for the running git command (on quit)."""

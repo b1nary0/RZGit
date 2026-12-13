@@ -35,16 +35,8 @@ from rzgit.ui.panels.worktrees_panel import (
 )
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.widgets.column_header import ColumnHeader
-from tests.support import (
-    click_column_label,
-    commit_file,
-    git,
-    make_panel_context,
-    make_repo,
-    qt_app,
-    wait_idle,
-    wait_until,
-)
+from tests.support import (click_column_label, commit_file, git, make_panel_context, make_repo,
+                           memory_settings, qt_app, wait_idle, wait_until)
 
 WT = Worktree("/x/feature", "0123456789abcdef", "feature")
 
@@ -114,7 +106,7 @@ class WorktreesPanelTests(unittest.TestCase):
         git(self.main, "worktree", "add", "-q", "-b", "gone", str(self.tmp / "gone"))
         shutil.rmtree(self.tmp / "gone")
         (self.tmp / "feature" / "new.txt").write_text("n\n")
-        base = make_panel_context()
+        base = make_panel_context(self)
         self.session = base.session
         self.addCleanup(self.session.shutdown)
         self.session.open(self.tmp / "feature")  # this window shows "feature"
@@ -204,7 +196,7 @@ class WorktreesPanelTests(unittest.TestCase):
     def test_the_list_is_built_only_once_there_is_a_choice(self):
         single = make_repo(self.tmp / "single")
         commit_file(single, "a.txt", "1\n", "first")
-        base = make_panel_context()
+        base = make_panel_context(self)
         self.addCleanup(base.session.shutdown)
         base.session.open(single)
         wait_idle(base.session)
@@ -365,7 +357,7 @@ class WorktreesPanelTests(unittest.TestCase):
     def test_recently_used_is_the_default_this_window_s_worktree_first_then_main(self):
         """RZG-50: most recent first; never used last, in git's order."""
         self.assertEqual(self.panel.sort.order.key, "recent")
-        recent = RecentRepos(clock=itertools.count(1).__next__)
+        recent = RecentRepos(memory_settings(), clock=itertools.count(1).__next__)
         self.use(recent, "main")
         self.use(recent, "loose")
         self.use(recent, "feature")  # this window's: the most recent anyway
@@ -410,7 +402,7 @@ class WorktreesPanelTests(unittest.TestCase):
 
     def test_a_window_on_the_main_worktree_shows_it_once_first(self):
         """RZG-99: this window's worktree and the main one are the same row."""
-        session = make_panel_context().session
+        session = make_panel_context(self).session
         self.addCleanup(session.shutdown)
         session.open(self.main)
         wait_idle(session)
@@ -478,12 +470,12 @@ class WorktreesPanelTests(unittest.TestCase):
         self.settle()
         self.assertEqual(self.panel.selected_path(), str(self.tmp / "loose"))
 
-    def test_with_no_reader_it_says_so(self):
-        panel = WorktreesPanel(dataclasses.replace(self.ctx, worktrees=None))
+    def test_with_no_repository_it_says_so(self):
+        panel = WorktreesPanel(make_panel_context(self))  # a window before its first
         self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.ctx.session.shutdown)
         self.assertEqual(panel._placeholder.text(), NO_WORKTREES)
         self.assertTrue(panel._placeholder.isVisibleTo(panel))
-        self.assertFalse(panel.refresh_action.isEnabled())
         self.assertEqual(panel.header, "Worktrees")
         self.assertTrue(panel.collapsed)
 

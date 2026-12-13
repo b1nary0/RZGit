@@ -16,13 +16,14 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from PySide6.QtCore import QByteArray, QSettings
 
 from rzgit.git.repo import canonical_path
 
 log = logging.getLogger(__name__)
+_J = TypeVar("_J", dict[str, Any], list[Any])  # what AppSettings._json reads
 
 _LAST_REPO = "last_repo"
 _LAYOUT = "layout"
@@ -65,23 +66,12 @@ class AppSettings:
     @property
     def layout(self) -> dict[str, Any] | None:
         """The saved layout as ``layout_model.to_dict`` wrote it; ``None`` if
-        there is none or it isn't valid JSON (logged)."""
-        raw = self._str(_LAYOUT)
-
-        if not raw:
-            return None
-
-        try:
-            data = json.loads(raw)
-        except ValueError as exc:
-            log.warning("Saved layout isn't valid JSON (%s); ignoring it", exc)
-            return None
-
-        return data if isinstance(data, dict) else None
+        there is none or it isn't a JSON object (logged)."""
+        return self._json(_LAYOUT, dict, "Saved layout")
 
     @layout.setter
     def layout(self, data: dict[str, Any] | None) -> None:
-        self._set(_LAYOUT, None if data is None else json.dumps(data))
+        self._set_json(_LAYOUT, data)
 
     @property
     def layout_preset(self) -> str | None:
@@ -183,18 +173,7 @@ class AppSettings:
     def saved_layouts(self) -> list[tuple[str, dict[str, Any]]]:
         """The user's named layouts, in the order saved, as ``(name, layout dict)``
         (spec §6.3). Entries that aren't a name and an object are dropped (logged)."""
-        raw = self._str(_SAVED_LAYOUTS)
-
-        try:
-            data = json.loads(raw) if raw else []
-        except ValueError as exc:
-            log.warning("Saved layouts aren't valid JSON (%s); ignoring them", exc)
-            return []
-
-        if not isinstance(data, list):
-            log.warning("Saved layouts aren't a list; ignoring them")
-            return []
-
+        data = self._json(_SAVED_LAYOUTS, list, "Saved layouts") or []
         result = []
 
         for entry in data:
@@ -210,83 +189,49 @@ class AppSettings:
 
     @saved_layouts.setter
     def saved_layouts(self, layouts: list[tuple[str, dict[str, Any]]]) -> None:
-        self._set(_SAVED_LAYOUTS, json.dumps(
-            [{"name": name, "layout": layout} for name, layout in layouts]) if layouts else None)
+        self._set_json(_SAVED_LAYOUTS,
+                       [{"name": name, "layout": layout} for name, layout in layouts])
 
     @property
     def column_prefs(self) -> dict[str, dict[str, Any]]:
         """Each panel's column choices by panel id, as ``ColumnPrefs`` wrote them
         ({} if none, or not a JSON object; spec §6.3). ``ColumnPrefs`` checks the entries."""
-        raw = self._str(_COLUMN_PREFS)
-
-        try:
-            data = json.loads(raw) if raw else {}
-        except ValueError as exc:
-            log.warning("Saved column choices aren't valid JSON (%s); ignoring them", exc)
-            return {}
-
-        return data if isinstance(data, dict) else {}
+        return self._json(_COLUMN_PREFS, dict, "Saved column choices") or {}
 
     @column_prefs.setter
     def column_prefs(self, prefs: dict[str, dict[str, Any]]) -> None:
-        self._set(_COLUMN_PREFS, json.dumps(prefs) if prefs else None)
+        self._set_json(_COLUMN_PREFS, prefs)
 
     @property
     def sort_prefs(self) -> dict[str, dict[str, Any]]:
         """Each panel's sort order by panel id, as ``SortPrefs`` wrote it ({} if
         none, or not a JSON object; spec §6.3). ``SortPrefs`` checks the entries."""
-        raw = self._str(_SORT_PREFS)
-
-        try:
-            data = json.loads(raw) if raw else {}
-        except ValueError as exc:
-            log.warning("Saved sort orders aren't valid JSON (%s); ignoring them", exc)
-            return {}
-
-        return data if isinstance(data, dict) else {}
+        return self._json(_SORT_PREFS, dict, "Saved sort orders") or {}
 
     @sort_prefs.setter
     def sort_prefs(self, prefs: dict[str, dict[str, Any]]) -> None:
-        self._set(_SORT_PREFS, json.dumps(prefs) if prefs else None)
+        self._set_json(_SORT_PREFS, prefs)
 
     @property
     def recent_repos(self) -> list[Any]:
         """The recently opened worktrees, newest first, as ``RecentRepos`` wrote them
         ([] if none, or not a JSON list; spec §6.3). ``RecentRepos`` checks the entries."""
-        raw = self._str(_RECENT_REPOS)
-
-        try:
-            data = json.loads(raw) if raw else []
-        except ValueError as exc:
-            log.warning("Saved recent repositories aren't valid JSON (%s); ignoring them", exc)
-            return []
-
-        return data if isinstance(data, list) else []
+        return self._json(_RECENT_REPOS, list, "Saved recent repositories") or []
 
     @recent_repos.setter
     def recent_repos(self, entries: list[dict[str, Any]]) -> None:
-        self._set(_RECENT_REPOS, json.dumps(entries) if entries else None)
+        self._set_json(_RECENT_REPOS, entries)
 
     @property
     def save_folders(self) -> dict[str, str]:
         """The last folder of each kind of save, as ``FileSaver`` wrote them ({} if none,
         or not a JSON object of strings; spec §8.3)."""
-        raw = self._str(_SAVE_FOLDERS)
-
-        try:
-            data = json.loads(raw) if raw else {}
-        except ValueError as exc:
-            log.warning("Saved folders aren't valid JSON (%s); ignoring them", exc)
-            return {}
-
-        if not isinstance(data, dict):
-            return {}
-
+        data = self._json(_SAVE_FOLDERS, dict, "Saved folders") or {}
         return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
 
     @save_folders.setter
     def save_folders(self, folders: dict[str, str]) -> None:
-        self._set(_SAVE_FOLDERS, json.dumps(folders) if folders else None)
+        self._set_json(_SAVE_FOLDERS, folders)
 
     @property
     def trusted_repos(self) -> list[str]:
@@ -295,7 +240,7 @@ class AppSettings:
 
     @trusted_repos.setter
     def trusted_repos(self, paths: list[str]) -> None:
-        self._set(_TRUSTED_REPOS, json.dumps(paths) if paths else None)
+        self._set_json(_TRUSTED_REPOS, paths)
 
     @property
     def safe_directories(self) -> list[str]:
@@ -304,20 +249,38 @@ class AppSettings:
 
     @safe_directories.setter
     def safe_directories(self, paths: list[str]) -> None:
-        self._set(_SAFE_DIRECTORIES, json.dumps(paths) if paths else None)
+        self._set_json(_SAFE_DIRECTORIES, paths)
 
     def _paths(self, key: str) -> list[str]:
         """The JSON list of strings at ``key``; [] if none, or not one (a list that
         isn't valid trusts nothing)."""
+        data = self._json(key, list, f"Saved {key}") or []
+        return [p for p in data if isinstance(p, str)]
+
+    def _json(self, key: str, kind: type[_J], what: str) -> _J | None:
+        """The JSON value stored at ``key`` if it is a ``kind`` (a dict or a list);
+        None if nothing is stored, or it isn't valid JSON or a ``kind`` (logged as
+        ``what``). Callers check the entries."""
         raw = self._str(key)
 
-        try:
-            data = json.loads(raw) if raw else []
-        except ValueError as exc:
-            log.warning("Saved %s isn't valid JSON (%s); ignoring it", key, exc)
-            return []
+        if not raw:
+            return None
 
-        return [p for p in data if isinstance(p, str)] if isinstance(data, list) else []
+        try:
+            data = json.loads(raw)
+        except ValueError as exc:
+            log.warning("%s: not valid JSON (%s); ignoring it", what, exc)
+            return None
+
+        if not isinstance(data, kind):
+            log.warning("%s: not a JSON %s; ignoring it", what, kind.__name__)
+            return None
+
+        return data
+
+    def _set_json(self, key: str, value: dict[str, Any] | list[Any] | None) -> None:
+        """Store ``value`` as JSON at ``key``; an empty or None value removes it."""
+        self._set(key, json.dumps(value) if value else None)
 
     def pref(self, key: str) -> object | None:
         """The stored value of the setting ``key`` (spec §8.2), as QSettings gives it

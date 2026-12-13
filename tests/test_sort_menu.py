@@ -12,7 +12,7 @@ from rzgit.core.sort_prefs import SortPrefs
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.widgets.column_header import ColumnHeader
 from rzgit.ui.widgets.sort_menu import GROUP_BY, NO_GROUPS, REVERSED, SORT_BY, SortMenu
-from tests.support import click_column_label, qt_app
+from tests.support import click_column_label, memory_settings, qt_app
 
 SORTS = SortOptions((
     SortOption("age", "Age", column="Age"),
@@ -34,7 +34,7 @@ class SortMenuTests(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def setUp(self):
-        self.prefs = SortPrefs()
+        self.prefs = SortPrefs(memory_settings())
         self.owner = QWidget()
         self.addCleanup(self.owner.deleteLater)
         self.menu = self.make_menu()
@@ -50,7 +50,7 @@ class SortMenuTests(unittest.TestCase):
     def make_header(self) -> tuple[QTreeView, ColumnHeader]:
         view = QTreeView()
         self.addCleanup(lambda: shiboken6.isValid(view) and view.deleteLater())
-        header = ColumnHeader("stash", ColumnPrefs(), LIGHT_THEME)
+        header = ColumnHeader("stash", ColumnPrefs(memory_settings()), LIGHT_THEME)
         view.setHeader(header)
         model = QStandardItemModel(0, len(LABELS), view)
         model.setHorizontalHeaderLabels(LABELS)

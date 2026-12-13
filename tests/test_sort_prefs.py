@@ -5,7 +5,7 @@ from pathlib import Path
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.sort_options import SortOrder
 from rzgit.core.sort_prefs import SortPrefs
-from tests.support import qt_app
+from tests.support import memory_settings, qt_app
 
 
 class SortPrefsTests(unittest.TestCase):
@@ -26,7 +26,7 @@ class SortPrefsTests(unittest.TestCase):
         return SortPrefs(AppSettings(self.path))
 
     def test_none_until_chosen(self):
-        self.assertIsNone(SortPrefs().order("stash"))
+        self.assertIsNone(SortPrefs(memory_settings()).order("stash"))
         self.assertIsNone(SortPrefs(self.settings).order("stash"))
 
     def test_an_order_is_saved_at_once_and_read_back(self):

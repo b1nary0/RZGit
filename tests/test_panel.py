@@ -53,7 +53,7 @@ class PanelTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.repo = make_repo(Path(self._tmp.name) / "repo")
         commit_file(self.repo, "a.txt", "1", "first")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
 
     def tearDown(self):
         self.ctx.session.shutdown()
@@ -143,7 +143,7 @@ class HeaderActionsTests(unittest.TestCase):
         qt_app()
 
     def test_none_until_set_and_emits_only_on_change(self):
-        panel = BranchNamesPanel(make_panel_context())
+        panel = BranchNamesPanel(make_panel_context(self))
         self.assertEqual(panel.header_actions, ())
         changes = []
         panel.header_actions_changed.connect(lambda: changes.append(panel.header_actions))

@@ -22,9 +22,9 @@ from rzgit.ui.widgets.message_box import MessageBox
 
 
 class SaveDialog:
-    def __init__(self, saver: FileSaver | None = None):
-        """``saver``: the app's; one in memory if not given (tests)."""
-        self.saver = saver if saver is not None else FileSaver()
+    def __init__(self, saver: FileSaver):
+        """``saver``: the app's, which remembers each kind's folder (§8.3)."""
+        self.saver = saver
         self.saved = self.saver.saved  # (Path, origin) after each save
 
     def ask_and_save(self, parent: QWidget | None, data: str | bytes, *, kind: str,

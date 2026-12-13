@@ -434,10 +434,14 @@ class App:
         from rzgit.core.app_settings import AppSettings
         from rzgit.core.column_prefs import ColumnPrefs
         from rzgit.core.commit_drafts import CommitDrafts
+        from rzgit.core.file_saver import FileSaver
+        from rzgit.core.preferences import Preferences
         from rzgit.core.recent_repos import RecentRepos
         from rzgit.ui.layout.saved_layouts import SavedLayouts
         from rzgit.core.sort_prefs import SortPrefs
         from rzgit.ui.app_windows import AppWindows
+        from rzgit.ui.panels.find_query import FindOptions
+        from rzgit.ui.save_dialog import SaveDialog
         from rzgit.ui.theme.app_theme import LIGHT_THEME
         from rzgit.ui.theme.theme_manager import ThemeManager
 
@@ -447,8 +451,11 @@ class App:
         self.settings = AppSettings(self.settings_path)
         self.theme = ThemeManager(qapp, LIGHT_THEME)
         self.windows = AppWindows(qapp, self.settings, self.theme, CommitDrafts(folder / "drafts"),
-                                  ColumnPrefs(), SortPrefs(), recent=RecentRepos(self.settings),
-                                  layouts=SavedLayouts(self.settings))
+                                  ColumnPrefs(self.settings), SortPrefs(self.settings),
+                                  prefs=Preferences(self.settings),
+                                  recent=RecentRepos(self.settings),
+                                  saver=SaveDialog(FileSaver(self.settings)),
+                                  layouts=SavedLayouts(self.settings), find=FindOptions())
 
     def open(self, path: Path) -> Any:
         """A window on ``path``, active, once its first load and watch set are done."""

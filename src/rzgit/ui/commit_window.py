@@ -75,7 +75,7 @@ class CommitWindow(QWidget):
         ViewToggles.of(main.actions).apply(actions)
         session.error_occurred.connect(self._show_error)
         self.ctx = dataclasses.replace(main, session=session, selection=selection,
-                                       actions=actions, worktrees=None)
+                                       actions=actions)
         session.open(repo, load=Refresh(0))  # nothing but what the panels ask for
         selection.commit = commit
 

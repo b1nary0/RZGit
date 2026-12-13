@@ -7,7 +7,7 @@ from PySide6.QtCore import QCoreApplication, QEvent
 
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.ui.recent_repos_menu import RecentReposMenu, entry_labels, home_relative
-from tests.support import qt_app
+from tests.support import memory_settings, qt_app
 
 
 def texts(menu):
@@ -33,7 +33,7 @@ class RecentReposMenuTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name).resolve()
-        self.recent = RecentRepos()
+        self.recent = RecentRepos(memory_settings())
         self.here, self.new = [], []
         self.menu = RecentReposMenu(self.recent, self.here.append, self.new.append)
         self.addCleanup(self.menu.deleteLater)

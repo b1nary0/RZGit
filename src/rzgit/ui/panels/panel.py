@@ -22,7 +22,7 @@ What a panel asks of the layout, which it never sees:
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from PySide6.QtCore import Signal
@@ -59,11 +59,11 @@ class PanelContext:
     columns: ColumnPrefs  # each panel's column choices (ColumnHeader, spec §5.2)
     sorts: SortPrefs  # each panel's sort order (SortMenu, spec §5.1)
     vscode: VSCode  # the window's VS Code service (spec §8); a commit window shares it
-    worktrees: WorktreeReader | None = None  # the Worktrees window's (spec §4.4)
-    prefs: Preferences = field(default_factory=Preferences)  # the app's settings (§8.2)
-    recent: RecentRepos = field(default_factory=RecentRepos)  # opened recently (§6.3)
-    saver: SaveDialog = field(default_factory=SaveDialog)  # saving files (§8.3)
-    find: FindOptions = field(default_factory=FindOptions)  # the find bars' toggles (§5.4)
+    worktrees: WorktreeReader  # the window's worktrees (spec §4.4); a commit window shares it
+    prefs: Preferences  # the app's settings (§8.2)
+    recent: RecentRepos  # opened recently (§6.3)
+    saver: SaveDialog  # saving files (§8.3)
+    find: FindOptions  # the find bars' toggles (§5.4)
 
 
 class Panel(QWidget):

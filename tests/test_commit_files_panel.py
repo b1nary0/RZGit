@@ -27,7 +27,7 @@ class CommitFilesPanelTests(unittest.TestCase):
         git(self.repo, "mv", "old.txt", "new.txt")
         (self.repo / "a.txt").write_text("2")
         git(self.repo, "commit", "-qam", "third")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.session, self.selection = self.ctx.session, self.ctx.selection
         self.panel = CommitFilesPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)

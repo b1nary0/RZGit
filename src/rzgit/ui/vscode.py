@@ -28,7 +28,7 @@ NO_SYMBOL = "No symbol here."
 
 
 class VSCode(QObject):
-    def __init__(self, session: RepoSession, prefs: Preferences | None = None,
+    def __init__(self, session: RepoSession, prefs: Preferences,
                  env: Mapping[str, str] | None = None, parent: QObject | None = None):
         """``session``: the main window's (its worktree is the one VS Code opens);
         ``prefs``: the VS Code command setting's; ``env``: where the extension's

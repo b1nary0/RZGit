@@ -6,8 +6,9 @@ from unittest import mock
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QWidget
 
+from rzgit.core.file_saver import FileSaver
 from rzgit.ui.save_dialog import SaveDialog
-from tests.support import SignalRecorder, qt_app
+from tests.support import SignalRecorder, memory_settings, qt_app
 
 
 class SaveDialogTests(unittest.TestCase):
@@ -21,7 +22,7 @@ class SaveDialogTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.dir = Path(self._tmp.name)
-        self.dialog = SaveDialog()
+        self.dialog = SaveDialog(FileSaver(memory_settings()))
         self.parent = QWidget()
         self.addCleanup(self.parent.deleteLater)
         self.asked: list[tuple[str, Path, str]] = []

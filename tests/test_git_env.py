@@ -75,7 +75,7 @@ class ReadsRunNothingTests(MarkerCase):
         self.addCleanup(session.shutdown)
         self.assertTrue(session.open(self.path))
         wait_idle(session)
-        session.close()
+        session.shutdown()
         self.assertFalse(self.ran("fsmonitor"))
         # The same config runs it in a terminal: the attack is real.
         subprocess.run(["git", "status"], cwd=self.path, capture_output=True, check=True)

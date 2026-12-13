@@ -33,7 +33,7 @@ class LayoutMenuTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.settings = AppSettings(Path(tmp.name) / "settings.ini")
-        self.host = LayoutHost(make_panel_context())
+        self.host = LayoutHost(make_panel_context(self))
         self.host.apply(DEFAULT_LAYOUT)
         self.layouts = SavedLayouts(self.settings)
         self.menu = LayoutMenu(self.host, self.layouts)

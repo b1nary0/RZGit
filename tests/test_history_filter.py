@@ -36,7 +36,7 @@ class HistoryFilterTests(unittest.TestCase):
         for n in range(1, 7):
             commit_file(self.repo, "a.txt", str(n), f"{'odd' if n % 2 else 'even'} {n}")
 
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
@@ -248,7 +248,7 @@ class HistoryFilterRestoreTests(unittest.TestCase):
         page = mock.patch("rzgit.core.session_job.HISTORY_PAGE", 3)
         page.start()
         self.addCleanup(page.stop)
-        self.ctx = ctx = make_panel_context()
+        self.ctx = ctx = make_panel_context(self)
         self.addCleanup(ctx.session.shutdown)
         self.panel = panel = HistoryPanel(ctx)
         self.addCleanup(panel.deleteLater)

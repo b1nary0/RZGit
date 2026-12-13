@@ -5,7 +5,7 @@ from pathlib import Path
 from rzgit.core import preferences
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.preferences import Preferences, Setting, declare, declared
-from tests.support import SignalRecorder, qt_app
+from tests.support import SignalRecorder, memory_settings, qt_app
 
 COUNT = Setting("test/count", 20, "Count", minimum=4, maximum=100)
 RATIO = Setting("test/ratio", 0.0, "Ratio", minimum=0.0, maximum=10.0)
@@ -131,6 +131,6 @@ class PreferencesTests(unittest.TestCase):
         self.assertEqual(self.changes.args(), [("test/count", 20), ("test/on", False)])
 
     def test_in_memory_without_settings(self):
-        prefs = Preferences()
+        prefs = Preferences(memory_settings())
         prefs.set(COUNT, 50)
         self.assertEqual(prefs.value(COUNT), 50)

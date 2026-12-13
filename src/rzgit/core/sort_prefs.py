@@ -22,12 +22,12 @@ _GROUP = "group"
 
 
 class SortPrefs:
-    def __init__(self, settings: AppSettings | None = None):
-        """``settings``: where the orders are saved; None keeps them in memory (tests)."""
+    def __init__(self, settings: AppSettings):
+        """``settings``: where the orders are saved."""
         self._settings = settings
         self._orders: dict[str, SortOrder] = {}
 
-        for panel_id, entry in (settings.sort_prefs if settings is not None else {}).items():
+        for panel_id, entry in settings.sort_prefs.items():
             by = entry.get(_BY) if isinstance(entry, dict) else None
             reversed_ = entry.get(_REVERSED, False) if isinstance(entry, dict) else None
             group = entry.get(_GROUP) if isinstance(entry, dict) else None
@@ -53,8 +53,7 @@ class SortPrefs:
         else:
             self._orders[panel_id] = order
 
-        if self._settings is not None:
-            self._settings.sort_prefs = self._as_dict()
+        self._settings.sort_prefs = self._as_dict()
 
     def _as_dict(self) -> dict[str, dict[str, Any]]:
         return {panel_id: {_BY: o.key, _REVERSED: o.reversed}

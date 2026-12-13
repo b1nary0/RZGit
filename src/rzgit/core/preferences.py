@@ -123,15 +123,15 @@ def declared() -> tuple[Setting[Any], ...]:
 class Preferences(QObject):
     changed = Signal(str, object)  # key, the new value
 
-    def __init__(self, settings: AppSettings | None = None, parent: QObject | None = None):
-        """``settings``: where values are saved; None keeps them in memory (tests)."""
+    def __init__(self, settings: AppSettings, parent: QObject | None = None):
+        """``settings``: where values are saved."""
         super().__init__(parent)
         self._settings = settings
         self._values: dict[str, Value] = {}
 
     def value(self, setting: Setting[T]) -> T:
         if setting.key not in self._values:
-            raw = self._settings.pref(setting.key) if self._settings is not None else None
+            raw = self._settings.pref(setting.key)
             value = setting.check(raw) if raw is not None else setting.default
 
             if value is None:
@@ -157,8 +157,7 @@ class Preferences(QObject):
 
         self._values[setting.key] = checked
 
-        if self._settings is not None:
-            self._settings.set_pref(setting.key, None if checked == setting.default else checked)
+        self._settings.set_pref(setting.key, None if checked == setting.default else checked)
 
         self.changed.emit(setting.key, checked)
 

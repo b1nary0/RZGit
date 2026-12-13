@@ -10,7 +10,7 @@ from PySide6.QtGui import QAction, QKeySequence, QShortcut
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.ui.main_window import MainWindow
-from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
+from tests.support import commit_file, git, make_main_window, make_repo, qt_app, wait_idle
 
 GUIDE = Path(__file__).resolve().parents[1] / "docs" / "USAGE.md"
 TABLE_HEADING = "## Keyboard shortcuts"
@@ -73,7 +73,7 @@ class ShortcutTableTests(unittest.TestCase):
         commit_file(repo, "a.txt", "a\n", "first")
         (repo / "a.txt").write_text("b\n")
         git(repo, "add", "a.txt")
-        window = MainWindow(make_panel_context(), AppSettings(self.tmp / "settings.ini"))
+        window = make_main_window(self, AppSettings(self.tmp / "settings.ini"))
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.session.shutdown)
         window.show()
@@ -117,7 +117,7 @@ class ShortcutTableTests(unittest.TestCase):
             self.assertTrue(where, f"{key}: no 'Where it works'")
 
     def test_standard_keys_follow_the_desktop(self):
-        window = MainWindow(make_panel_context(), AppSettings(self.tmp / "settings.ini"))
+        window = make_main_window(self, AppSettings(self.tmp / "settings.ini"))
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.session.shutdown)
         self.assertEqual(window.ctx.actions.quit.shortcuts(),

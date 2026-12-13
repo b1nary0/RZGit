@@ -12,9 +12,7 @@ from rzgit.core.app_settings import AppSettings
 from rzgit.core.column_prefs import ColumnPrefs
 from rzgit.core.commit_drafts import CommitDrafts
 from rzgit.core.recent_repos import RecentRepos
-from rzgit.core.sort_prefs import SortPrefs
 from rzgit.ui.app_actions import WorktreeOp
-from rzgit.ui.app_windows import AppWindows
 from rzgit.ui.layout.layout_model import Area, to_dict
 from rzgit.ui.layout.layout_menu import LayoutMenu
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT
@@ -23,7 +21,8 @@ from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.worktree_dialogs import REMOVE, NewWorktree
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
-from tests.support import commit_file, git, make_repo, qt_app, request_signals, wait_idle, wait_until
+from tests.support import (commit_file, git, make_app_windows, make_repo, qt_app, request_signals,
+                           wait_idle, wait_until)
 
 # A screen area wide enough that half of it is more than a window's minimum width
 # (the Controls panel's buttons need more than half of the 800 px offscreen screen).
@@ -44,12 +43,12 @@ class AppWindowsTests(unittest.TestCase):
         self.settings = AppSettings(self.tmp / "settings.ini")
         self.theme = ThemeManager(self.app, LIGHT_THEME)
         self.drafts = CommitDrafts(self.tmp / "drafts")
-        self.columns = ColumnPrefs()
-        self.recent = RecentRepos(clock=itertools.count(1).__next__)
+        self.columns = ColumnPrefs(self.settings)
+        self.recent = RecentRepos(self.settings, clock=itertools.count(1).__next__)
         self.layouts = SavedLayouts(self.settings)
-        self.windows = AppWindows(self.app, self.settings, self.theme, self.drafts,
-                                  self.columns, SortPrefs(), recent=self.recent,
-                                  layouts=self.layouts)
+        self.windows = make_app_windows(self.settings, self.theme, drafts=self.drafts,
+                                        columns=self.columns, recent=self.recent,
+                                        layouts=self.layouts)
         self.addCleanup(self.close_all)
         self.one = self.repo("one")
         self.two = self.repo("two")

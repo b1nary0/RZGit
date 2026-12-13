@@ -4,7 +4,7 @@ from pathlib import Path
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.column_prefs import ColumnPrefs
-from tests.support import qt_app
+from tests.support import memory_settings, qt_app
 
 
 class ColumnPrefsTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class ColumnPrefsTests(unittest.TestCase):
         return ColumnPrefs(AppSettings(self.path))
 
     def test_nothing_hidden_by_default(self):
-        self.assertEqual(ColumnPrefs().hidden("stash"), frozenset())
+        self.assertEqual(ColumnPrefs(memory_settings()).hidden("stash"), frozenset())
 
     def test_columns_hidden_at_first_until_the_user_chooses(self):
         """RZG-48: Worktrees' Branch and Path start hidden (spec §5.2)."""
@@ -42,7 +42,7 @@ class ColumnPrefsTests(unittest.TestCase):
         self.assertEqual(self.settings.column_prefs, {"worktrees": {"hidden": []}})
 
     def test_hidden_columns_are_kept_per_panel(self):
-        prefs = ColumnPrefs()
+        prefs = ColumnPrefs(memory_settings())
         prefs.set_hidden("stash", "Branch", True)
         prefs.set_hidden("history", "Author", True)
         self.assertEqual(prefs.hidden("stash"), {"Branch"})

@@ -23,11 +23,11 @@ from rzgit.core.app_settings import AppSettings
 class FileSaver(QObject):
     saved = Signal(object, object)  # Path, origin (what the caller passed: the widget that asked)
 
-    def __init__(self, settings: AppSettings | None = None, parent: QObject | None = None):
-        """``settings``: where the folders are kept; in memory if not given (tests)."""
+    def __init__(self, settings: AppSettings, parent: QObject | None = None):
+        """``settings``: where the folders are kept."""
         super().__init__(parent)
         self._settings = settings
-        self._folders: dict[str, str] = settings.save_folders if settings is not None else {}
+        self._folders: dict[str, str] = settings.save_folders
 
     # ---- folders -----------------------------------------------------------------
 
@@ -39,8 +39,7 @@ class FileSaver(QObject):
     def remember(self, kind: str, folder: str | Path) -> None:
         self._folders[kind] = str(folder)
 
-        if self._settings is not None:
-            self._settings.save_folders = dict(self._folders)
+        self._settings.save_folders = dict(self._folders)
 
     # ---- saving ------------------------------------------------------------------
 

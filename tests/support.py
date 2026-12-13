@@ -1,4 +1,11 @@
-"""Shared test helpers (spec §10)."""
+"""Shared test helpers, and the tests' composition root (spec §10).
+
+Tests build the app's objects the way app.py and AppWindows do, with every
+collaborator given: ``memory_settings()`` stands for the user's settings,
+``scratch_folder()`` for the app's data folder, ``make_panel_context(self)`` for a
+window's context and ``make_main_window()`` with ``FakeWindows`` for a main window
+on its own. No class in ``src/`` has a mode only tests use.
+"""
 
 from __future__ import annotations
 
@@ -18,10 +25,31 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QApplication
 
+    import unittest
+
+    from rzgit.core.app_settings import AppSettings
     from rzgit.core.repo_session import RepoSession
     from rzgit.ui.layout.layout_model import LayoutNode, LayoutState
     from rzgit.ui.panels.diff_rows import DiffRow
+    from rzgit.ui.main_window import MainWindow
     from rzgit.ui.panels.panel import PanelContext
+
+
+# Removed when the test run ends; every scratch folder is a fresh one inside it.
+_SCRATCH = tempfile.TemporaryDirectory(prefix="rzgit-tests-")
+
+
+def scratch_folder() -> Path:
+    """A fresh, empty folder for one test's files, removed when the run ends."""
+    return Path(tempfile.mkdtemp(dir=_SCRATCH.name))
+
+
+def memory_settings() -> AppSettings:
+    """A real AppSettings on an INI file of its own in a fresh scratch folder: what
+    tests pass where the app passes the user's settings. No two calls share one."""
+    from rzgit.core.app_settings import AppSettings
+
+    return AppSettings(scratch_folder() / "settings.ini")
 
 
 def qt_app() -> QApplication:
@@ -284,36 +312,112 @@ def amend_yes(_last, _parent) -> bool:
     return True
 
 
-def make_panel_context() -> PanelContext:
-    """A PanelContext with a fresh session (no repo open), the light theme and
-    commit drafts, column choices, sort orders and settings kept in memory, and
-    the window's VS Code service on that session."""
+def make_panel_context(test: unittest.TestCase,
+                       settings: AppSettings | None = None) -> PanelContext:
+    """A window's PanelContext, built as AppWindows builds one: a fresh session (no
+    repository open), the light theme, and the app's objects on ``settings`` (a fresh
+    ``memory_settings()`` if None) with the drafts in a scratch folder. The worktree
+    reader is shut down when ``test`` ends (it holds an inotify instance)."""
     from rzgit.core.column_prefs import ColumnPrefs
     from rzgit.core.commit_drafts import CommitDrafts
+    from rzgit.core.file_saver import FileSaver
     from rzgit.core.preferences import Preferences
+    from rzgit.core.recent_repos import RecentRepos
     from rzgit.core.repo_session import RepoSession
     from rzgit.core.selection import Selection
     from rzgit.core.sort_prefs import SortPrefs
+    from rzgit.core.worktree_reader import WorktreeReader
     from rzgit.ui.app_actions import AppActions
+    from rzgit.ui.panels.find_query import FindOptions
     from rzgit.ui.panels.panel import PanelContext
+    from rzgit.ui.save_dialog import SaveDialog
     from rzgit.ui.theme.app_theme import LIGHT_THEME
     from rzgit.ui.theme.theme_manager import ThemeManager
     from rzgit.ui.vscode import VSCode
 
+    settings = settings if settings is not None else memory_settings()
     session = RepoSession()
     selection = Selection(session)
-    prefs = Preferences()
+    prefs = Preferences(settings)
+    worktrees = WorktreeReader(session)
+    test.addCleanup(worktrees.shutdown)
     return PanelContext(
         session=session,
         selection=selection,
         theme=ThemeManager(qt_app(), LIGHT_THEME),
         actions=AppActions(session, selection, confirm_amend=amend_yes),
-        drafts=CommitDrafts(),
-        columns=ColumnPrefs(),
-        sorts=SortPrefs(),
+        drafts=CommitDrafts(scratch_folder() / "drafts"),
+        columns=ColumnPrefs(settings),
+        sorts=SortPrefs(settings),
         vscode=VSCode(session, prefs),
+        worktrees=worktrees,
         prefs=prefs,
+        recent=RecentRepos(settings),
+        saver=SaveDialog(FileSaver(settings)),
+        find=FindOptions(),
     )
+
+
+def make_app_windows(settings: AppSettings, theme, **objects):
+    """AppWindows as app.py makes it: every app-wide object on ``settings``, the
+    drafts in a scratch folder. ``objects`` replaces any of them by its keyword
+    (``drafts``, ``columns``, ``sorts``, ``prefs``, ``recent``, ``saver``, ``layouts``,
+    ``find``), for a test that holds its own."""
+    from rzgit.core.column_prefs import ColumnPrefs
+    from rzgit.core.commit_drafts import CommitDrafts
+    from rzgit.core.file_saver import FileSaver
+    from rzgit.core.preferences import Preferences
+    from rzgit.core.recent_repos import RecentRepos
+    from rzgit.core.sort_prefs import SortPrefs
+    from rzgit.ui.app_windows import AppWindows
+    from rzgit.ui.layout.saved_layouts import SavedLayouts
+    from rzgit.ui.panels.find_query import FindOptions
+    from rzgit.ui.save_dialog import SaveDialog
+
+    made = {"drafts": lambda: CommitDrafts(scratch_folder() / "drafts"),
+            "columns": lambda: ColumnPrefs(settings), "sorts": lambda: SortPrefs(settings),
+            "prefs": lambda: Preferences(settings), "recent": lambda: RecentRepos(settings),
+            "saver": lambda: SaveDialog(FileSaver(settings)),
+            "layouts": lambda: SavedLayouts(settings), "find": FindOptions}
+    unknown = set(objects) - set(made)
+    assert not unknown, f"not an AppWindows object: {unknown}"
+    o = {name: objects[name] if name in objects else make() for name, make in made.items()}
+    return AppWindows(qt_app(), settings, theme, o["drafts"], o["columns"], o["sorts"],
+                      prefs=o["prefs"], recent=o["recent"], saver=o["saver"],
+                      layouts=o["layouts"], find=o["find"])
+
+
+class FakeWindows:
+    """The app's windows (``AppWindows``) for a main window on its own: no other
+    window is open, so a repository opens in the window that asked, and the
+    Settings window is only counted."""
+
+    def __init__(self) -> None:
+        self.settings_shown = 0
+
+    def window_for(self, root: str | Path) -> MainWindow | None:
+        return None
+
+    def open(self, path: str | Path, *,
+             from_window: MainWindow | None = None) -> MainWindow | None:
+        assert from_window is not None, "only a window opens through FakeWindows"
+        return from_window if from_window.open_repo(path) else None
+
+    def show_settings(self) -> None:
+        self.settings_shown += 1
+
+
+def make_main_window(test: unittest.TestCase, settings: AppSettings | None = None,
+                     ctx: PanelContext | None = None, **kwargs) -> MainWindow:
+    """A main window on its own, as AppWindows makes one: on ``settings`` (a fresh
+    ``memory_settings()`` if None) and ``ctx`` (``make_panel_context`` on the same
+    settings if None), with ``FakeWindows`` and saved layouts in ``settings``."""
+    from rzgit.ui.layout.saved_layouts import SavedLayouts
+    from rzgit.ui.main_window import MainWindow
+
+    settings = settings if settings is not None else memory_settings()
+    ctx = ctx if ctx is not None else make_panel_context(test, settings)
+    return MainWindow(ctx, settings, FakeWindows(), layouts=SavedLayouts(settings), **kwargs)
 
 
 def record_vscode(test, vscode, *, problem: str | None = None,

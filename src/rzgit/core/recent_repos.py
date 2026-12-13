@@ -38,13 +38,13 @@ class RecentRepos(QObject):
     changed = Signal()
     LIMIT = 10  # main repositories listed and kept
 
-    def __init__(self, settings: AppSettings | None = None, parent: QObject | None = None,
+    def __init__(self, settings: AppSettings, parent: QObject | None = None,
                  *, clock: Callable[[], float] = time.time):
-        """``settings``: where the list is saved; in memory if not given (tests)."""
+        """``settings``: where the list is saved."""
         super().__init__(parent)
         self._settings = settings
         self._clock = clock
-        self._entries: list[_Entry] = self._load(settings) if settings is not None else []
+        self._entries: list[_Entry] = self._load(settings)
 
     # ---- reading ---------------------------------------------------------------
 
@@ -86,10 +86,9 @@ class RecentRepos(QObject):
         mains = set(self.repositories())
         self._entries = [e for e in self._entries if e.main in mains]
 
-        if self._settings is not None:
-            self._settings.recent_repos = [
-                {"root": str(e.root), "main": str(e.main), "opened": e.opened}
-                for e in self._entries]
+        self._settings.recent_repos = [
+            {"root": str(e.root), "main": str(e.main), "opened": e.opened}
+            for e in self._entries]
 
         self.changed.emit()
 

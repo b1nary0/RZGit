@@ -14,22 +14,23 @@ from PySide6.QtCore import QCoreApplication, QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from rzgit.core.app_settings import AppSettings
-from rzgit.core.column_prefs import ColumnPrefs
-from rzgit.core.commit_drafts import CommitDrafts
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.repo_session import RepoSession
-from rzgit.core.sort_prefs import SortPrefs
 from rzgit.core.trust_gate import TrustGate, TrustRequest
 from rzgit.git import repo as repo_module
 from rzgit.git.repo import GitError, Repo, canonical_path
 from rzgit.git.repo_trust import Risk
-from rzgit.ui.app_windows import AppWindows
-from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.trust_dialog import TrustDialog
 from rzgit.ui.widgets.message_box import MessageBox
-from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle
+from tests.support import (SignalRecorder,
+                           commit_file,
+                           git,
+                           make_app_windows,
+                           make_repo,
+                           qt_app,
+                           wait_idle)
 
 OTHER_OWNER = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
 
@@ -236,10 +237,9 @@ class RoutesTest(GateCase):
 
     def setUp(self):
         super().setUp()
-        self.windows = AppWindows(self.app, self.settings, ThemeManager(self.app, LIGHT_THEME),
-                                  CommitDrafts(self.tmp / "drafts"), ColumnPrefs(), SortPrefs(),
-                                  recent=RecentRepos(clock=itertools.count(1).__next__),
-                                  layouts=SavedLayouts(self.settings))
+        self.windows = make_app_windows(
+            self.settings, ThemeManager(self.app, LIGHT_THEME),
+            recent=RecentRepos(self.settings, clock=itertools.count(1).__next__))
         self.addCleanup(self.close_all)
         patcher = mock.patch.object(TrustDialog, "ask", side_effect=self.answer)
         self.dialog = patcher.start()

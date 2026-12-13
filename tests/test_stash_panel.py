@@ -51,7 +51,7 @@ class StashPanelTests(unittest.TestCase):
         git(self.repo, "switch", "-q", "-c", "side")
         (self.repo / "new.txt").write_text("new\n")
         git(self.repo, "stash", "push", "-q", "-u", "-m", "newer")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.session, self.selection = self.ctx.session, self.ctx.selection
         self.panel = StashPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
@@ -208,7 +208,7 @@ class StashSortTests(unittest.TestCase):
         git(self.repo, "switch", "-q", "main")
         (self.repo / "a.txt").write_text("3\n")
         self.stash("zulu", timedelta(hours=1))  # newer, on main
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.session = self.ctx.session
         self.addCleanup(self.session.shutdown)
         self.panel = StashPanel(self.ctx)

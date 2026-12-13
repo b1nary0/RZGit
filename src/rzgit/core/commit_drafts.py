@@ -13,8 +13,7 @@ put back an older copy of one.
 A file is named by the SHA-1 of its key, the root's ``canonical_path`` (so every
 path to one repository finds one draft), and holds ``{"root", "text"}``. One that
 can't be read or names another root reads as no draft. A draft whose folder is
-gone is kept: it may be on a drive not mounted now. Without a folder (tests) drafts
-are kept in memory.
+gone is kept: it may be on a drive not mounted now.
 """
 
 from __future__ import annotations
@@ -40,10 +39,9 @@ def drafts_folder() -> Path:
 
 
 class CommitDrafts:
-    def __init__(self, folder: str | Path | None = None):
-        """``folder``: where the draft files are; None keeps drafts in memory (tests)."""
-        self._folder = Path(folder) if folder is not None else None
-        self._memory: dict[str, str] = {}
+    def __init__(self, folder: str | Path):
+        """``folder``: where the draft files are (made when the first is written)."""
+        self._folder = Path(folder)
 
     @staticmethod
     def _key(root: str | Path) -> str:
@@ -51,7 +49,6 @@ class CommitDrafts:
         return str(canonical_path(root))
 
     def _file(self, key: str) -> Path:
-        assert self._folder is not None
         # surrogateescape: a folder name that isn't UTF-8 (spec §4.1, "Output decoding")
         raw = key.encode("utf-8", "surrogateescape")
         return self._folder / (hashlib.sha1(raw).hexdigest() + ".json")
@@ -59,9 +56,6 @@ class CommitDrafts:
     def get(self, root: str | Path) -> str:
         """The draft for the repository at ``root`` ("" if none)."""
         key = self._key(root)
-
-        if self._folder is None:
-            return self._memory.get(key, "")
 
         path = self._file(key)
 
@@ -95,14 +89,6 @@ class CommitDrafts:
 
     def _write(self, key: str, text: str) -> None:
         """Replace the file of ``key`` with ``text``, or delete it for a blank text."""
-        if self._folder is None:
-            if text.strip():
-                self._memory[key] = text
-            else:
-                self._memory.pop(key, None)
-
-            return
-
         path = self._file(key)
 
         if not text.strip():

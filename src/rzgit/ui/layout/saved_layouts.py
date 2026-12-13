@@ -22,12 +22,11 @@ Layout = dict[str, Any]  # to_dict of a LayoutState
 class SavedLayouts(QObject):
     changed = Signal()
 
-    def __init__(self, settings: AppSettings | None = None, parent: QObject | None = None):
-        """``settings``: where the list is saved; in memory if not given (tests)."""
+    def __init__(self, settings: AppSettings, parent: QObject | None = None):
+        """``settings``: where the list is saved."""
         super().__init__(parent)
         self._settings = settings
-        self._entries: list[tuple[str, Layout]] = (
-            settings.saved_layouts if settings is not None else [])
+        self._entries: list[tuple[str, Layout]] = settings.saved_layouts
 
     # ---- reading ---------------------------------------------------------------
 
@@ -112,7 +111,6 @@ class SavedLayouts(QObject):
                     None)
 
     def _save(self) -> None:
-        if self._settings is not None:
-            self._settings.saved_layouts = list(self._entries)
+        self._settings.saved_layouts = list(self._entries)
 
         self.changed.emit()

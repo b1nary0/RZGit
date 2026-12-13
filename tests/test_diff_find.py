@@ -42,7 +42,7 @@ class DiffFindTests(unittest.TestCase):
             base.replace("line 30\n", "Needle thirty\n")
                 .replace("line 70\n", "needle SEVENTY needle\n"))
         (self.repo / "b.txt").write_text("needle B\n")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.actions = self.ctx.actions
         self.session = self.ctx.session
         self.session.open(self.repo)

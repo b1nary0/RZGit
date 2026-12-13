@@ -23,7 +23,7 @@ class PanelFrameTests(unittest.TestCase):
         cls.app = qt_app()
 
     def setUp(self):
-        self.panel = FilesLikePanel(make_panel_context())
+        self.panel = FilesLikePanel(make_panel_context(self))
 
     def test_header_shows_title_and_panel_sits_below_it(self):
         frame = PanelFrame(self.panel, Surface.SIDEBAR)
@@ -72,7 +72,7 @@ class HeaderMenuTests(unittest.TestCase):
         cls.app = qt_app()
 
     def setUp(self):
-        self.panel = FilesLikePanel(make_panel_context())
+        self.panel = FilesLikePanel(make_panel_context(self))
         self.frame = PanelFrame(self.panel, Surface.SIDEBAR)
         self.frame.resize(300, 200)
         self.frame.show()

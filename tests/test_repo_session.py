@@ -115,25 +115,6 @@ class RepoSessionTests(unittest.TestCase):
         self.assertEqual(self.session.status, ())
         self.assertIsNone(self.session.commit_count)  # not the old repo's count
 
-    # ---- close ----------------------------------------------------------
-
-    def test_close_empties_everything(self):
-        self.open_and_clear()
-        self.session.close()
-        self.assertEqual(self.rec.names(), ["repo_changed", *DATA_SIGNALS])
-        self.assertIsNone(self.rec.values("repo_changed")[0])
-        s = self.session
-        self.assertIsNone(s.repo)
-        self.assertIsNone(s.head)
-        self.assertEqual((s.branches, s.history, s.status), ((), (), ()))
-
-    def test_close_forgets_head_sha(self):
-        self.open_and_clear()
-        self.assertIsNotNone(self.session.head_sha)
-        self.session.close()
-        self.assertIsNone(self.session.head_sha)
-        self.assertEqual(self.rec.values("head_sha_changed"), [None])
-
     # ---- HEAD: branch and sha (spec §4.1) -------------------------------
 
     def test_head_sha_is_heads_commit(self):
@@ -174,10 +155,6 @@ class RepoSessionTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertEqual(self.rec.names(), ["head_sha_changed"])
         self.assertEqual(self.session.head_sha, git(self.path, "rev-parse", "HEAD").strip())
-
-    def test_close_without_repo_does_nothing(self):
-        self.session.close()
-        self.assertEqual(self.rec.events, [])
 
     # ---- refresh --------------------------------------------------------
 
@@ -259,7 +236,10 @@ class RepoSessionTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertEqual(self.session.workspace_files,
                          ("loose.code-workspace", "tools/x.code-workspace"))
-        self.session.close()
+        other = make_repo(self.tmp / "other")
+        commit_file(other, "b.txt", "1", "other first")
+        self.session.open(other)
+        wait_idle(self.session)
         self.assertEqual(self.session.workspace_files, ())
 
     def test_refresh_without_repo_does_nothing(self):
@@ -337,13 +317,6 @@ class RepoSessionTests(unittest.TestCase):
         self.assertEqual([[c.subject for c in h] for h in histories], [["other first"]])
         self.assertEqual(self.rec.names().count("repo_changed"), 2)
 
-    def test_close_mid_load_drops_the_results(self):
-        self.session.open(self.path)
-        self.session.close()
-        wait_idle(self.session)
-        self.assertEqual(self.rec.names(), ["repo_changed", "repo_changed", *DATA_SIGNALS])
-        self.assertEqual(self.session.history, ())
-
     def test_unexpected_exception_is_reported_and_not_left_busy(self):
         self.open_and_clear()
 
@@ -401,12 +374,10 @@ class RepoSessionTests(unittest.TestCase):
         self.assertEqual(seen_when_counting, [["repo_changed", *DATA_SIGNALS[:-1]]])
         self.assertEqual(self.session.commit_count, 1)
 
-    def test_count_is_none_until_counted_and_after_close(self):
+    def test_count_is_none_until_counted(self):
         self.assertIsNone(self.session.commit_count)
         self.open_and_clear()
         self.assertEqual(self.session.commit_count, 1)
-        self.session.close()
-        self.assertIsNone(self.session.commit_count)
 
     def test_count_follows_new_commits(self):
         self.open_and_clear()
@@ -627,12 +598,6 @@ class HistoryPagingTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertEqual(self.subjects(), ["o5", "o4"])
         self.assertFalse(self.session.history_complete)
-
-    def test_close_marks_history_complete(self):
-        self.open()
-        self.session.close()
-        self.assertTrue(self.session.history_complete)
-        self.assertEqual(self.session.history, ())
 
 
 class ProcessCountTests(unittest.TestCase):
@@ -999,13 +964,15 @@ class RepoSessionDiffTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertIsNone(self.session.commit_details)  # and nothing reads them again
 
-    def test_open_and_close_forget_the_diff(self):
+    def test_open_forgets_the_diff_and_without_a_repository_none_is_read(self):
         self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
         wait_idle(self.session)
-        self.session.close()
+        self.session.open(self.path)
         self.assertEqual(self.diffs.args()[-1], (None, None))
-        self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))  # no repo
-        self.assertFalse(self.session.busy)
+        session = RepoSession()  # before its first repository
+        self.addCleanup(session.shutdown)
+        session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
+        self.assertFalse(session.busy)
 
 
 class RepoSessionCommitFilesTests(unittest.TestCase):
@@ -1090,13 +1057,15 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertIn("new.txt", [f.path for f in self.session.commit_files])
 
-    def test_open_and_close_forget_them(self):
+    def test_open_forgets_them_and_without_a_repository_none_are_read(self):
         self.session.request_commit_files(self.commits[self.second])
         wait_idle(self.session)
-        self.session.close()
+        self.session.open(self.path)
         self.assertEqual(self.events.args()[-1], (None, None))
-        self.session.request_commit_files(self.commits[self.first])  # no repo
-        self.assertFalse(self.session.busy)
+        session = RepoSession()  # before its first repository
+        self.addCleanup(session.shutdown)
+        session.request_commit_files(self.commits[self.first])
+        self.assertFalse(session.busy)
 
 
 class RepoSessionCommitDetailsTests(unittest.TestCase):
@@ -1186,17 +1155,19 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
         self.assertEqual(self.errors, ["no branches"])
         self.assertEqual(self.events.args()[-1][1].refs, ("tag: v2",))
 
-    def test_none_clears_the_target_and_open_and_close_forget_it(self):
+    def test_none_clears_the_target_and_open_forgets_it(self):
         self.session.request_commit_details(self.second)
         wait_idle(self.session)
         self.session.request_commit_details(None)
         self.assertEqual(self.events.args()[-1], (None, None))
         self.session.request_commit_details(self.second)
         wait_idle(self.session)
-        self.session.close()
+        self.session.open(self.path)
         self.assertEqual(self.events.args()[-1], (None, None))
-        self.session.request_commit_details(self.first)  # no repo
-        self.assertFalse(self.session.busy)
+        session = RepoSession()  # before its first repository: none is read
+        self.addCleanup(session.shutdown)
+        session.request_commit_details(self.first)
+        self.assertFalse(session.busy)
 
 
 class RepoSessionCommandTests(unittest.TestCase):
@@ -1283,16 +1254,18 @@ class RepoSessionCommandTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertEqual(len(diffs[-1].hunks), 1)
 
-    def test_close_drops_commands_that_have_not_run(self):
+    def test_open_drops_commands_that_have_not_run(self):
         with mock.patch("rzgit.core.session_job.run_command") as run:
             self.session.refresh()  # keeps the worker busy, so the command waits
             self.session.stage(["a.txt"])
-            self.session.close()
+            self.session.open(self.path)  # it was for the repository that was open
             wait_idle(self.session)
 
         run.assert_not_called()
-        self.session.stage(["a.txt"])  # no repo: nothing happens
-        self.assertFalse(self.session.busy)
+        session = RepoSession()  # before its first repository: nothing happens
+        self.addCleanup(session.shutdown)
+        session.stage(["a.txt"])
+        self.assertFalse(session.busy)
 
 
 class RepoSessionCommitTests(unittest.TestCase):
@@ -1347,12 +1320,12 @@ class RepoSessionCommitTests(unittest.TestCase):
         self.assertIsNone(self.session.commit("Nowhere"))
         self.assertFalse(self.session.busy)
 
-    def test_a_closed_repo_s_command_reports_nothing(self):
+    def test_a_command_of_the_repository_that_was_open_reports_nothing(self):
         (self.path / "a.txt").write_text("a")
         git(self.path, "add", "a.txt")
         self.open()
         self.session.commit("First")
-        self.session.close()
+        self.session.open(self.path)  # a new open, before the commit ran
         wait_idle(self.session)
         self.assertEqual(self.finished, [])
 
@@ -1450,8 +1423,8 @@ class RepoSessionBranchTests(unittest.TestCase):
         self.assertEqual(self.subjects(), ["main", "first"])
 
     def test_branch_commands_with_no_repo_do_nothing(self):
-        self.session.close()
-        wait_idle(self.session)
+        self.session = RepoSession()  # before its first repository
+        self.addCleanup(self.session.shutdown)
 
         for call in (lambda: self.session.switch_branch("side"),
                      lambda: self.session.create_branch("x", "main"),
@@ -1508,7 +1481,8 @@ class RepoSessionWorktreeTests(unittest.TestCase):
         self.assertEqual(len(Repo(self.path).worktrees()), 1)
 
     def test_no_repository_no_command(self):
-        self.session.close()
+        self.session = RepoSession()  # before its first repository
+        self.addCleanup(self.session.shutdown)
         self.assertIsNone(self.session.add_worktree("/x", "b"))
         self.assertIsNone(self.session.remove_worktree("/x"))
         self.assertIsNone(self.session.prune_worktrees())
@@ -1548,7 +1522,7 @@ class RepoSessionLastCommitTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertEqual(len(rec.events), 1)
 
-    def test_open_and_close_reset_it(self):
+    def test_open_resets_it(self):
         self.session.refresh(Refresh.LAST_COMMIT)
         wait_idle(self.session)
         rec = SignalRecorder(self.session, "last_commit_changed")
@@ -1556,8 +1530,6 @@ class RepoSessionLastCommitTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertIsNone(self.session.last_commit)
         self.assertEqual(rec.values("last_commit_changed"), [None])
-        self.session.close()
-        self.assertIsNone(self.session.last_commit)
 
     def test_none_before_the_first_commit(self):
         self.assertTrue(self.session.open(make_repo(Path(self._tmp.name) / "empty")))

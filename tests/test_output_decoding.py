@@ -162,7 +162,7 @@ class DecodingPanelTests(LatinRepoCase):
 
     def setUp(self):
         super().setUp()
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
 
     def test_switch_from_the_branches_panel(self):

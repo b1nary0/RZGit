@@ -46,14 +46,14 @@ def find_vscode(command: str = "",
 
 
 class VSCodeLauncher(QObject):
-    def __init__(self, session: RepoSession, prefs: Preferences | None = None,
+    def __init__(self, session: RepoSession, prefs: Preferences,
                  parent: QObject | None = None):
         """``prefs``: the VS Code command setting's (§8.2)."""
         super().__init__(parent)
         self._session, self._prefs = session, prefs
 
     def command(self) -> list[str] | None:
-        setting = self._prefs.value(VSCODE_COMMAND) if self._prefs is not None else ""
+        setting = self._prefs.value(VSCODE_COMMAND)
         return find_vscode(str(setting))
 
     def target(self) -> VSCodeTarget | None:

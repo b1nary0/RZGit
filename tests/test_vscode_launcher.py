@@ -15,7 +15,7 @@ from rzgit.ui.vscode_launcher import (
     VSCODE_COMMAND,
     find_vscode,
 )
-from tests.support import commit_file, git, make_repo, qt_app, wait_idle
+from tests.support import commit_file, git, make_repo, memory_settings, qt_app, wait_idle
 
 
 class FindVSCodeTests(unittest.TestCase):
@@ -54,7 +54,7 @@ class VSCodeLauncherTests(unittest.TestCase):
         self.session = RepoSession()
         self.window = QWidget()
         self.addCleanup(self.window.deleteLater)
-        self.prefs = Preferences()
+        self.prefs = Preferences(memory_settings())
         self.vscode = VSCode(self.session, self.prefs)
         self.launcher = self.vscode.launcher
         self.started = []

@@ -22,7 +22,7 @@ class BranchesPanelTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.repo = make_repo(Path(self._tmp.name) / "repo")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.panel = BranchesPanel(self.ctx)
         self.list = self.panel._list
 

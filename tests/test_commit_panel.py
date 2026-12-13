@@ -47,7 +47,7 @@ class CommitPanelTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.repo = make_repo(Path(self._tmp.name) / "repo")
         commit_file(self.repo, "a.txt", "1", "first")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.session = self.ctx.session
         self.panel = panel = CommitPanel(self.ctx)
         self.addCleanup(lambda: isValid(panel) and panel.deleteLater())  # one test deletes it

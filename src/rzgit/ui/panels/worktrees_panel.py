@@ -191,13 +191,13 @@ class WorktreesPanel(Panel):
 
         self._muted = QColor(self.ctx.theme.current.colors.text_muted)
 
-        if (reader := self.ctx.worktrees) is not None:
-            reader.worktrees_changed.connect(self._render)
-            reader.state_changed.connect(self._render_state)
-            reader.error_occurred.connect(self._render)
-            # Read only while this panel exists (spec §4.4).
-            self.destroyed.connect(lambda _obj=None: reader.detach())  # not self: it's gone
-            reader.attach()
+        reader = self.ctx.worktrees
+        reader.worktrees_changed.connect(self._render)
+        reader.state_changed.connect(self._render_state)
+        reader.error_occurred.connect(self._render)
+        # Read only while this panel exists (spec §4.4).
+        self.destroyed.connect(lambda _obj=None: reader.detach())  # not self: it's gone
+        reader.attach()
 
         self.ctx.session.repo_changed.connect(self._render)
         self._render()
@@ -232,8 +232,7 @@ class WorktreesPanel(Panel):
 
     @property
     def worktrees(self) -> tuple[Worktree, ...]:
-        reader = self.ctx.worktrees
-        return reader.worktrees if reader is not None else ()
+        return self.ctx.worktrees.worktrees
 
     def _owner_path(self) -> str | None:
         repo = self.ctx.session.repo
@@ -241,8 +240,7 @@ class WorktreesPanel(Panel):
 
     def _render(self, _value: object = None) -> None:
         worktrees = self.worktrees
-        reader = self.ctx.worktrees
-        error = reader.error if reader is not None else None
+        error = self.ctx.worktrees.error
         self._placeholder.setText(CANT_LIST.format(error=error) if error else NO_WORKTREES)
         self.set_header(f"{self.title} ({len(worktrees):,})" if worktrees else self.title)
         self.set_collapsed(len(worktrees) <= 1 and not error)  # nothing to choose from
@@ -313,8 +311,7 @@ class WorktreesPanel(Panel):
             self._render()
 
     def _fill_state(self, item: QTreeWidgetItem, worktree: Worktree) -> None:
-        reader = self.ctx.worktrees
-        state = reader.state(worktree.path) if reader is not None else None
+        state = self.ctx.worktrees.state(worktree.path)
         item.setText(STATE, state_text(worktree, state))
         item.setText(SYNC, sync_text(state))
         tip = f"{worktree.path}{THIS_WINDOW if worktree.path == self._owner_path() else ''}"
@@ -387,7 +384,6 @@ class WorktreesPanel(Panel):
     def _update_actions(self) -> None:
         worktree = self.worktree_at(self._selected_item())
         self.open_action.setEnabled(worktree is not None and not worktree.missing)
-        self.refresh_action.setEnabled(self.ctx.worktrees is not None)
         # Git prunes no locked worktree (spec §4.1).
         self.prune_action.setEnabled(any(w.missing and not w.locked for w in self.worktrees))
 
@@ -443,5 +439,4 @@ class WorktreesPanel(Panel):
         return None
 
     def _refresh(self) -> None:
-        if self.ctx.worktrees is not None:
-            self.ctx.worktrees.refresh()
+        self.ctx.worktrees.refresh()

@@ -25,12 +25,12 @@ class CommitDraftsTests(unittest.TestCase):
         return sorted(self.folder.iterdir()) if self.folder.exists() else []
 
     def test_one_draft_per_repository(self):
-        for drafts in (CommitDrafts(), CommitDrafts(self.folder)):
-            drafts.set("/repos/one", "Fix one")
-            drafts.set(Path("/repos/two"), "Fix two")
-            self.assertEqual(drafts.get(Path("/repos/one")), "Fix one")
-            self.assertEqual(drafts.get("/repos/two"), "Fix two")
-            self.assertEqual(drafts.get("/repos/three"), "")
+        drafts = CommitDrafts(self.folder)
+        drafts.set("/repos/one", "Fix one")
+        drafts.set(Path("/repos/two"), "Fix two")
+        self.assertEqual(drafts.get(Path("/repos/one")), "Fix one")
+        self.assertEqual(drafts.get("/repos/two"), "Fix two")
+        self.assertEqual(drafts.get("/repos/three"), "")
 
     def test_each_repository_is_a_file_of_its_own(self):
         drafts = CommitDrafts(self.folder)
@@ -104,10 +104,6 @@ class CommitDraftsTests(unittest.TestCase):
 
         with self.assertLogs("rzgit.core.commit_drafts", "WARNING"):
             CommitDrafts(self.folder).set("/repos/one", "Fix")
-
-    def test_without_a_folder_drafts_stay_in_memory(self):
-        CommitDrafts().set("/repos/one", "Fix")
-        self.assertEqual(CommitDrafts().get("/repos/one"), "")
 
     def test_the_app_keeps_drafts_in_its_data_folder(self):
         self.assertEqual(drafts_folder().name, "commit-drafts")

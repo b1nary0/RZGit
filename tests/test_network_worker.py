@@ -257,11 +257,11 @@ class FetchTests(unittest.TestCase):
         self.session.cancel_network()
         wait_network(self.session)
 
-    def test_closing_the_repository_cancels_the_fetch(self):
+    def test_opening_a_repository_cancels_the_fetch(self):
         self.fake_ssh("exec sleep 30")
         self.open()
         self.session.fetch()
-        self.session.close()
+        self.session.open(self.path)  # the fetch was for the repository that was open
         wait_network(self.session, timeout=5)
         self.assertEqual(self.rec.values("error_occurred"), [])
         self.assertEqual(self.rec.values("network_finished"), [])

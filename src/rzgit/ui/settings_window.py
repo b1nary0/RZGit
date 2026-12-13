@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QShowEvent
+from PySide6.QtGui import QFontDatabase, QFontInfo, QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -104,13 +104,13 @@ class _SizeBox(QDoubleSpinBox):
 
 
 class SettingsWindow(QWidget):
-    def __init__(self, prefs: Preferences, theme: ThemeManager | None = None,
+    def __init__(self, prefs: Preferences, theme: ThemeManager,
                  settings: Sequence[Setting] | None = None, parent: QWidget | None = None,
                  buttons: Sequence[PageButton] | None = None):
         """``settings``: the ones to show (every declared one if None). ``buttons``:
         the page buttons (every declared one if None and ``settings`` is). ``theme``:
-        Appearance's Theme and Colour-blind rows drive it (none without it), and
-        the font settings show its font while they are at their default."""
+        Appearance's Theme and Colour-blind rows drive it, and the font settings
+        show its font while they are at their default."""
         super().__init__(parent, Qt.WindowType.Window)
         self.setWindowTitle("Settings")
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)  # §8.2
@@ -158,8 +158,7 @@ class SettingsWindow(QWidget):
 
         prefs.changed.connect(self._on_pref_changed)
 
-        if theme is not None:
-            theme.theme_changed.connect(self._on_theme_changed)
+        theme.theme_changed.connect(self._on_theme_changed)
 
     # ---- pages ----------------------------------------------------------------
 
@@ -179,10 +178,7 @@ class SettingsWindow(QWidget):
         self.page_list.setCurrentRow(self.page_names.index(page))
 
     def _by_page(self) -> dict[str, list[Setting]]:
-        pages: dict[str, list[Setting]] = {}
-
-        if self._theme is not None:
-            pages[APPEARANCE] = []
+        pages: dict[str, list[Setting]] = {APPEARANCE: []}
 
         for setting in self._settings.values():
             pages.setdefault(setting.page, []).append(setting)
@@ -199,7 +195,7 @@ class SettingsWindow(QWidget):
         form.setContentsMargins(0, 0, 0, 0)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
 
-        if page == APPEARANCE and self._theme is not None:
+        if page == APPEARANCE:
             self._add_theme_rows(form)
 
         for setting in settings:
@@ -230,7 +226,6 @@ class SettingsWindow(QWidget):
 
     def _add_theme_rows(self, form: QFormLayout) -> None:
         theme = self._theme
-        assert theme is not None
         self.theme_mode_box = box = QComboBox()
 
         for mode, label in THEME_MODES:
@@ -300,19 +295,11 @@ class SettingsWindow(QWidget):
         value = self._prefs.value(setting)
 
         if setting.editor == "font" and not value:
-            font = self._theme.current.mono_font() if self._theme is not None else QFont()
-
-            if self._theme is None:
-                font.setStyleHint(QFont.StyleHint.Monospace)
-                font.setFamily("monospace")
-
+            font = self._theme.current.mono_font()
             return QFontInfo(font).family()  # what "monospace" is on this desktop
 
         if setting.editor == "font_size" and not value:
-            if self._theme is not None:
-                return self._theme.current.fonts.point_size(FontKind.MONO)
-
-            return QFont().pointSizeF()
+            return self._theme.current.fonts.point_size(FontKind.MONO)
 
         return value
 
@@ -348,7 +335,7 @@ class SettingsWindow(QWidget):
     def _show_theme(self) -> None:
         theme = self._theme
 
-        if theme is None or self.theme_mode_box is None or self.colour_blind_box is None:
+        if self.theme_mode_box is None or self.colour_blind_box is None:
             return
 
         with QSignalBlocker(self.theme_mode_box):
@@ -382,7 +369,7 @@ class SettingsWindow(QWidget):
         pages = self.page_names if choice is Restore.ALL else [page]
         self._prefs.reset(s for p in pages for s in self._pages[p])
 
-        if APPEARANCE in pages and self._theme is not None:
+        if APPEARANCE in pages:
             self._theme.set_mode(ThemeMode.SYSTEM)
             self._theme.set_colour_blind(False)
             self._show_theme()

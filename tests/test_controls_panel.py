@@ -30,7 +30,7 @@ class ControlsPanelTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.repo = make_repo(Path(self._tmp.name) / "repo")
         commit_file(self.repo, "a.txt", "1", "first")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = ControlsPanel(self.ctx)
 
@@ -89,9 +89,6 @@ class ControlsPanelTests(unittest.TestCase):
         self.open()
         self.assertEqual((button.text(), button.toolTip()), ("main", "main"))
         self.assertTrue(button.isEnabled())
-        self.ctx.session.close()
-        self.assertEqual(button.text(), "No repository")
-        self.assertFalse(button.isEnabled())
 
     def test_label_follows_a_switch_outside_the_app(self):
         git(self.repo, "branch", "feature")
@@ -251,7 +248,7 @@ class CountButtonTests(unittest.TestCase):
         qt_app()
 
     def setUp(self):
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = ControlsPanel(self.ctx)
         self.panel.show()  # a hidden widget's resize events wait until it is shown

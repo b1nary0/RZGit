@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QWidget
 
 from rzgit.core.git_commands import CommandKind, GitCommand
+from rzgit.core.preferences import Preferences
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import Selection
 from rzgit.git.git_models import Branch, Worktree, WorktreeState
@@ -26,7 +27,7 @@ from rzgit.ui.worktree_dialogs import (
     find_terminal,
     folder_problem,
 )
-from tests.support import amend_yes, qt_app, wait_until
+from tests.support import amend_yes, memory_settings, qt_app, wait_until
 
 
 class TerminalTests(unittest.TestCase):
@@ -236,7 +237,8 @@ class WorktreeDialogsTests(unittest.TestCase):
         self.session.remove_worktree.side_effect = lambda *a, **k: self.calls.append("remove")
         self.dialogs = WorktreeDialogs(self.window, self.session, self.actions, self.reader,
                                        open_in_window=self.opened.append,
-                                       window_for=self.windows.get)
+                                       window_for=self.windows.get,
+                                       prefs=Preferences(memory_settings()))
         self.asked = []  # (title, text, info, labels, default, warn)
         self.answers = []
 

@@ -9,9 +9,11 @@ from PySide6.QtWidgets import QWidget
 
 from rzgit.core.preferences import Preferences
 from rzgit.ui.settings_window import SettingsWindow
+from rzgit.ui.theme.app_theme import LIGHT_THEME
+from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.vscode_extension_installer import INSTALLED, VSCodeExtensionInstaller
 from rzgit.ui.vscode_launcher import NO_COMMAND
-from tests.support import FAKE_CODE, qt_app, wait_until
+from tests.support import FAKE_CODE, memory_settings, qt_app, wait_until
 
 
 class VSCodeExtensionInstallerTests(unittest.TestCase):
@@ -74,7 +76,7 @@ class VSCodeExtensionInstallerTests(unittest.TestCase):
         self.assertEqual(self.boxes, [("warn", NO_COMMAND)])
 
     def test_the_settings_tools_page_has_its_button(self):
-        window = SettingsWindow(Preferences())
+        window = SettingsWindow(Preferences(memory_settings()), ThemeManager(qt_app(), LIGHT_THEME))
         self.addCleanup(window.deleteLater)
         button = window.page_buttons["Tools: VS Code extension"]
         self.assertEqual(button.text(), "Install…")

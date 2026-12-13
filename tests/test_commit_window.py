@@ -12,9 +12,8 @@ from rzgit.core.selection import FileSelection, FileSource
 from rzgit.ui.app_actions import HunkHeaders, ViewToggles
 from rzgit.ui.commit_window import DEFAULT_SIZE, GONE, CommitWindow, commit_window_title
 from rzgit.ui.layout.layout_model import Area
-from rzgit.ui.main_window import MainWindow
 from rzgit.ui.panels.diff_rows import TextPos
-from tests.support import (commit_file, git, make_panel_context, make_repo, qt_app,
+from tests.support import (commit_file, git, make_main_window, make_repo, qt_app,
                            request_signals, wait_idle)
 
 
@@ -31,7 +30,7 @@ class CommitWindowTests(unittest.TestCase):
         commit_file(self.repo, "a.txt", "1\n", "first")
         commit_file(self.repo, "b.txt", "2\n", "second")
         self.settings = AppSettings(self.tmp / "settings.ini")
-        self.main = MainWindow(make_panel_context(), self.settings)
+        self.main = make_main_window(self, self.settings)
         self.addCleanup(self.main.deleteLater)
         self.addCleanup(self.main.session.shutdown)
         self.addCleanup(self.main.close_commit_windows)  # runs first
@@ -275,8 +274,10 @@ class CommitWindowTests(unittest.TestCase):
         wait_idle(window.session)
 
     def test_no_repository_no_window(self):
-        self.main.session.close()
-        self.assertIsNone(self.main.open_commit_window(self.first))
+        empty = make_main_window(self)  # before its first repository
+        self.addCleanup(empty.deleteLater)
+        self.addCleanup(empty.session.shutdown)
+        self.assertIsNone(empty.open_commit_window(self.first))
 
 
 class TitleTests(unittest.TestCase):

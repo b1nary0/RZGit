@@ -36,7 +36,7 @@ class HistoryPanelTests(unittest.TestCase):
         self.repo = make_repo(self.tmp / "repo")
         commit_file(self.repo, "a.txt", "1", "first")
         commit_file(self.repo, "a.txt", "2", "second")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.view, self.model = self.panel._view, self.panel._model
@@ -156,8 +156,6 @@ class HistoryPanelTests(unittest.TestCase):
         (self.repo / "new.txt").write_text("new")
         self.refresh()
         self.assertEqual(self.cell(0, SUBJECT_COLUMN), "Uncommitted changes (2)")
-        self.ctx.session.close()
-        self.assertEqual(self.subjects(), [])  # no repo, no row
 
     def test_selecting_uncommitted_changes_clears_the_commit(self):
         self.open()
@@ -303,7 +301,7 @@ class DateFormatTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         repo = make_repo(Path(tmp.name) / "repo")
         commit_file(repo, "a.txt", "1", "first")
-        ctx = make_panel_context()
+        ctx = make_panel_context(self)
         self.addCleanup(ctx.session.shutdown)
         from rzgit.ui.panels.history_model import DATE_COLUMN, DATE_FORMAT, ISO_SECONDS
         ctx.prefs.set(DATE_FORMAT, ISO_SECONDS)
@@ -338,7 +336,7 @@ class HistoryPanelPagingTests(unittest.TestCase):
         page = mock.patch("rzgit.core.session_job.HISTORY_PAGE", 3)
         page.start()
         self.addCleanup(page.stop)
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
@@ -435,7 +433,7 @@ class HistoryStripesAndPinnedRowTests(unittest.TestCase):
             commit_file(self.repo, "a.txt", str(i), f"c{i}")
 
         (self.repo / "a.txt").write_text("changed")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
@@ -564,7 +562,7 @@ class HistoryGraphTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.repo = make_branched_repo(Path(self._tmp.name) / "repo")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
@@ -673,7 +671,7 @@ class HistoryGraphPagingTests(unittest.TestCase):
         page = mock.patch("rzgit.core.session_job.HISTORY_PAGE", 2)
         page.start()
         self.addCleanup(page.stop)
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
@@ -710,7 +708,7 @@ class HistoryBackToTopTests(unittest.TestCase):
         for i in range(1, 31):
             commit_file(self.repo, "a.txt", str(i), f"c{i}")
 
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
@@ -851,7 +849,7 @@ class HistoryRefLabelTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.repo = make_branched_repo(Path(self._tmp.name) / "repo")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
@@ -1028,7 +1026,7 @@ class HistoryGraphFitTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.repo = make_branched_repo(Path(self._tmp.name) / "repo")
         self.root = git(self.repo, "rev-list", "--max-parents=0", "HEAD").strip()
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
 
     def open_panel(self, page=None):

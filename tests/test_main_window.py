@@ -24,12 +24,13 @@ from rzgit.ui.layout.layout_model import (
 )
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT
 from rzgit.ui.app_actions import HunkHeaders, StashOp
-from rzgit.ui.main_window import MainWindow, commit_summary
+from rzgit.ui.main_window import commit_summary
 from rzgit.ui.theme.app_theme import DARK_CB_THEME, DARK_THEME, LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
 from rzgit.ui.vscode import VSCode
 from rzgit.ui.vscode_launcher import NO_REPO
-from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
+from tests.support import (commit_file, git, make_main_window, make_panel_context, make_repo,
+                           qt_app, wait_idle)
 
 
 def bright_share(image, step=3):
@@ -73,7 +74,7 @@ class MainWindowTests(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def start(self):
-        window = MainWindow(make_panel_context(), AppSettings(self.settings_path))
+        window = make_main_window(self, AppSettings(self.settings_path))
         window.show()
         self.app.processEvents()
         self.addCleanup(window.deleteLater)
@@ -287,9 +288,9 @@ class MainWindowTests(unittest.TestCase):
 
     def test_the_colour_blind_action_starts_checked_from_the_theme(self):
         self.addCleanup(ThemeManager, self.app, LIGHT_THEME)
-        ctx = make_panel_context()
+        ctx = make_panel_context(self)
         ctx.theme.set_colour_blind(True)
-        window = MainWindow(ctx, AppSettings(self.settings_path))
+        window = make_main_window(self, AppSettings(self.settings_path), ctx)
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.session.shutdown)
         self.assertTrue(ctx.actions.colour_blind.isChecked())

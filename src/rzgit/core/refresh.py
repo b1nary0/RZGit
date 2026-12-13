@@ -32,7 +32,7 @@ class Refresh(Flag):
     LAST_COMMIT = auto()  # HEAD's message, for amending: only when asked for, not in ALL
 
 
-# Reset by open() and close(): emitted for the new repo even if equal.
+# Reset by open(): emitted for the new repo even if equal.
 RESET = Refresh.ALL | Refresh.LAST_COMMIT
 
 # The order parts load and emit in (spec §4.1), and their value with no repo.

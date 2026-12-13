@@ -16,7 +16,8 @@ from rzgit.ui.vscode import NO_SYMBOL, VSCode
 from rzgit.ui.vscode_definition import DefinitionRequest, VSCodeDefinition
 from rzgit.ui.vscode_extension_installer import VSCodeExtensionInstaller
 from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCODE_COMMAND
-from tests.support import FAKE_CODE, commit_file, make_repo, pump, qt_app, wait_idle, wait_until
+from tests.support import (FAKE_CODE, commit_file, make_repo, memory_settings, pump, qt_app,
+                           wait_idle, wait_until)
 
 
 SOURCE = "import os\n\n\ndef helper():\n    return 1\n\n\nvalue = helper()\n"
@@ -71,7 +72,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.session = RepoSession()
         self.window = QWidget()
         self.addCleanup(self.window.deleteLater)
-        self.prefs = Preferences()
+        self.prefs = Preferences(memory_settings())
         self.prefs.set(VSCODE_COMMAND, sys.executable)  # found: an absolute path
         self.vscode = VSCode(self.session, self.prefs, self.env)
         self.launcher = self.vscode.launcher

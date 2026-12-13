@@ -34,7 +34,7 @@ class FilesPanelTests(unittest.TestCase):
         self.repo = make_repo(Path(self._tmp.name) / "repo")
         commit_file(self.repo, "a.txt", "1", "first")
         commit_file(self.repo, "old.txt", "rename me", "add old")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.session = self.ctx.session
         self.unstaged, self.staged = FilesPanel(self.ctx), StagedPanel(self.ctx)
 

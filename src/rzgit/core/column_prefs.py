@@ -29,13 +29,13 @@ def _valid_widths(value: object) -> bool:
 
 
 class ColumnPrefs:
-    def __init__(self, settings: AppSettings | None = None):
-        """``settings``: where the choices are saved; None keeps them in memory (tests)."""
+    def __init__(self, settings: AppSettings):
+        """``settings``: where the choices are saved."""
         self._settings = settings
         self._hidden: dict[str, set[str]] = {}
         self._widths: dict[str, dict[str, int]] = {}
 
-        for panel_id, entry in (settings.column_prefs if settings is not None else {}).items():
+        for panel_id, entry in settings.column_prefs.items():
             hidden = entry.get(_HIDDEN, []) if isinstance(entry, dict) else None
             widths = entry.get(_WIDTHS, {}) if isinstance(entry, dict) else None
 
@@ -111,8 +111,7 @@ class ColumnPrefs:
     # ---- saving -----------------------------------------------------------------
 
     def _save(self) -> None:
-        if self._settings is not None:
-            self._settings.column_prefs = self._as_dict()
+        self._settings.column_prefs = self._as_dict()
 
     def _as_dict(self) -> dict[str, dict[str, Any]]:
         result: dict[str, dict[str, Any]] = {}

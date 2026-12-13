@@ -4,7 +4,7 @@ from pathlib import Path
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.ui.layout.saved_layouts import SavedLayouts
-from tests.support import qt_app
+from tests.support import memory_settings, qt_app
 
 
 class SavedLayoutsTests(unittest.TestCase):
@@ -30,7 +30,7 @@ class SavedLayoutsTests(unittest.TestCase):
         self.assertEqual(self.settings.saved_layouts, [("Review", {"a": 1}), ("Wide", {"b": 2})])
 
     def test_in_memory_without_settings(self):
-        layouts = SavedLayouts()
+        layouts = SavedLayouts(memory_settings())
         layouts.save("Review", {})
         self.assertEqual(layouts.names(), ("Review",))
 

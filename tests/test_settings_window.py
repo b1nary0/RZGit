@@ -9,18 +9,13 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialogButton
                                QDoubleSpinBox, QLineEdit, QSpinBox)
 
 from rzgit.core.app_settings import AppSettings
-from rzgit.core.column_prefs import ColumnPrefs
-from rzgit.core.commit_drafts import CommitDrafts
 from rzgit.core.preferences import Preferences, Setting
-from rzgit.core.sort_prefs import SortPrefs
-from rzgit.ui.app_windows import AppWindows
-from rzgit.ui.main_window import MainWindow
 from rzgit.ui.panels.diff_panel import FOLD_MIN, TAB_SPACES
 from rzgit.ui import settings_window
 from rzgit.ui.settings_window import APPEARANCE, Restore, SettingsWindow
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
-from tests.support import make_panel_context, qt_app
+from tests.support import make_app_windows, memory_settings, qt_app
 import itertools
 
 COUNT = Setting("test/count", 20, "Count", page="Diff", minimum=4, maximum=100)
@@ -42,7 +37,7 @@ class SettingsWindowTests(unittest.TestCase):
         cls.app = qt_app()
 
     def setUp(self):
-        self.prefs = Preferences()
+        self.prefs = Preferences(memory_settings())
         self.theme = ThemeManager(self.app, LIGHT_THEME, mode=ThemeMode.LIGHT)
         self.addCleanup(lambda: shiboken6.delete(self.theme))
         self.window = SettingsWindow(self.prefs, self.theme, ALL)
@@ -69,9 +64,9 @@ class SettingsWindowTests(unittest.TestCase):
     def test_a_page_button_runs_its_action(self):  # RZG-75
         ran = []
         button = settings_window.PageButton("Zebra", "Thing", "Do It…", ran.append, help="Does")
-        window = SettingsWindow(self.prefs, None, (COUNT,), buttons=(button,))
+        window = SettingsWindow(self.prefs, self.theme, (COUNT,), buttons=(button,))
         self.addCleanup(window.deleteLater)
-        self.assertEqual(window.page_names, ["Diff", "Zebra"])  # a page of only buttons
+        self.assertEqual(window.page_names, ["Appearance", "Diff", "Zebra"])  # Zebra: only buttons
         push = window.page_buttons["Zebra: Thing"]
         self.assertEqual((push.text(), push.toolTip()), ("Do It…", "Does"))
         push.click()
@@ -86,12 +81,6 @@ class SettingsWindowTests(unittest.TestCase):
             settings_window.declare_page_button(declared[0])
 
         self.assertEqual(self.window.page_buttons, {})  # only with every setting
-
-    def test_without_a_theme_appearance_has_only_its_settings(self):
-        window = SettingsWindow(self.prefs, None, (COUNT,))
-        self.addCleanup(window.deleteLater)
-        self.assertEqual(window.page_names, ["Diff"])
-        self.assertIsNone(window.theme_mode_box)
 
     def test_a_change_applies_at_once(self):
         editors = self.window.editors
@@ -224,9 +213,7 @@ class OpeningTests(unittest.TestCase):
         self.settings = AppSettings(Path(self._tmp.name) / "settings.ini")
         self.theme = ThemeManager(self.app, LIGHT_THEME)
         self.prefs = Preferences(self.settings)
-        self.windows = AppWindows(self.app, self.settings, self.theme,
-                                  CommitDrafts(Path(self._tmp.name) / "drafts"), ColumnPrefs(),
-                                  SortPrefs(), prefs=self.prefs)
+        self.windows = make_app_windows(self.settings, self.theme, prefs=self.prefs)
         self.addCleanup(self.close_all)
 
     def close_all(self):
@@ -277,18 +264,3 @@ class OpeningTests(unittest.TestCase):
 
         self.windows.settings_window.close()
 
-    def test_a_main_window_without_app_windows_has_its_own(self):
-        ctx = make_panel_context()
-        window = MainWindow(ctx, self.settings)
-
-        with mock.patch("rzgit.ui.main_window.show_window"):
-            window.show_settings()
-
-        self.assertIsNotNone(window._settings_window)
-        self.assertIs(window._settings_window._prefs, ctx.prefs)
-        window._settings_window.show()
-        window.close()
-        self.assertFalse(window._settings_window.isVisible())
-        window._settings_window.deleteLater()
-        window.deleteLater()
-        ctx.session.shutdown()

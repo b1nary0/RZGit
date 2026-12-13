@@ -162,10 +162,6 @@ class WorktreeReaderTests(unittest.TestCase):
         self.assertEqual(self.names(), ["other"])
         self.assertIn(str(other / ".git"), self.reader.watched)
         self.assertNotIn(str(self.main / ".git"), self.reader.watched)
-        self.session.close()
-        self.settle()
-        self.assertEqual(self.reader.worktrees, ())
-        self.assertFalse(self.reader.busy)
 
     def test_another_repository_while_a_read_runs(self):
         other = make_repo(self.tmp / "other")

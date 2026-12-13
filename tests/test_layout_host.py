@@ -74,7 +74,7 @@ class LayoutHostTests(unittest.TestCase):
         cls.app = qt_app()
 
     def setUp(self):
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.host = LayoutHost(self.ctx)
         self.host.resize(800, 600)
 
@@ -204,7 +204,7 @@ class LayoutHostTests(unittest.TestCase):
         self.app.processEvents()
         # Only Diff, History's other tab, and the collapsed Unstaged Files, Staged
         # Files and Commit: a commit is selected, so Commit Files is in their place.
-        # Worktrees is collapsed too: it has no worktrees to list (no reader here).
+        # Worktrees is collapsed too: there is no other worktree to choose.
         self.assertEqual({pid for pid, p in self.host.panels.items() if not p.isVisible()},
                          {"diff", "files", "staged", "commit", "worktrees"})
 
@@ -546,7 +546,7 @@ class HeaderMenuHostTests(unittest.TestCase):
         cls.app = qt_app()
 
     def setUp(self):
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.host = LayoutHost(self.ctx)
         self.host.resize(800, 600)
         self.addCleanup(flush_deletes)
@@ -587,7 +587,7 @@ class DragDropTests(unittest.TestCase):
         cls.app = qt_app()
 
     def setUp(self):
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.host = LayoutHost(self.ctx)
         self.host.resize(800, 600)
         apply_to(self.host, SplitNode(H, (PanelNode("history"), PanelNode("files")), sizes=(400, 400)))
@@ -815,7 +815,7 @@ class TabOrderTests(unittest.TestCase):
         cls.app = qt_app()
 
     def setUp(self):
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.host = LayoutHost(self.ctx)
         self.host.resize(800, 600)
         apply_to(self.host, TabsNode((PanelNode("history"), PanelNode("files"),

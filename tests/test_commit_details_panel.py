@@ -29,7 +29,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
         commit_file(self.repo, "b.txt", "2", "Second commit\n\nWhy it was made,\nin two lines.")
         git(self.repo, "-c", "user.name=Reviewer", "commit", "-q", "--allow-empty",
             "-m", "third", "--author", "Writer <writer@example.com>")
-        self.ctx = make_panel_context()
+        self.ctx = make_panel_context(self)
         self.session, self.selection = self.ctx.session, self.ctx.selection
         self.panel = CommitDetailsPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)

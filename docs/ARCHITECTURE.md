@@ -139,7 +139,7 @@ QObject), `refresh.py`, `request_target.py`, `git_commands.py`, `network_worker.
 - **Errors** go through `error_occurred`, and **notices** (a command that worked, but not
   quite as asked) through `notice_occurred`; the window shows both. Panels never show
   boxes for git failures. A refresh stops at the first part that fails, with one error.
-- **Stale results are dropped** by generation counters, bumped by `open()` and `close()`,
+- **Stale results are dropped** by generation counters, bumped by `open()`,
   and per asked-for target.
 - **Reading history doesn't walk it again.** History loads in pages from HEAD; a ref
   change that leaves HEAD where it was runs no `git log`, and the count and `--merged`
@@ -543,14 +543,22 @@ The design keeps the known hot spots cheap:
   - Repositories: `make_repo()`, `commit_file()`, `clone_repo()`, `add_hook()`, `git()`
     (with `dated()` for a fixed date), and the `Clones` mixin for push and pull.
   - Qt: `qt_app()` returns one shared offscreen `QApplication`; `SignalRecorder` records
-    emissions in order (`values()`, `args()`); `make_panel_context()` gives a context with
-    no repository open.
+    emissions in order (`values()`, `args()`); `make_panel_context(test)` gives a context
+    with no repository open.
   - Waiting: `wait_idle(session)` for the git worker, `wait_network(session)` for the
     network worker, `wait_until(predicate)` for anything else, and `pump(ms)`. A loop that
     waits is written with these, never by hand.
 - **A test that opens a repository in a session shuts the session down** (`shutdown()`, in
   `tearDown` or with `addCleanup`), and waits before it ends, so no late result or thread
   reaches the next test.
+- **`tests/support.py` is the tests' composition root.** It builds the app's objects as
+  app.py and `AppWindows` do: `memory_settings()` (a real `AppSettings` on an INI file in a
+  fresh scratch folder), `scratch_folder()`, `make_panel_context(test)`,
+  `make_app_windows()`, and `make_main_window()` with `FakeWindows`. **No class in `src/`
+  has a mode only tests use:** the app's objects a class is given are required, never
+  `X | None = None`, so a composition that forgets one fails at once instead of running
+  a mode the app never runs. `test_architecture.py` (`RequiredCollaboratorTests`, with
+  its exceptions and their reasons).
 - **Rules are tests.** Each rule in this document that can be read from the source is an
   `ast` check in `test_architecture.py` (or the file it names), with a test showing it
   fires. Every `§n.m` cited in `src/`, `tests/` and `docs/` must be a heading here

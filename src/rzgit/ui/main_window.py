@@ -50,7 +50,7 @@ from rzgit.ui.panels.worktrees_panel import WorktreesPanel
 from rzgit.ui.pull_dialogs import PullDialogs
 from rzgit.ui.push_dialogs import PushDialogs
 from rzgit.ui.recent_repos_menu import RecentReposMenu
-from rzgit.ui.settings_window import SettingsWindow, show_window
+from rzgit.ui.settings_window import show_window
 from rzgit.ui.stash_dialogs import StashDialogs
 from rzgit.ui.trust_dialog import TrustDialog
 from rzgit.ui.widgets.message_box import MessageBox
@@ -73,12 +73,11 @@ class MainWindow(QMainWindow):
     closed = Signal()  # after it saved, on a close that was accepted
 
     def __init__(self, ctx: PanelContext, settings: AppSettings,
-                 windows: WindowDirectory | None = None, *, restore_geometry: bool = True,
-                 layouts: SavedLayouts | None = None):
-        """``windows``: the other main windows (§8.1); without it, everything opens
-        here. ``restore_geometry``: start at the saved size (the first window).
-        ``layouts``: the app's saved layouts (§6.3); a window alone (tests) keeps its
-        own in ``settings``."""
+                 windows: WindowDirectory, *, layouts: SavedLayouts,
+                 restore_geometry: bool = True):
+        """``windows``: the app's main windows (§8.1), which own the Settings window
+        and open a repository elsewhere. ``layouts``: the app's saved layouts (§6.3).
+        ``restore_geometry``: start at the saved size (the first window)."""
         super().__init__()
         self.ctx = ctx
         self.session = session = ctx.session
@@ -86,8 +85,7 @@ class MainWindow(QMainWindow):
         session.ask_trust = lambda request: TrustDialog.ask(self, request)
         self.settings = settings
         self.windows = windows
-        self.layouts = layouts if layouts is not None else SavedLayouts(settings, self)
-        self._settings_window: SettingsWindow | None = None  # without ``windows`` only
+        self.layouts = layouts
         self._commit_windows: dict[str, CommitWindow] = {}  # by sha (spec §8.1, RZG-84)
 
         self.setWindowTitle("RZGit")
@@ -162,7 +160,7 @@ class MainWindow(QMainWindow):
         self.worktree_dialogs = WorktreeDialogs(
             self, self.session, actions, self.ctx.worktrees,
             open_in_window=self.open_in_window,
-            window_for=lambda root: self.windows.window_for(root) if self.windows else None,
+            window_for=self.windows.window_for,
             prefs=self.ctx.prefs)
 
         actions.reset_layout.triggered.connect(self.reset_layout)
@@ -343,9 +341,6 @@ class MainWindow(QMainWindow):
         """Open ``path`` here, unless another window shows that worktree: then raise
         that one and leave this window as it is (§8.1). False if it isn't a repo, or
         the user doesn't trust it (§4.1)."""
-        if self.windows is None:
-            return self.session.open(path)
-
         gate = self.session.trust_gate
 
         try:
@@ -366,24 +361,11 @@ class MainWindow(QMainWindow):
         return self.session.open(repo)
 
     def show_settings(self) -> None:
-        """Show the app's Settings window, raised (§8.2). Without other windows,
-        this window has its own."""
-        if self.windows is not None:
-            self.windows.show_settings()
-            return
-
-        if self._settings_window is None:
-            self._settings_window = SettingsWindow(self.ctx.prefs, self.ctx.theme)
-            self.closed.connect(self._settings_window.close)
-
-        show_window(self._settings_window)
+        """Show the app's Settings window, raised (§8.2)."""
+        self.windows.show_settings()
 
     def open_in_window(self, path: str | Path) -> MainWindow | None:
-        """The window showing ``path``, raised, or a new one opened on it (§8.1).
-        Without other windows, ``path`` opens here."""
-        if self.windows is None:
-            return self if self.open_repo(path) else None
-
+        """The window showing ``path``, raised, or a new one opened on it (§8.1)."""
         return self.windows.open(path, from_window=self)
 
     def show_worktrees(self) -> None:

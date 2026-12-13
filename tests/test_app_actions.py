@@ -98,8 +98,6 @@ class AppActionsTests(unittest.TestCase):
         self.session.open(self.repo)
         wait_idle(self.session)
         self.assertTrue(self.actions.refresh.isEnabled())
-        self.session.close()
-        self.assertFalse(self.actions.refresh.isEnabled())
 
     def test_new_worktree_needs_a_repo_and_asks_with_no_branch(self):
         seen = SignalRecorder(self.actions, "worktree_requested")
@@ -277,11 +275,6 @@ class AppActionsTests(unittest.TestCase):
         self.actions.amend.setChecked(True)
         self.session.open(self.repo)
         self.assertFalse(self.actions.amend.isChecked())
-        wait_idle(self.session)
-        self.actions.amend.setChecked(True)
-        self.session.close()
-        self.assertFalse(self.actions.amend.isChecked())
-        self.assertFalse(self.actions.amend.isEnabled())
 
     def test_confirm_amend_asks_the_confirmer_it_was_given(self):
         from PySide6.QtWidgets import QWidget

@@ -598,6 +598,85 @@ class ModuleStateTests(unittest.TestCase):
         self.assertEqual(module_state(source), ["1: TABLE", "2: ROWS", "3: cache", "4: seen"])
 
 
+# ---- §10: no mode only tests use ---------------------------------------------
+
+# The app's objects a class is given (spec §8.1). None for one of them was a mode
+# only tests used (an in-memory store, a window alone); tests build them in
+# tests/support.py instead.
+COLLABORATORS = frozenset({
+    "AppSettings", "Preferences", "RecentRepos", "SaveDialog", "FileSaver", "SavedLayouts",
+    "ColumnPrefs", "SortPrefs", "CommitDrafts", "FindOptions", "WorktreeReader",
+    "WindowDirectory", "ThemeManager",
+})
+OPTIONAL_COLLABORATORS = {
+    "core/trust_gate.py:TrustGate.__init__:settings": "a security path (spec §4.1), "
+                                                     "kept out of RZG-144",
+    "ui/theme/theme_manager.py:ThemeManager.__init__:prefs": "RZG-147 reshapes how "
+                                                             "ThemeManager gets its mode",
+}
+
+
+def optional_collaborators(source: str) -> list[str]:
+    """Parameters and dataclass fields annotated ``<collaborator> | None`` with a
+    None default, as ``Class.function:name`` (``Class:name`` for a field)."""
+    found = []
+
+    def optional(annotation: ast.expr | None, default: ast.expr | None) -> bool:
+        if annotation is None or not (isinstance(default, ast.Constant)
+                                      and default.value is None):
+            return False
+
+        text = ast.unparse(annotation).replace("'", "").replace('"', "")
+        parts = {part.strip() for part in text.split("|")}
+        return "None" in parts and bool(parts & COLLABORATORS)
+
+    def visit(node: ast.AST, owner: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                visit(child, child.name)
+
+                for field in child.body:
+                    if (isinstance(field, ast.AnnAssign) and isinstance(field.target, ast.Name)
+                            and optional(field.annotation, field.value)):
+                        found.append(f"{child.name}:{field.target.id}")
+            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                args = child.args
+                positional = args.posonlyargs + args.args
+                defaults = [None] * (len(positional) - len(args.defaults)) + list(args.defaults)
+                pairs = list(zip(positional, defaults)) + list(zip(args.kwonlyargs,
+                                                                   args.kw_defaults))
+                name = f"{owner}.{child.name}" if owner else child.name
+
+                for arg, default in pairs:
+                    if optional(arg.annotation, default):
+                        found.append(f"{name}:{arg.arg}")
+
+    visit(ast.parse(source), "")
+    return found
+
+
+class RequiredCollaboratorTests(unittest.TestCase):
+    def test_the_app_s_objects_are_required(self):
+        found = {
+            f"{path.relative_to(SRC)}:{item}"
+            for path in sorted(SRC.rglob("*.py"))
+            for item in optional_collaborators(path.read_text())
+        }
+        self.assertEqual(found, set(OPTIONAL_COLLABORATORS))
+
+    def test_the_rule_fires(self):
+        source = ("class A:\n"
+                  "    prefs: Preferences | None = None\n"
+                  "    recent: RecentRepos\n"
+                  "    def __init__(self, s: AppSettings | None = None, *,\n"
+                  "                 w: 'WindowDirectory | None' = None, n: int | None = None,\n"
+                  "                 r: RecentRepos | None):\n"
+                  "        pass\n"
+                  "def f(saver: SaveDialog | None = None): pass\n")
+        self.assertEqual(optional_collaborators(source),
+                         ["A.__init__:s", "A.__init__:w", "A:prefs", "f:saver"])
+
+
 # ---- names only one module may use ------------------------------------------
 
 

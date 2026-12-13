@@ -7,7 +7,7 @@ from unittest import mock
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.file_saver import FileSaver
-from tests.support import SignalRecorder
+from tests.support import SignalRecorder, memory_settings
 
 
 class FileSaverTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class FileSaverTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.dir = Path(self._tmp.name)
-        self.saver = FileSaver()
+        self.saver = FileSaver(memory_settings())
 
     def leftovers(self, folder: Path) -> list[str]:
         return sorted(p.name for p in folder.iterdir() if p.name.endswith(".tmp"))

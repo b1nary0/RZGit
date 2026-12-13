@@ -498,12 +498,6 @@ class RepoWatcherTests(unittest.TestCase):
         self.assertIn(Refresh.STATUS, self.calls)
         self.assertEqual(self.status_paths(), ["a.txt"])
 
-    def test_closing_stops_watching(self):
-        self.session.close()
-        self.assertEqual(self.watcher.folder_count, 0)
-        (self.path / "a.txt").write_text("changed")
-        self.settle()
-        self.assertEqual(self.calls, [])
 
 
 class FolderTreeTests(unittest.TestCase):
