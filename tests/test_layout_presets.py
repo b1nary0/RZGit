@@ -386,7 +386,3 @@ class LayoutNameTests(unittest.TestCase):
         self.assertIn("built-in", layout_name_problem("standard"))
         self.assertIn("built-in", layout_name_problem(PRESETS[1].title.upper()))
         self.assertIn("already called", layout_name_problem("REVIEW", ["Review"]))
-
-
-if __name__ == "__main__":
-    unittest.main()

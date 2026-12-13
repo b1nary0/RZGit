@@ -122,7 +122,3 @@ class FindBarTests(unittest.TestCase):
         self.assertTrue(bar.next.isEnabled())
         bar.set_message("Invalid pattern", warning=True, steps=False)
         self.assertFalse(bar.previous.isEnabled())
-
-
-if __name__ == "__main__":
-    unittest.main()

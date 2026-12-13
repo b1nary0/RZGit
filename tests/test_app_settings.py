@@ -200,7 +200,3 @@ class AppSettingsTests(unittest.TestCase):
             self.assertEqual(self.settings.saved_layouts, [("ok", {})])
 
         self.assertEqual(len(logs.records), 4)
-
-
-if __name__ == "__main__":
-    unittest.main()

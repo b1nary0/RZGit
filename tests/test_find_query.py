@@ -106,7 +106,3 @@ class FindQueryTests(unittest.TestCase):
         a, b = FindMatch(6, 9, 10, 0), FindMatch(6, 0, 1, 1)
         self.assertLess(a.order, b.order)
         self.assertLess(FindMatch(5, 3, 4).order, a.order)
-
-
-if __name__ == "__main__":
-    unittest.main()

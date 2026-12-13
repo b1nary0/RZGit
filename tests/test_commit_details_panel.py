@@ -336,7 +336,3 @@ class DateTests(unittest.TestCase):
         self.assertEqual(full_date(date), "2026-11-16 21:50:03 +01:00")
         west = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone(-timedelta(hours=5, minutes=30)))
         self.assertEqual(full_date(west), "2026-01-02 03:04:05 -05:30")
-
-
-if __name__ == "__main__":
-    unittest.main()

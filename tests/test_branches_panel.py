@@ -1,5 +1,3 @@
-import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,6 +27,7 @@ class BranchesPanelTests(unittest.TestCase):
         self.list = self.panel._list
 
     def tearDown(self):
+        self.ctx.session.shutdown()
         self._tmp.cleanup()
 
     def rows(self):
@@ -70,8 +69,7 @@ class BranchesPanelTests(unittest.TestCase):
     def commit_dated(self, name: str, when: str) -> None:
         (self.repo / f"{name}.txt").write_text(name)
         git(self.repo, "add", f"{name}.txt")
-        subprocess.run(["git", "commit", "-q", "-m", name], cwd=self.repo, check=True,
-                       env={**os.environ, "GIT_COMMITTER_DATE": when})
+        git(self.repo, "commit", "-q", "-m", name, env={"GIT_COMMITTER_DATE": when})
 
     def test_sort_by_name_or_last_commit(self):
         """RZG-43: newest first; the selection stays."""
@@ -434,7 +432,3 @@ class BranchesPanelTests(unittest.TestCase):
             self.panel._show_menu(self.list.viewport().rect().bottomLeft())
 
         menu_for.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()

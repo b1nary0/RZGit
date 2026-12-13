@@ -8,8 +8,9 @@ from PySide6.QtWidgets import QApplication
 from rzgit.ui.panels.diff_rows import DiffRow, RowKind
 from rzgit.ui.panels.diff_view import DiffView, Numbers
 from rzgit.ui.theme.app_theme import DARK_THEME, LIGHT_THEME
-from tests.support import qt_app
-from tests.test_diff_view import LINKED, near
+from tests.support import linked_rows, near, qt_app
+
+LINKED = linked_rows()  # one tuple, so tests can check a row by identity
 
 NONE = Qt.KeyboardModifier.NoModifier
 LEFT = Qt.MouseButton.LeftButton
@@ -215,7 +216,3 @@ class LineSelectionTests(unittest.TestCase):
 
         self.assertEqual(clicked, [{(0, 1), (1, 0)}, {(0, 2)}])
         self.assertEqual(self.selected(), [2, 5])  # a button click doesn't change it
-
-
-if __name__ == "__main__":
-    unittest.main()

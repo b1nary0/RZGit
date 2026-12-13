@@ -58,6 +58,7 @@ class SelectionTests(unittest.TestCase):
         self.rec = SignalRecorder(self.selection, "commit_changed", "file_changed")
 
     def tearDown(self):
+        self.session.shutdown()
         self._tmp.cleanup()
 
     def test_setters_emit_only_on_change(self):
@@ -206,6 +207,7 @@ class SelectionFollowsTheStatusTests(unittest.TestCase):
 
     def setUp(self):
         self.session = RepoSession()
+        self.addCleanup(self.session.shutdown)
         self.selection = Selection(self.session)
 
     def change(self, *entries):
@@ -260,7 +262,3 @@ class SelectionFollowsTheStatusTests(unittest.TestCase):
         self.change("A  x.txt", "A  y.txt")
         self.assertEqual(self.selected(), ((FileSelection("x.txt", I), FileSelection("y.txt", I)),
                                            FileSelection("y.txt", I)))
-
-
-if __name__ == "__main__":
-    unittest.main()

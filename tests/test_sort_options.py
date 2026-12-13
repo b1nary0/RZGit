@@ -169,7 +169,3 @@ class GroupingTests(unittest.TestCase):
     def test_group_keys_must_differ(self):
         with self.assertRaises(ValueError):
             SortOptions(SORTS.options, groups=(GroupOption("a", "A", str), GroupOption("a", "B", str)))
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -38,7 +38,3 @@ class StyleRolesTests(unittest.TestCase):
         self.assertEqual(content, LIGHT_THEME.colors.content_bg)
         self.assertEqual(sidebar, LIGHT_THEME.colors.sidebar_bg)
         w.close()
-
-
-if __name__ == "__main__":
-    unittest.main()

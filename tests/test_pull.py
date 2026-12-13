@@ -23,35 +23,17 @@ from rzgit.git.git_models import Branch, FileStatus
 from rzgit.git.repo import GitError, Repo
 from rzgit.ui.app_actions import AppActions, upstream_count
 from rzgit.ui.pull_dialogs import MERGE, REBASE, STASH, WITH_CHANGES, PullDialogs
-from tests.support import SignalRecorder, amend_yes, commit_file, git, make_repo, qt_app, wait_idle
-from tests.test_network_worker import wait_network
-
-
-class Clones:
-    """``repo`` and ``other``, clones of a bare ``origin``; ``other`` pushes."""
-
-    def make_clones(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(self._tmp.name)
-        seed = make_repo(self.tmp / "seed")
-        commit_file(seed, "a.txt", "1\n2\n3\n", "first")
-        git(self.tmp, "clone", "-q", "--bare", str(seed), "origin.git")
-
-        for name in ("repo", "other"):
-            git(self.tmp, "clone", "-q", "origin.git", name)
-            git(self.tmp / name, "config", "user.name", "Test User")
-            git(self.tmp / name, "config", "user.email", "test@example.com")
-            git(self.tmp / name, "config", "commit.gpgsign", "false")
-
-        self.path, self.other = self.tmp / "repo", self.tmp / "other"
-
-    def push_from_other(self, name="b.txt", content="b", message="theirs"):
-        commit_file(self.other, name, content, message)
-        git(self.other, "push", "-q", "origin", "main")
-
-    def head(self, rev="HEAD"):
-        return git(self.path, "rev-parse", rev).strip()
+from tests.support import (
+    Clones,
+    SignalRecorder,
+    amend_yes,
+    commit_file,
+    git,
+    make_repo,
+    qt_app,
+    wait_idle,
+    wait_network,
+)
 
 
 class PullCommandTests(Clones, unittest.TestCase):
@@ -525,7 +507,3 @@ class PullDialogsTests(unittest.TestCase):
             session.pull_diverged.emit(command, result)
 
         diverged.assert_called_once_with(command, result)
-
-
-if __name__ == "__main__":
-    unittest.main()

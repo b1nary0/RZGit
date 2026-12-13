@@ -17,8 +17,6 @@ VARIANTS = ((LIGHT_THEME, LIGHT_CB_THEME), (DARK_THEME, DARK_CB_THEME))
 ALL_THEMES = (*THEMES, LIGHT_CB_THEME, DARK_CB_THEME)
 
 
-
-
 class AppThemeTests(unittest.TestCase):
     def test_stylesheet_has_no_unreplaced_placeholders(self):
         for theme in ALL_THEMES:
@@ -301,7 +299,6 @@ class ColourBlindThemeTests(unittest.TestCase):
                 self.assertGreaterEqual(contrast(c.text, selected), 4.5, (variant.name, selected))
 
 
-
 class RowStripeTests(unittest.TestCase):
     """History's stripes are easy to see, and clear of hover and selection (RZG-63, RZG-66)."""
 
@@ -323,10 +320,6 @@ class RowStripeTests(unittest.TestCase):
             with self.subTest(theme.name):
                 self.assertGreaterEqual(contrast(c.text, c.row_alt_bg), 7)
                 self.assertGreaterEqual(contrast(c.text_muted, c.row_alt_bg), 2.9)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class GraphLaneTests(unittest.TestCase):
@@ -462,7 +455,6 @@ class DarkThemeTests(unittest.TestCase):
         main = (status.modified, status.added, status.deleted, status.renamed,
                 status.conflict, status.untracked)
         self.assertEqual(len(set(main)), len(main))
-
 
 
 class FloatingButtonTests(unittest.TestCase):

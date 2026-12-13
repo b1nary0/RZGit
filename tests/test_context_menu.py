@@ -107,7 +107,3 @@ class MessageBoxFreedTests(unittest.TestCase):
         MessageBox.error(self.window, "Title", "a git error")
         free_deleted()
         self.assertEqual(self.window.findChildren(MessageBox), [])
-
-
-if __name__ == "__main__":
-    unittest.main()

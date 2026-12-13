@@ -9,7 +9,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtCore import QCoreApplication, QThread
 
 from rzgit.core import network_worker
 from rzgit.core.network_worker import (
@@ -21,34 +20,10 @@ from rzgit.core.network_worker import (
 )
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.repo import network_env
-from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle
+from tests.support import (SignalRecorder, clone_repo, commit_file, git, make_repo, qt_app, wait_idle,
+                           wait_network, wait_until)
 
 NETWORK_SIGNALS = ("network_changed", "network_progress_changed", "network_finished", "error_occurred")
-
-
-def wait_network(session: RepoSession, timeout: float = 10.0) -> None:
-    """Process events until no network command runs, then until the session is idle."""
-    deadline = time.monotonic() + timeout
-
-    while session.network is not None:
-        if time.monotonic() > deadline:
-            raise AssertionError(f"network command still running after {timeout}s")
-
-        QCoreApplication.processEvents()
-        QThread.msleep(1)
-
-    wait_idle(session)
-
-
-def wait_for(condition, timeout: float = 10.0) -> None:
-    deadline = time.monotonic() + timeout
-
-    while not condition():
-        if time.monotonic() > deadline:
-            raise AssertionError("condition not met in time")
-
-        QCoreApplication.processEvents()
-        QThread.msleep(1)
 
 
 def gone(pid: int) -> bool:
@@ -168,14 +143,8 @@ class FetchTests(unittest.TestCase):
         seed = make_repo(self.tmp / "seed")
         commit_file(seed, "a.txt", "1", "first")
         git(self.tmp, "clone", "-q", "--bare", str(seed), "origin.git")
-        git(self.tmp, "clone", "-q", "origin.git", "repo")
-        self.path = self.tmp / "repo"
-        self.other = self.tmp / "other"  # another clone, that pushes
-        git(self.tmp, "clone", "-q", "origin.git", "other")
-
-        for repo in (self.path, self.other):
-            git(repo, "config", "user.name", "Test User")
-            git(repo, "config", "user.email", "test@example.com")
+        self.path = clone_repo(self.tmp / "origin.git", self.tmp / "repo")
+        self.other = clone_repo(self.tmp / "origin.git", self.tmp / "other")  # it pushes
 
         self.session = RepoSession()
         self.addCleanup(self.session.shutdown)
@@ -274,13 +243,13 @@ class FetchTests(unittest.TestCase):
         self.fake_ssh(f"echo $$ > {pid_file}.new\nmv {pid_file}.new {pid_file}\nexec sleep 30")
         self.open()
         command = self.session.fetch()
-        wait_for(pid_file.exists)
+        wait_until(pid_file.exists)
         pid = int(pid_file.read_text())
         started = time.monotonic()
         self.session.cancel_network()
         wait_network(self.session)
         self.assertLess(time.monotonic() - started, 5)
-        wait_for(lambda: gone(pid), timeout=5)  # ssh too, not only git
+        wait_until(lambda: gone(pid), timeout=5)  # ssh too, not only git
         self.assertEqual(self.rec.values("network_changed"), [command, None])
         self.assertEqual(self.rec.values("network_finished"), [])
         self.assertEqual(self.rec.values("error_occurred"), [])
@@ -316,7 +285,3 @@ class FetchTests(unittest.TestCase):
         self.assertIn("Host key verification failed.", errors[0])
         self.assertEqual(self.rec.events[-1], ("network_finished", command))
         self.assertEqual(self.rec.names()[-2:], ["error_occurred", "network_finished"])
-
-
-if __name__ == "__main__":
-    unittest.main()

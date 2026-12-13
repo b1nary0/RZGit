@@ -173,7 +173,3 @@ class InspectTest(unittest.TestCase):
         (nested / "HEAD").write_text("ref: refs/heads/main\n")
         (nested / "config").write_text('[core]\n\tpager = ./p\n')
         self.assertEqual(self.risks(), ["core.pager = ./p (.git/modules/a/b/config)"])
-
-
-if __name__ == "__main__":
-    unittest.main()

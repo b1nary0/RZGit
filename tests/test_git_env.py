@@ -72,6 +72,7 @@ class ReadsRunNothingTests(MarkerCase):
         (self.path / "a.txt").write_text("2\n")
         qt_app()
         session = RepoSession()
+        self.addCleanup(session.shutdown)
         self.assertTrue(session.open(self.path))
         wait_idle(session)
         session.close()
@@ -284,7 +285,3 @@ class HookCommandsTests(unittest.TestCase):
         self.assertEqual(sorted(used - hooks - READS - NOT_COMMANDS), [],
                          "add each new command to _HOOK_COMMANDS (it writes) or READS")
         self.assertEqual(sorted(hooks - used), [], "_HOOK_COMMANDS names a command not run")
-
-
-if __name__ == "__main__":
-    unittest.main()

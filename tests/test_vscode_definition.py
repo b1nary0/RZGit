@@ -1,12 +1,10 @@
 import json
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtCore import QCoreApplication, QThread
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QWidget
 
@@ -14,39 +12,14 @@ from rzgit.core.preferences import Preferences
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.vscode_socket import Reply, socket_path
 from rzgit.ui import vscode_definition
-
-from rzgit.ui.settings_window import SettingsWindow
 from rzgit.ui.vscode import NO_SYMBOL, VSCode
 from rzgit.ui.vscode_definition import DefinitionRequest, VSCodeDefinition
-from rzgit.ui.vscode_extension_installer import INSTALLED, VSCodeExtensionInstaller
+from rzgit.ui.vscode_extension_installer import VSCodeExtensionInstaller
 from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCODE_COMMAND
-from tests.support import commit_file, make_repo, pump, qt_app, wait_idle
+from tests.support import FAKE_CODE, commit_file, make_repo, pump, qt_app, wait_idle, wait_until
 
-
-def wait_for(condition, ms: int) -> bool:
-    """Process events until ``condition()`` holds; False if it didn't in ``ms``."""
-    deadline = time.monotonic() + ms / 1000
-
-    while not condition():
-        if time.monotonic() > deadline:
-            return False
-
-        QCoreApplication.processEvents()
-        QThread.msleep(1)
-
-    return True
 
 SOURCE = "import os\n\n\ndef helper():\n    return 1\n\n\nvalue = helper()\n"
-# A stand-in for `code`: --list-extensions prints $FAKE_EXTENSIONS; anything else
-# records its arguments in $FAKE_LOG and exits with $FAKE_EXIT.
-FAKE_CODE = """import json, os, sys
-if sys.argv[1:] == ["--list-extensions"]:
-    print(os.environ.get("FAKE_EXTENSIONS", ""))
-    sys.exit(0)
-with open(os.environ["FAKE_LOG"], "a") as log:
-    log.write(json.dumps(sys.argv[1:]) + "\\n")
-sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
-"""
 
 
 class FakeExtension:
@@ -133,7 +106,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         return fake
 
     def wait_reply(self, timeout=5000):
-        self.assertTrue(wait_for(lambda: bool(self.replies), timeout))
+        wait_until(lambda: bool(self.replies), timeout / 1000, "the extension's reply")
         return self.replies[0]
 
     def test_the_check(self):
@@ -239,7 +212,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
 
             with mock.patch.dict("os.environ", {"FAKE_EXTENSIONS": listed}):
                 definition.list_extensions(answers.append)
-                self.assertTrue(wait_for(lambda answers=answers: bool(answers), 10_000))
+                wait_until(lambda answers=answers: bool(answers), what="an answer")
 
             self.assertEqual(answers, [expected])
 
@@ -247,79 +220,3 @@ class VSCodeDefinitionTests(unittest.TestCase):
         answers = []
         definition.list_extensions(answers.append)
         self.assertEqual(answers, [None])
-
-
-class VSCodeExtensionInstallerTests(unittest.TestCase):
-    """Installing the extension (spec §8, §8.2, RZG-75)."""
-
-    @classmethod
-    def setUpClass(cls):
-        qt_app()
-
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        tmp = Path(self._tmp.name)
-        self.script = tmp / "fake_code.py"
-        self.script.write_text(FAKE_CODE)
-        self.log = tmp / "log"
-        self.window = QWidget()
-        self.addCleanup(self.window.deleteLater)
-        self.boxes = []
-
-    def tearDown(self):
-        self._tmp.cleanup()
-
-    def installer(self, command):
-        installer = VSCodeExtensionInstaller(self.window, command)
-        installer.inform = lambda text, info: self.boxes.append(("inform", text))
-        installer.warn = lambda text, info: self.boxes.append(("warn", text))
-        results = []
-        installer.finished.connect(results.append)
-        return installer, results
-
-    def run_install(self, exit_code):
-        installer, results = self.installer([sys.executable, str(self.script)])
-
-        with mock.patch.dict("os.environ", {"FAKE_LOG": str(self.log),
-                                            "FAKE_EXIT": str(exit_code)}):
-            self.assertTrue(installer.install())
-            self.assertTrue(installer.running)
-            self.assertFalse(installer.install())  # one at a time
-            self.assertTrue(wait_for(lambda: bool(results), 10_000))
-
-        self.assertFalse(installer.running)
-        return results
-
-    def test_it_installs_the_packed_extension(self):
-        self.assertEqual(self.run_install(0), [True])
-        args = json.loads(self.log.read_text().splitlines()[0])
-        self.assertEqual(args[0], "--install-extension")
-        self.assertTrue(args[1].endswith("rzgit-vscode.vsix"))
-        self.assertEqual(args[2:], ["--force"])
-        self.assertFalse(Path(args[1]).exists())  # its temporary folder is gone
-        self.assertEqual(self.boxes, [("inform", INSTALLED)])
-
-    def test_a_failed_install_says_so(self):
-        self.assertEqual(self.run_install(1), [False])
-        self.assertEqual(self.boxes[0][0], "warn")
-
-    def test_no_command(self):
-        installer, _results = self.installer(None)
-        self.assertFalse(installer.install())
-        self.assertEqual(self.boxes, [("warn", NO_COMMAND)])
-
-    def test_the_settings_tools_page_has_its_button(self):
-        window = SettingsWindow(Preferences())
-        self.addCleanup(window.deleteLater)
-        button = window.page_buttons["Tools: VS Code extension"]
-        self.assertEqual(button.text(), "Install…")
-
-        with mock.patch.object(VSCodeExtensionInstaller, "install") as install:
-            button.click()
-
-        install.assert_called_once()
-        self.assertEqual(len(window.findChildren(VSCodeExtensionInstaller)), 1)
-
-
-if __name__ == "__main__":
-    unittest.main()

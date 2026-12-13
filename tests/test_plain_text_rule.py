@@ -53,7 +53,7 @@ def _plain(text: ast.expr) -> bool:
     return literal or plain
 
 
-class CodebaseTests(unittest.TestCase):
+class PlainTextCodebaseTests(unittest.TestCase):
     def test_the_code_follows_the_rule(self):
         found = [
             f"{path.relative_to(ROOT)}:{line}"
@@ -64,7 +64,7 @@ class CodebaseTests(unittest.TestCase):
         self.assertEqual(found, [])
 
 
-class RuleTests(unittest.TestCase):
+class PlainTextRuleTests(unittest.TestCase):
     def breaks(self, code: str, **kwargs) -> list[str]:
         return plain_text_breaks(textwrap.dedent(code), **kwargs)
 
@@ -98,7 +98,3 @@ class RuleTests(unittest.TestCase):
         """), [])
         self.assertEqual(self.breaks("action.setToolTip('Fetch' if idle else name)"),
                          ["1: setToolTip of computed text: use plain_tip()"])
-
-
-if __name__ == "__main__":
-    unittest.main()

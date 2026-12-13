@@ -170,7 +170,3 @@ class RefLabelPainterTests(unittest.TestCase):
     @staticmethod
     def distance(a, b):
         return abs(a.red() - b.red()) + abs(a.green() - b.green()) + abs(a.blue() - b.blue())
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -338,7 +338,3 @@ class DiffFindTests(unittest.TestCase):
         colour = QColor(LIGHT_THEME.colors.diff_find_match)
         self.assertTrue(near(image.pixelColor(int(rect.left()) + 1, int(top + 1)), colour, 10))
         self.assertFalse(near(image.pixelColor(int(rect.right()) + 20, int(top + 1)), colour, 10))
-
-
-if __name__ == "__main__":
-    unittest.main()

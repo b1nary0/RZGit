@@ -111,7 +111,3 @@ class CommitDraftsTests(unittest.TestCase):
 
     def test_the_app_keeps_drafts_in_its_data_folder(self):
         self.assertEqual(drafts_folder().name, "commit-drafts")
-
-
-if __name__ == "__main__":
-    unittest.main()

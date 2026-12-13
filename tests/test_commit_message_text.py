@@ -104,7 +104,3 @@ class ReflowTests(unittest.TestCase):
     def test_nothing_to_do(self):
         for body in ("", "One line.", "One\n\nTwo"):
             self.assertEqual(reflow(body), body)
-
-
-if __name__ == "__main__":
-    unittest.main()

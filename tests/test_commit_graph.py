@@ -182,7 +182,3 @@ class CommitGraphTests(unittest.TestCase):
         self.assertEqual((a.lane, z.lane), (0, 0))  # a's lane ended: z reuses it
         self.assertEqual(z.upper, ())
         self.assertEqual(z.width, 1)  # a lone commit: no lines at all
-
-
-if __name__ == "__main__":
-    unittest.main()

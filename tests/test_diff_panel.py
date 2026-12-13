@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt, QThread
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -23,7 +23,7 @@ from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.vscode import GO_TO_DEFINITION_TEXT, NO_SYMBOL
 from rzgit.ui.vscode import OPEN_IN_VSCODE_TEXT as VSCODE
 from rzgit.ui.vscode_launcher import NO_COMMAND
-from tests.support import (commit_file, git, make_panel_context, make_repo, qt_app,
+from tests.support import (SignalRecorder, commit_file, git, make_panel_context, make_repo, qt_app,
                            record_vscode, wait_idle)
 
 DEFINITION = GO_TO_DEFINITION_TEXT + "\tF12"  # the Diff panel's entry (RZG-75)
@@ -221,9 +221,7 @@ class DiffPanelTests(unittest.TestCase):
 
         self.ctx.selection.file = B
 
-        while self.session.busy:  # the timer fires before the worker is done… or not
-            QCoreApplication.processEvents()
-            QThread.msleep(1)
+        wait_idle(self.session)  # the timer fires before the worker is done… or not
 
         QCoreApplication.processEvents()
         self.assertEqual(self.page(panel), "unified")  # the result replaces it
@@ -238,7 +236,6 @@ class DiffPanelTests(unittest.TestCase):
         self.assertGreater(view.gutter_width(), 0)
         self.panel.show()
         self.panel.grab()  # paints rows and gutter without errors
-
 
 
 class DiffPanelHunkTests(unittest.TestCase):
@@ -368,11 +365,10 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_discard_goes_through_the_window(self):
         self.select("a.txt")
-        asked = []
-        self.ctx.actions.discard_lines_requested.connect(lambda d, l: asked.append((d, l)))
+        asked = SignalRecorder(self.ctx.actions, "discard_lines_requested")
         self.trigger(self.menu(self.panel._unified, 4), "Discard Hunk…")
-        self.assertEqual(len(asked), 1)
-        diff, lines = asked[0]
+        self.assertEqual(len(asked.args()), 1)
+        diff, lines = asked.args()[0]
         self.assertEqual(diff.path, "a.txt")
         self.assertEqual(lines, hunk_lines(diff, 0))
         self.assertIn("FIVE", (self.repo / "a.txt").read_text())  # not discarded yet
@@ -623,8 +619,7 @@ class DiffPanelHunkTests(unittest.TestCase):
     def test_save_hunk_as_patch_writes_what_copy_copies(self):
         self.select("a.txt")
         diff = self.session.diff
-        saved = []
-        self.ctx.saver.saved.connect(lambda path, origin: saved.append((path, origin)))
+        saved = SignalRecorder(self.ctx.saver, "saved")
         target = Path(self._tmp.name) / "out" / "hunk.patch"
         target.parent.mkdir()
         asked = self.save_from_menu("Hunk…", target)
@@ -633,7 +628,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         self.assertEqual(suggested, Path.home() / "a.txt.patch")  # never the repository (RZG-123)
         self.assertIn("*.patch", filters)
         self.assertEqual(target.read_text(), copy_patch(diff, hunk_lines(diff, 1)))
-        self.assertEqual(saved, [(target.resolve(), self.panel)])
+        self.assertEqual(saved.args(), [(target.resolve(), self.panel)])
         self.save_from_menu("File…", target)  # the next save starts where this one went
         self.assertEqual(self.save_from_menu("File…", "")[0][1], target.parent.resolve() / "a.txt.patch")
         self.assertEqual(target.read_text(), copy_patch(diff, all_lines(diff)))
@@ -658,10 +653,9 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_cancelling_the_dialog_saves_nothing(self):
         self.select("a.txt")
-        saved = []
-        self.ctx.saver.saved.connect(lambda *args: saved.append(args))
+        saved = SignalRecorder(self.ctx.saver, "saved")
         self.save_from_menu("File…", "")
-        self.assertEqual(saved, [])
+        self.assertEqual(saved.args(), [])
         self.assertIsNone(self.ctx.saver.saver.folder("patch"))
 
     def test_a_failed_save_says_why(self):
@@ -689,10 +683,6 @@ class DiffPanelHunkTests(unittest.TestCase):
         right.hunk_clicked.emit(0)
         wait_idle(self.session)
         self.assertIn("FIVE", self.index("a.txt"))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DiffPanelWholeFileTests(unittest.TestCase):

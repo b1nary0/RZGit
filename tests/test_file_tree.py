@@ -60,7 +60,3 @@ class FileTreeTests(unittest.TestCase):
         self.assertEqual(file_label("src/new.py", "src/old.py"), "old.py → new.py")
         self.assertEqual(file_label("lib/a.py", "src/a.py"), "src/a.py → a.py")
         self.assertEqual(file_label("top.txt", "old.txt"), "old.txt → top.txt")
-
-
-if __name__ == "__main__":
-    unittest.main()

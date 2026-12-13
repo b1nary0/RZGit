@@ -18,7 +18,3 @@ class SectionHeaderTests(unittest.TestCase):
         header = SectionHeader()
         header.set_title("Files (3)")
         self.assertEqual(header.text(), "FILES (3)")
-
-
-if __name__ == "__main__":
-    unittest.main()

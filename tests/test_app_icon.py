@@ -53,7 +53,3 @@ class AppIconTests(unittest.TestCase):
         pixmap = app_icon().pixmap(QSize(16, 16))
         self.assertEqual(pixmap.toImage().convertToFormat(QImage.Format_ARGB32_Premultiplied),
                          QImage(str(icon_file(16))).convertToFormat(QImage.Format_ARGB32_Premultiplied))
-
-
-if __name__ == "__main__":
-    unittest.main()

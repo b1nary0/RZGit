@@ -821,7 +821,6 @@ class MainWindowTests(unittest.TestCase):
         self.assertIn("1 commit ", window.statusBar().currentMessage())  # summary kept
 
 
-
 class CommitSummaryTests(unittest.TestCase):
     def test_exact_count_with_separators_and_singular(self):
         self.assertEqual(commit_summary(500, False, 2421), "2,421 commits")
@@ -832,7 +831,3 @@ class CommitSummaryTests(unittest.TestCase):
         self.assertEqual(commit_summary(500, False, None), "500+ commits")
         self.assertEqual(commit_summary(2421, True, None), "2,421 commits")
         self.assertEqual(commit_summary(1, True, None), "1 commit")
-
-
-if __name__ == "__main__":
-    unittest.main()

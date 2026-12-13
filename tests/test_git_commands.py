@@ -110,7 +110,6 @@ class RunCommandTests(unittest.TestCase):
         self.assertEqual(self.status(), {"a.txt": "M "})
 
 
-
 class CommitCommandTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -133,7 +132,6 @@ class CommitCommandTests(unittest.TestCase):
         one, two = (GitCommand(CommandKind.COMMIT, message="Same") for _ in range(2))
         self.assertNotEqual(one, two)
         self.assertEqual(one, one)
-
 
 
 class LinesCommandTests(unittest.TestCase):
@@ -239,7 +237,6 @@ class LinesCommandTests(unittest.TestCase):
         self.assertEqual(self.index("a.txt"), "A\nb\nc\n")
 
 
-
 class SwitchCommandTests(unittest.TestCase):
     """Switch, with and without a stash (spec §4.1)."""
 
@@ -326,8 +323,7 @@ class SwitchCommandTests(unittest.TestCase):
                 method.assert_called_once_with(*args, **options)
 
 
-
-class WorktreeCommandTests(unittest.TestCase):
+class WorktreeWorkerTests(unittest.TestCase):
     """The worktree commands' worker side (RZG-49, spec §4.1)."""
 
     def setUp(self):
@@ -360,10 +356,6 @@ class WorktreeCommandTests(unittest.TestCase):
         shutil.rmtree(side)
         run_command(self.repo, GitCommand(CommandKind.WORKTREE_PRUNE))
         self.assertEqual(self.listed(), {str(self.path): "main"})
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class StashCommandTests(unittest.TestCase):

@@ -186,7 +186,3 @@ class BranchDialogsTests(unittest.TestCase):
         self.answer_later(look)
         self.assertIsNone(self.dialogs.ask_name("New", "Name:", ""))
         self.assertEqual(seen, {"empty": False, "filled": True})
-
-
-if __name__ == "__main__":
-    unittest.main()

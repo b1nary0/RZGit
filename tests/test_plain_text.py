@@ -272,7 +272,3 @@ class CapTests(unittest.TestCase):
     def test_a_huge_line_is_cut(self):
         lines = self.read(b"fatal: " + b"y" * 3_000_000)
         self.assertEqual(lines, ["fatal: " + "y" * (network_worker.MAX_LINE_LENGTH - 7)])
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -12,7 +12,7 @@ from rzgit.git.git_models import HistoryOrder
 from rzgit.core.app_settings import AppSettings
 from rzgit.ui.app_actions import AppActions, BranchOp, HunkHeaders, ViewToggles, WorktreeOp
 from rzgit.ui.theme.theme_manager import ThemeMode
-from tests.support import amend_yes, commit_file, git, make_repo, qt_app, wait_idle
+from tests.support import SignalRecorder, amend_yes, commit_file, git, make_repo, qt_app, wait_idle
 
 W, I = FileSource.WORKTREE, FileSource.INDEX
 
@@ -102,8 +102,7 @@ class AppActionsTests(unittest.TestCase):
         self.assertFalse(self.actions.refresh.isEnabled())
 
     def test_new_worktree_needs_a_repo_and_asks_with_no_branch(self):
-        seen = []
-        self.actions.worktree_requested.connect(lambda op, target: seen.append((op, target)))
+        seen = SignalRecorder(self.actions, "worktree_requested")
         self.assertFalse(self.actions.new_worktree.isEnabled())
         self.assertEqual(self.actions.new_worktree.text(), "New Wor&ktree…")
         self.assertTrue(self.actions.new_worktree.shortcut().isEmpty())  # no shortcuts
@@ -113,7 +112,8 @@ class AppActionsTests(unittest.TestCase):
         self.assertTrue(self.actions.new_worktree.isEnabled())
         self.actions.new_worktree.trigger()
         self.actions.request_worktree(WorktreeOp.REMOVE, "/x/wt")
-        self.assertEqual(seen, [(WorktreeOp.NEW, ""), (WorktreeOp.REMOVE, "/x/wt")])
+        self.assertEqual(seen.args(),
+                         [(WorktreeOp.NEW, ""), (WorktreeOp.REMOVE, "/x/wt")])
 
     def test_worktrees_needs_a_repo_and_opening_a_worktree_is_asked_for(self):
         self.assertFalse(self.actions.worktrees.isEnabled())
@@ -230,10 +230,9 @@ class AppActionsTests(unittest.TestCase):
                          [QKeySequence("Ctrl+Return"), QKeySequence("Ctrl+Enter")])
 
     def test_request_branch_sends_branch_requested(self):
-        seen = []
-        self.actions.branch_requested.connect(lambda op, name: seen.append((op, name)))
+        seen = SignalRecorder(self.actions, "branch_requested")
         self.actions.request_branch(BranchOp.MERGE, "feature")
-        self.assertEqual(seen, [(BranchOp.MERGE, "feature")])
+        self.assertEqual(seen.args(), [(BranchOp.MERGE, "feature")])
 
 
     # ---- Amend Last Commit (spec §8) --------------------------------------
@@ -325,7 +324,3 @@ class ViewTogglesTests(unittest.TestCase):
             toggles = ViewToggles(True, False, HunkHeaders.OFF, False)
             toggles.save(settings)
             self.assertEqual(ViewToggles.load(AppSettings(Path(tmp) / "settings.ini")), toggles)
-
-
-if __name__ == "__main__":
-    unittest.main()

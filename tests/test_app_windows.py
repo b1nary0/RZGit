@@ -1,6 +1,5 @@
 import itertools
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -24,7 +23,7 @@ from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.worktree_dialogs import REMOVE, NewWorktree
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
-from tests.support import commit_file, git, make_repo, qt_app, request_signals, wait_idle
+from tests.support import commit_file, git, make_repo, qt_app, request_signals, wait_idle, wait_until
 
 # A screen area wide enough that half of it is more than a window's minimum width
 # (the Controls panel's buttons need more than half of the 800 px offscreen screen).
@@ -226,12 +225,7 @@ class AppWindowsTests(unittest.TestCase):
         wait_idle(other.session)
         reader = window.ctx.worktrees
         reader.refresh()
-        deadline = 200
-
-        while reader.busy and deadline:
-            QCoreApplication.processEvents()
-            deadline -= 1
-            time.sleep(0.01)
+        wait_until(lambda: not reader.busy, what="the worktree reader")
 
         self.assertIn(str(linked), [w.path for w in reader.worktrees])
 
@@ -592,7 +586,3 @@ class AppWindowsTests(unittest.TestCase):
         self.assertEqual(set_active.call_args_list,
                          [mock.call(w, False) for w in watchers]
                          + [mock.call(w, True) for w in watchers])
-
-
-if __name__ == "__main__":
-    unittest.main()

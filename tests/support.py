@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 import time
 from pathlib import Path
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 # Must be set before Qt picks a platform plugin.
@@ -13,10 +15,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QObject
+    from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QApplication
 
     from rzgit.core.repo_session import RepoSession
     from rzgit.ui.layout.layout_model import LayoutNode, LayoutState
+    from rzgit.ui.panels.diff_rows import DiffRow
     from rzgit.ui.panels.panel import PanelContext
 
 
@@ -41,11 +45,22 @@ def qt_app() -> QApplication:
 # ---- throwaway repositories ------------------------------------------------
 
 
-def git(cwd: str | Path, *args: str) -> str:
+def git(cwd: str | Path, *args: str, env: dict[str, str] | None = None) -> str:
+    """Run git in ``cwd`` and return its output; raises if it fails. ``env``: variables
+    added to this process's environment (a date, an editor)."""
     proc = subprocess.run(
-        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True,
+        env={**os.environ, **env} if env else None,
     )
     return proc.stdout
+
+
+def _configure(path: Path) -> None:
+    """A local identity, and no signing: a machine that signs commits globally
+    would otherwise fail every commit a test makes."""
+    git(path, "config", "user.name", "Test User")
+    git(path, "config", "user.email", "test@example.com")
+    git(path, "config", "commit.gpgsign", "false")
 
 
 def make_repo(path: str | Path) -> Path:
@@ -53,16 +68,34 @@ def make_repo(path: str | Path) -> Path:
     path = Path(path)
     path.mkdir(parents=True, exist_ok=True)
     git(path, "init", "-b", "main")
-    git(path, "config", "user.name", "Test User")
-    git(path, "config", "user.email", "test@example.com")
-    git(path, "config", "commit.gpgsign", "false")
+    _configure(path)
     return path
+
+
+def clone_repo(source: str | Path, path: str | Path, *args: str) -> Path:
+    """``git clone [args] source path``, configured as ``make_repo`` configures a repo."""
+    path = Path(path)
+    git(Path(path).parent, "clone", "-q", *args, str(source), str(path))
+    _configure(path)
+    return path
+
+
+def add_hook(repo: Path, name: str, script: str) -> None:
+    """An executable git hook ``name`` in ``repo`` running the shell ``script``."""
+    hook = repo / ".git" / "hooks" / name
+    hook.write_text("#!/bin/sh\n" + script)
+    hook.chmod(0o755)
 
 
 def commit_file(repo: str | Path, name: str, content: str, message: str) -> None:
     (Path(repo) / name).write_text(content)
     git(repo, "add", name)
     git(repo, "commit", "-m", message)
+
+
+def dated(date: str) -> dict[str, str]:
+    """``git(env=...)`` for a commit made at ``date`` (author and committer)."""
+    return {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
 
 
 def make_branched_repo(path: str | Path) -> Path:
@@ -73,12 +106,9 @@ def make_branched_repo(path: str | Path) -> Path:
     minute = iter(range(1, 10))
 
     def commit(name: str, message: str) -> None:
-        date = f"2026-01-01T00:0{next(minute)}:00Z"
         (repo / name).write_text(message)
-        env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
-        subprocess.run(["git", "add", name], cwd=repo, check=True, capture_output=True)
-        subprocess.run(["git", "commit", "-q", "-m", message], cwd=repo, check=True,
-                       capture_output=True, env=env)
+        git(repo, "add", name)
+        git(repo, "commit", "-q", "-m", message, env=dated(f"2026-01-01T00:0{next(minute)}:00Z"))
 
     commit("a.txt", "a")
     git(repo, "switch", "-q", "-c", "side")
@@ -88,10 +118,7 @@ def make_branched_repo(path: str | Path) -> Path:
     git(repo, "switch", "-q", "side")
     commit("s.txt", "s2")
     git(repo, "switch", "-q", "main")
-    date = "2026-01-01T00:09:00Z"
-    env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
-    subprocess.run(["git", "merge", "-q", "--no-ff", "-m", "merge", "side"], cwd=repo,
-                   check=True, capture_output=True, env=env)
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "side", env=dated("2026-01-01T00:09:00Z"))
     return repo
 
 
@@ -109,6 +136,28 @@ def wait_idle(session: RepoSession, timeout: float = 10.0) -> None:
         QThread.msleep(1)
 
 
+def wait_network(session: RepoSession, timeout: float = 10.0) -> None:
+    """Wait until no network command runs in ``session``, then until it is idle."""
+    wait_until(lambda: session.network is None, timeout, "the network command to end")
+    wait_idle(session)
+
+
+def wait_until(predicate: Callable[[], object], timeout: float = 10.0,
+               what: str = "the condition") -> None:
+    """Process events until ``predicate()`` is true; fails the test after ``timeout``
+    seconds, naming ``what`` it waited for."""
+    from PySide6.QtCore import QCoreApplication, QThread
+
+    deadline = time.monotonic() + timeout
+
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"waited {timeout}s for {what}")
+
+        QCoreApplication.processEvents()
+        QThread.msleep(1)
+
+
 def pump(ms: int) -> None:
     """Process events for ``ms`` milliseconds."""
     from PySide6.QtCore import QCoreApplication, QThread
@@ -120,33 +169,99 @@ def pump(ms: int) -> None:
         QThread.msleep(1)
 
 
+class Clones:
+    """A mixin for a TestCase: ``self.path`` (repo) and ``self.other``, clones of a bare
+    ``origin``; ``other`` pushes. Call ``make_clones()`` in ``setUp``."""
+
+    def make_clones(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
+        seed = make_repo(self.tmp / "seed")
+        commit_file(seed, "a.txt", "1\n2\n3\n", "first")
+        git(self.tmp, "clone", "-q", "--bare", str(seed), "origin.git")
+        self.path = clone_repo(self.tmp / "origin.git", self.tmp / "repo")
+        self.other = clone_repo(self.tmp / "origin.git", self.tmp / "other")
+
+    def push_from_other(self, name: str = "b.txt", content: str = "b",
+                        message: str = "theirs") -> None:
+        commit_file(self.other, name, content, message)
+        git(self.other, "push", "-q", "origin", "main")
+
+    def head(self, rev: str = "HEAD") -> str:
+        return git(self.path, "rev-parse", rev).strip()
+
+
 # ---- signals ---------------------------------------------------------------
 
 
 class SignalRecorder:
     """Records emissions of several signals of one object, in order.
 
-    ``events`` is a list of ``(signal_name, value)``.
+    ``calls`` is a list of ``(signal_name, args)``, every argument kept;
+    ``events`` is the same with only the first argument (None for none).
     """
 
     def __init__(self, obj: QObject, *names: str):
-        self.events: list[tuple[str, object]] = []
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
 
         for name in names:
-            getattr(obj, name).connect(
-                lambda *args, name=name: self.events.append(
-                    (name, args[0] if args else None)
-                )
-            )
+            getattr(obj, name).connect(lambda *args, name=name: self.calls.append((name, args)))
+
+    @property
+    def events(self) -> list[tuple[str, object]]:
+        return [(name, args[0] if args else None) for name, args in self.calls]
 
     def names(self) -> list[str]:
-        return [name for name, _ in self.events]
+        return [name for name, _ in self.calls]
 
     def values(self, name: str) -> list[object]:
+        """Each emission's first argument."""
         return [value for n, value in self.events if n == name]
 
+    def args(self) -> list[tuple[object, ...]]:
+        """Each emission's arguments, for a recorder of one signal."""
+        return [args for _name, args in self.calls]
+
     def clear(self) -> None:
-        self.events.clear()
+        self.calls.clear()
+
+
+# ---- diffs -----------------------------------------------------------------
+
+
+def linked_rows() -> tuple[DiffRow, ...]:
+    """Diff rows with two hunks: a removed and an added line paired in the first."""
+    from rzgit.ui.panels.diff_rows import DiffRow, RowKind
+
+    return (
+        DiffRow(RowKind.HUNK, "@@ -1,2 +1,2 @@", hunk=0),
+        DiffRow(RowKind.CONTEXT, "same", 1, 1, hunk=0, line=0),
+        DiffRow(RowKind.REMOVED, "old", 2, None, hunk=0, line=1),
+        DiffRow(RowKind.ADDED, "new", None, 2, hunk=0, line=2),
+        DiffRow(RowKind.HUNK, "@@ -9,1 +9,1 @@", hunk=1),
+        DiffRow(RowKind.ADDED, "more", None, 9, hunk=1, line=0),
+    )
+
+
+def near(a: QColor, b: QColor, tolerance: int = 40) -> bool:
+    """Whether two colours are within ``tolerance`` in each channel."""
+    return all(abs(x - y) <= tolerance for x, y in
+               ((a.red(), b.red()), (a.green(), b.green()), (a.blue(), b.blue())))
+
+
+# ---- VS Code ---------------------------------------------------------------
+
+# A stand-in for `code`: --list-extensions prints $FAKE_EXTENSIONS; anything else
+# records its arguments in $FAKE_LOG and exits with $FAKE_EXIT.
+FAKE_CODE = """import json, os, sys
+if sys.argv[1:] == ["--list-extensions"]:
+    print(os.environ.get("FAKE_EXTENSIONS", ""))
+    sys.exit(0)
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\\n")
+sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
+"""
 
 
 # ---- panels ----------------------------------------------------------------

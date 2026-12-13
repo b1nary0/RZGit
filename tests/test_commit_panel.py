@@ -20,8 +20,7 @@ from rzgit.ui.panels.commit_panel import (
     split_message,
 )
 from rzgit.ui.theme.style_roles import ROLE_PROPERTY, Role
-from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
-from tests.test_repo import add_hook
+from tests.support import add_hook, commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
 
 
 class MessageTests(unittest.TestCase):
@@ -368,7 +367,3 @@ class CommitPanelTests(unittest.TestCase):
         self.stage("a.txt", "a", repo=empty)
         self.open(empty)
         self.assertFalse(self.panel._amend_box.isEnabled())
-
-
-if __name__ == "__main__":
-    unittest.main()

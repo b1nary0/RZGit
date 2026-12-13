@@ -111,7 +111,3 @@ class RuffTests(unittest.TestCase):
                                "--output-format", "concise", "src", "tests"],
                               cwd=ROOT, capture_output=True, text=True, timeout=300)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-
-
-if __name__ == "__main__":
-    unittest.main()

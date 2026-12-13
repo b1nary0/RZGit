@@ -129,7 +129,7 @@ class SplitRowsTests(unittest.TestCase):
                          [("", "a"), ("r", "b")])
 
 
-class WholeFileTests(unittest.TestCase):
+class WholeFileRowTests(unittest.TestCase):
     """RZG-61: a whole added or deleted file shows unified (spec §5.4)."""
 
     ADDED = FileDiff("n", (Hunk("@@ -0,0 +1,2 @@", 0, 1, (
@@ -309,10 +309,6 @@ class CopyTextTests(unittest.TestCase):
         self.assertNotIn(hidden[0], copy_text(folded, TextPos(n - 1, 0), TextPos(n, 0)))
         end = len(folded[n].text)
         self.assertNotIn(hidden[0], copy_text(folded, TextPos(n, end), TextPos(n + 1, 2)))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class WordSpanTests(unittest.TestCase):

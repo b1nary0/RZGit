@@ -71,17 +71,13 @@ class LoadDiffTests(unittest.TestCase):
         self.assertFalse(DiffRequest(FileSelection("a", FileSource.COMMIT, "abc")).follows_status)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _lines(n, changed=(), prefix="line"):
     """n lines, those numbered in ``changed`` (from 0) upper-cased."""
     return "".join((f"{prefix} {i}".upper() if i in changed else f"{prefix} {i}") + "\n"
                    for i in range(n))
 
 
-class WholeFileTests(unittest.TestCase):
+class WholeFileRequestTests(unittest.TestCase):
     """RZG-60: the whole file, cut into hunks of one change each."""
 
     def setUp(self):

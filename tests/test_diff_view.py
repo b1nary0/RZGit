@@ -9,7 +9,9 @@ from rzgit.ui.panels.diff_rows import NO_NEWLINE, DiffRow, RowKind, TextPos
 from rzgit.ui.panels.diff_gutter import MARKS
 from rzgit.ui.panels.diff_view import DiffView, Numbers
 from rzgit.ui.theme.app_theme import DARK_THEME, LIGHT_THEME
-from tests.support import qt_app
+from tests.support import linked_rows, near, qt_app
+
+LINKED = linked_rows()  # one tuple, so tests can check a row by identity
 
 UNIFIED = (
     DiffRow(RowKind.HUNK, "@@ -1,3 +1,3 @@"),
@@ -19,11 +21,6 @@ UNIFIED = (
     DiffRow(RowKind.FILLER),
     DiffRow(RowKind.NOTE, NO_NEWLINE),
 )
-
-
-def near(a: QColor, b: QColor, tolerance: int = 40) -> bool:
-    return all(abs(x - y) <= tolerance for x, y in
-               ((a.red(), b.red()), (a.green(), b.green()), (a.blue(), b.blue())))
 
 
 class DiffViewMarkTests(unittest.TestCase):
@@ -92,17 +89,6 @@ class DiffViewMarkTests(unittest.TestCase):
         numbers = view.gutter.column_width() * 2
         self.assertGreaterEqual(view.gutter_width(), numbers + view.gutter.mark_width())
         self.assertEqual(view.viewportMargins().left(), view.gutter_width())
-
-
-
-LINKED = (
-    DiffRow(RowKind.HUNK, "@@ -1,2 +1,2 @@", hunk=0),
-    DiffRow(RowKind.CONTEXT, "same", 1, 1, hunk=0, line=0),
-    DiffRow(RowKind.REMOVED, "old", 2, None, hunk=0, line=1),
-    DiffRow(RowKind.ADDED, "new", None, 2, hunk=0, line=2),
-    DiffRow(RowKind.HUNK, "@@ -9,1 +9,1 @@", hunk=1),
-    DiffRow(RowKind.ADDED, "more", None, 9, hunk=1, line=0),
-)
 
 
 class DiffViewLinkTests(unittest.TestCase):
@@ -478,7 +464,3 @@ class DiffViewTextSelectionTests(unittest.TestCase):
         self.assertTrue(near(colour(), selected, 6))
         view.select_text(TextPos(3, 2), TextPos(4, 0))  # ends at its start: not in it
         self.assertTrue(near(colour(), hunk, 6))
-
-
-if __name__ == "__main__":
-    unittest.main()

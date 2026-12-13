@@ -56,6 +56,7 @@ class PanelTests(unittest.TestCase):
         self.ctx = make_panel_context()
 
     def tearDown(self):
+        self.ctx.session.shutdown()
         self._tmp.cleanup()
 
     # ---- construction ---------------------------------------------------
@@ -132,10 +133,6 @@ class PanelTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             class _NoTitle(Panel):
                 panel_id = "no-title"
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class HeaderActionsTests(unittest.TestCase):

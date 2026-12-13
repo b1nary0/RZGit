@@ -112,7 +112,3 @@ class VSCodeLauncherTests(unittest.TestCase):
 
         warn.assert_called_once()
         self.assertIs(warn.call_args.args[-1], self.window)  # over the asking window
-
-
-if __name__ == "__main__":
-    unittest.main()

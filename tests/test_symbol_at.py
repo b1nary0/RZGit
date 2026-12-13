@@ -50,7 +50,3 @@ class FindSymbolNearTests(unittest.TestCase):
     def test_the_column_is_vs_codes_utf16_one(self):
         self.assertEqual(utf16_col("😀 name", 2), 4)  # the emoji is two units
         self.assertEqual(find_symbol_near(["s = '😀'; name"], 1, "name"), (1, 11))
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -97,7 +97,3 @@ class RequestTargetTests(unittest.TestCase):
         t.ask("a", repo_open=True)  # asked again: the answer from before the drop is old
         t.settle(Answer(generation, read=True, value=2))
         self.assertEqual(sent, [("a", 1), (None, None)])
-
-
-if __name__ == "__main__":
-    unittest.main()

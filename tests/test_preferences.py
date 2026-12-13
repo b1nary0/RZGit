@@ -5,7 +5,7 @@ from pathlib import Path
 from rzgit.core import preferences
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.preferences import Preferences, Setting, declare, declared
-from tests.support import qt_app
+from tests.support import SignalRecorder, qt_app
 
 COUNT = Setting("test/count", 20, "Count", minimum=4, maximum=100)
 RATIO = Setting("test/ratio", 0.0, "Ratio", minimum=0.0, maximum=10.0)
@@ -78,8 +78,7 @@ class PreferencesTests(unittest.TestCase):
         self.path = Path(self._tmp.name) / "settings.ini"
         self.settings = AppSettings(self.path)
         self.prefs = Preferences(self.settings)
-        self.changes = []
-        self.prefs.changed.connect(lambda key, value: self.changes.append((key, value)))
+        self.changes = SignalRecorder(self.prefs, "changed")
 
     def test_defaults_until_set(self):
         self.assertEqual(self.prefs.value(COUNT), 20)
@@ -88,7 +87,7 @@ class PreferencesTests(unittest.TestCase):
     def test_set_saves_at_once_and_emits_once(self):
         self.prefs.set(COUNT, 30)
         self.prefs.set(COUNT, 30)
-        self.assertEqual(self.changes, [("test/count", 30)])
+        self.assertEqual(self.changes.args(), [("test/count", 30)])
         self.settings.sync()
         self.assertEqual(Preferences(AppSettings(self.path)).value(COUNT), 30)
 
@@ -100,7 +99,7 @@ class PreferencesTests(unittest.TestCase):
             self.prefs.set(MODE, "zzz")
 
         self.assertEqual(self.prefs.value(MODE), "a")
-        self.assertEqual(self.changes, [("test/count", 100)])
+        self.assertEqual(self.changes.args(), [("test/count", 100)])
 
     def test_the_default_is_stored_as_no_value(self):
         self.prefs.set(ON, True)
@@ -129,13 +128,9 @@ class PreferencesTests(unittest.TestCase):
         self.changes.clear()
         self.prefs.reset([COUNT, ON, NAME])
         self.assertEqual((self.prefs.value(COUNT), self.prefs.value(ON)), (20, False))
-        self.assertEqual(self.changes, [("test/count", 20), ("test/on", False)])
+        self.assertEqual(self.changes.args(), [("test/count", 20), ("test/on", False)])
 
     def test_in_memory_without_settings(self):
         prefs = Preferences()
         prefs.set(COUNT, 50)
         self.assertEqual(prefs.value(COUNT), 50)
-
-
-if __name__ == "__main__":
-    unittest.main()

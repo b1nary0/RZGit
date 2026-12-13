@@ -123,7 +123,3 @@ class SavedLayoutsTests(unittest.TestCase):
         self.layouts.delete("Other")
         self.assertEqual(self.changes, [])
         self.assertEqual(self.layouts.names(), ("Review",))
-
-
-if __name__ == "__main__":
-    unittest.main()

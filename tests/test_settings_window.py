@@ -292,7 +292,3 @@ class OpeningTests(unittest.TestCase):
         window._settings_window.deleteLater()
         window.deleteLater()
         ctx.session.shutdown()
-
-
-if __name__ == "__main__":
-    unittest.main()

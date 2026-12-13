@@ -215,7 +215,6 @@ class ColumnHeaderTests(unittest.TestCase):
         self.assertEqual(self.header.contextMenuPolicy(), Qt.ContextMenuPolicy.CustomContextMenu)
 
 
-
 def double_click(widget, x: int) -> None:
     pos = QPointF(x, widget.height() / 2)
     QApplication.sendEvent(widget, QMouseEvent(
@@ -395,6 +394,3 @@ class ColumnWidthTests(unittest.TestCase):
         self.assertFalse(self.header.is_user_sized(0))
         self.assertFalse(self.header.is_user_sized(2))
         self.assert_full_width()
-
-if __name__ == "__main__":
-    unittest.main()

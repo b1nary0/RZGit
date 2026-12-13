@@ -123,7 +123,3 @@ class ShortcutTableTests(unittest.TestCase):
         self.assertEqual(window.ctx.actions.quit.shortcuts(),
                          QKeySequence.keyBindings(STANDARD["Ctrl+Q"]))
         self.assertIn("Ctrl+Q", table_keys(GUIDE.read_text()))
-
-
-if __name__ == "__main__":
-    unittest.main()

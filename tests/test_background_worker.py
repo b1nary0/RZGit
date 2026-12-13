@@ -1,34 +1,13 @@
 """BackgroundWorker: one worker thread and its contract (spec §4.1, "Background workers", RZG-127)."""
 
 import threading
-import time
 import unittest
 
-from PySide6.QtCore import QCoreApplication, QThread
+from PySide6.QtCore import QThread
 
 from rzgit.core.background_worker import BackgroundWorker, error_text
 from rzgit.git.repo import GitError
-from tests.support import qt_app
-
-
-def wait_until(predicate, timeout=10.0):
-    deadline = time.monotonic() + timeout
-
-    while not predicate():
-        if time.monotonic() > deadline:
-            raise AssertionError("timed out")
-
-        QCoreApplication.processEvents()
-        QThread.msleep(1)
-
-
-def settle(ms=50):
-    """Process events for a while: whatever is still to be delivered arrives."""
-    deadline = time.monotonic() + ms / 1000
-
-    while time.monotonic() < deadline:
-        QCoreApplication.processEvents()
-        QThread.msleep(1)
+from tests.support import pump, qt_app, wait_until
 
 
 class BackgroundWorkerTests(unittest.TestCase):
@@ -142,7 +121,7 @@ class BackgroundWorkerTests(unittest.TestCase):
 
         self.start(work, item=True)
         self.worker.drop()
-        settle()
+        pump(50)
         self.assertTrue(self.worker.busy)  # its thread still runs
         self.release.set()
         wait_until(lambda: not self.worker.busy)
@@ -181,7 +160,7 @@ class BackgroundWorkerTests(unittest.TestCase):
         self.worker.shutdown()
         self.assertTrue(ended.is_set())  # it waited for the running job
         self.assertFalse(self.worker.busy)  # at once
-        settle()
+        pump(50)
         self.assertEqual(self.got, [])
         self.assertEqual(self.idles, 0)
         self.assertFalse(self.worker.busy)
@@ -205,7 +184,3 @@ class BackgroundWorkerTests(unittest.TestCase):
         wait_until(lambda: not self.worker.busy)
         self.assertEqual(self.got, [("done", "first"), ("done", "second")])
         self.assertEqual(self.idles, 1)
-
-
-if __name__ == "__main__":
-    unittest.main()

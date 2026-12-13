@@ -48,7 +48,3 @@ class PanelRegistryTests(unittest.TestCase):
     def test_index_rejects_duplicate_ids(self):
         with self.assertRaisesRegex(ValueError, "_First and _AlsoFirst"):
             index_panel_types((_First, _AlsoFirst))
-
-
-if __name__ == "__main__":
-    unittest.main()

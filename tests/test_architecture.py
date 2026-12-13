@@ -198,7 +198,7 @@ class ArchitectureTests(unittest.TestCase):
         self.assertEqual(violations(modules), [])
 
 
-class RuleTests(unittest.TestCase):
+class ArchitectureRuleTests(unittest.TestCase):
     """Each rule fires on a source that breaks it."""
 
     def assertBreaks(self, module, source, rule):
@@ -294,7 +294,6 @@ class RuleTests(unittest.TestCase):
         )
         self.assertBreaks("rzgit.ui.panels.panel", "from ..layout.panel_frame import PanelFrame",
                           "ui layout is above ui panels")
-
 
 
 # ---- colours live in the theme (spec §7) -------------------------------------
@@ -750,7 +749,3 @@ class CitationTests(unittest.TestCase):
         # written as \u00a7, so this file itself cites nothing missing
         self.assertEqual(missing_sections("spec \u00a74.1, \u00a74, \u00a711 and \u00a74.9, \u00a712", doc),
                          ["12", "4.9"])
-
-
-if __name__ == "__main__":
-    unittest.main()

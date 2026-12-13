@@ -130,7 +130,3 @@ class GraphPainterTests(unittest.TestCase):
         self.graph.set_theme(DARK_THEME)
         image = self.draw(GraphRow(0, 1, (), ()))
         self.assertEqual(self.colour(image, x_of(0), HEIGHT // 2).name(), DARK_THEME.graph.lanes[1])
-
-
-if __name__ == "__main__":
-    unittest.main()

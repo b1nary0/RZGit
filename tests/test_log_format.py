@@ -108,7 +108,3 @@ class ReaderTests(unittest.TestCase):
         (stash,) = self.repo.stashes()
         self.assertEqual(stash.message, "wip \x1e \x1f")
         self.assertEqual((stash.index, stash.untracked, len(stash.parents)), (0, False, 2))
-
-
-if __name__ == "__main__":
-    unittest.main()

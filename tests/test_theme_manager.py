@@ -157,7 +157,6 @@ class ThemeModeTests(unittest.TestCase):
         self.assertGreater(palette.color(QPalette.ColorRole.Text).lightness(), 200)
 
 
-
 class MonoFontSettingTests(unittest.TestCase):
     """The monospace font settings (spec §8.2): over the theme's, in every mode."""
 
@@ -189,10 +188,6 @@ class MonoFontSettingTests(unittest.TestCase):
         from rzgit.core.preferences import Setting
         self.prefs.set(Setting("test/x", 1, "X"), 2)
         self.assertEqual(self.emitted, [])
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ThemeFontTests(unittest.TestCase):

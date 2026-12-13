@@ -94,7 +94,3 @@ class ColumnPrefsTests(unittest.TestCase):
         self.assertEqual(prefs.hidden("stash"), {"Age"})
         self.assertEqual(prefs.hidden("files"), frozenset())
         self.assertEqual(prefs.hidden("history"), frozenset())
-
-
-if __name__ == "__main__":
-    unittest.main()

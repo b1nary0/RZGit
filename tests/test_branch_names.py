@@ -170,7 +170,3 @@ class OptionNamedBranchTests(unittest.TestCase):
         self.repo.merge("it's")
         self.assertEqual(git(self.path, "log", "-1", "--format=%s").strip(),
                          "Merge branch 'it's'")
-
-
-if __name__ == "__main__":
-    unittest.main()

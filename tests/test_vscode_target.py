@@ -50,7 +50,3 @@ class VSCodeTargetTests(unittest.TestCase):
         self.assertEqual(target.argv(["code"], ["a.txt"], line=12, col=5),
                          ["code", str(self.root), "--goto", f"{self.root / 'a.txt'}:12:5"])
         self.assertEqual(target.argv(["code"]), ["code", str(self.root)])  # the window only
-
-
-if __name__ == "__main__":
-    unittest.main()

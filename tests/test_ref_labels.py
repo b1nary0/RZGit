@@ -111,7 +111,3 @@ class RefLabelsTests(unittest.TestCase):
         self.assertEqual(RefLabel(RefKind.HEAD, "HEAD", ("HEAD",), True).tooltip,
                          "HEAD (detached)")
         self.assertEqual(RefLabel(RefKind.BRANCH, "x", ("x",)).tooltip, "Branch x")
-
-
-if __name__ == "__main__":
-    unittest.main()

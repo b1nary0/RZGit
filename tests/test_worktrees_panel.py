@@ -2,11 +2,10 @@ import dataclasses
 import itertools
 import shutil
 import tempfile
-import time
 import unittest
 from unittest import mock
 
-from PySide6.QtCore import QCoreApplication, QEvent, QThread
+from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtGui import QColor
 
 from rzgit.core.recent_repos import RecentRepos
@@ -36,7 +35,16 @@ from rzgit.ui.panels.worktrees_panel import (
 )
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.widgets.column_header import ColumnHeader
-from tests.support import click_column_label, commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
+from tests.support import (
+    click_column_label,
+    commit_file,
+    git,
+    make_panel_context,
+    make_repo,
+    qt_app,
+    wait_idle,
+    wait_until,
+)
 
 WT = Worktree("/x/feature", "0123456789abcdef", "feature")
 
@@ -122,15 +130,8 @@ class WorktreesPanelTests(unittest.TestCase):
         self.tree = self.panel._tree  # built once there were worktrees to choose from
 
     def settle(self):
-        deadline = time.monotonic() + 10
         self.reader.refresh()
-
-        while self.reader.busy:
-            if time.monotonic() > deadline:
-                raise AssertionError("reader still busy")
-
-            QCoreApplication.processEvents()
-            QThread.msleep(2)
+        wait_until(lambda: not self.reader.busy, what="the worktree reader")
 
     def rows(self):
         return [[self.tree.topLevelItem(r).text(c) for c in range(len(COLUMNS))]
@@ -211,10 +212,7 @@ class WorktreesPanelTests(unittest.TestCase):
         self.addCleanup(reader.shutdown)
         panel = WorktreesPanel(dataclasses.replace(base, worktrees=reader))
         self.addCleanup(panel.deleteLater)
-        deadline = time.monotonic() + 10
-
-        while reader.busy and time.monotonic() < deadline:
-            QCoreApplication.processEvents()
+        wait_until(lambda: not reader.busy, what="the worktree reader")
 
         self.assertEqual(len(reader.worktrees), 1)
         self.assertTrue(panel.collapsed)
@@ -224,10 +222,7 @@ class WorktreesPanelTests(unittest.TestCase):
         panel.apply_theme(LIGHT_THEME)  # nothing to theme yet
         git(single, "worktree", "add", "-q", "-b", "two", str(self.tmp / "two"))
         reader.refresh()
-        deadline = time.monotonic() + 10
-
-        while reader.busy and time.monotonic() < deadline:
-            QCoreApplication.processEvents()
+        wait_until(lambda: not reader.busy, what="the worktree reader")
 
         self.assertTrue(panel.list_built)
         self.assertFalse(panel.collapsed)
@@ -423,13 +418,8 @@ class WorktreesPanelTests(unittest.TestCase):
         self.addCleanup(reader.shutdown)
         panel = WorktreesPanel(dataclasses.replace(self.ctx, session=session, worktrees=reader))
         self.addCleanup(panel.deleteLater)
-        deadline = time.monotonic() + 10
         reader.refresh()
-
-        while reader.busy or panel._tree is None:
-            self.assertLess(time.monotonic(), deadline, "reader still busy")
-            QCoreApplication.processEvents()
-            QThread.msleep(2)
+        wait_until(lambda: not reader.busy and panel._tree is not None, what="the worktree list")
 
         panel.sort.choose("name")
         panel.sort.set_reversed(True)
@@ -503,7 +493,3 @@ class WorktreesPanelTests(unittest.TestCase):
         self.assertEqual(self.rows(), [])
         self.assertIn("Can't list worktrees", self.panel._placeholder.text())
         self.assertFalse(self.panel.collapsed)  # it says why
-
-
-if __name__ == "__main__":
-    unittest.main()

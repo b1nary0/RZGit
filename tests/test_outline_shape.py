@@ -75,7 +75,3 @@ class OutlinePathTests(unittest.TestCase):
         self.assertTrue(path.contains(QPointF(20, 10)))
         self.assertFalse(path.contains(QPointF(0.5, 0.5)))
         self.assertTrue(path.contains(QPointF(6, 0.5)))  # the straight edge past the corner
-
-
-if __name__ == "__main__":
-    unittest.main()

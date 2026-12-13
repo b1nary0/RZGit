@@ -56,7 +56,6 @@ class PatchCase(unittest.TestCase):
         self.repo.apply(build_patch(diff, lines, **kwargs), cached=True)
 
 
-
 class DiffPatchTests(PatchCase):
     """Patches of chosen lines, applied by git to temp repos (spec §4.1)."""
 
@@ -527,7 +526,3 @@ class CopyPatchTests(PatchCase):
         self.assertEqual((self.path / "f.txt").read_text(), "".join(
             f"new {n}\n" if n % 8 == 1 else f"line {n}\n" for n in range(1, 4_001)))
         self.assertEqual(self.heads(patch), self.heads(git(self.path, "diff", "f.txt")))
-
-
-if __name__ == "__main__":
-    unittest.main()

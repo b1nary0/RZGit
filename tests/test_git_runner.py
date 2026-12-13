@@ -163,7 +163,3 @@ class StreamRecordsTests(unittest.TestCase):
             list(stream_records(_Proc(b"", code=1, err=b"e" * (MESSAGE_LIMIT + 10)), 2))
 
         self.assertEqual(len(str(caught.exception)), MESSAGE_LIMIT)
-
-
-if __name__ == "__main__":
-    unittest.main()

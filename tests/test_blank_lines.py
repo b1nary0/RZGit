@@ -21,7 +21,7 @@ def fixed(code: str) -> str:
     return fix_blank_lines(textwrap.dedent(code))
 
 
-class CodebaseTests(unittest.TestCase):
+class BlankLineCodebaseTests(unittest.TestCase):
     def test_codebase_follows_the_rule(self):
         found = [
             f"{path.relative_to(ROOT)}:{line}"
@@ -33,7 +33,7 @@ class CodebaseTests(unittest.TestCase):
                          + " ".join(CHECKED))
 
 
-class RuleTests(unittest.TestCase):
+class BlankLineRuleTests(unittest.TestCase):
     def test_a_blank_line_above_and_below(self):
         self.assertEqual(breaks("""\
             x = 1
@@ -207,7 +207,3 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(result, "x = 1\n\nif x:\n    pass\n\n@decorator\ndef f():\n    pass\n")
         self.assertEqual(ast.dump(ast.parse(result)), ast.dump(ast.parse(code)))
         self.assertEqual(blank_line_breaks(result), [])
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -13,7 +13,7 @@ from rzgit.git.git_models import (Commit, DiffLine, DiffSource, FileStatus, Hist
 from rzgit.git.git_models import Remotes, Worktree, WorktreeState
 from rzgit.git.repo import (GitError, Repo, canonical_path, parse_diff, parse_worktree_status,
                                   parse_worktrees, run_git, run_git_bytes, worktree_state)
-from tests.support import commit_file, git, make_branched_repo, make_repo
+from tests.support import add_hook, clone_repo, commit_file, git, make_branched_repo, make_repo
 
 
 class CanonicalPathTests(unittest.TestCase):
@@ -658,13 +658,6 @@ class RepoCommitDetailsTests(unittest.TestCase):
             self.repo.commit_details("0" * 40)
 
 
-
-def add_hook(repo: Path, name: str, script: str) -> None:
-    hook = repo / ".git" / "hooks" / name
-    hook.write_text("#!/bin/sh\n" + script)
-    hook.chmod(0o755)
-
-
 class RepoRefsTests(unittest.TestCase):
     """The branches and tags, for History's labels (RZG-77, spec §4.1)."""
 
@@ -779,7 +772,6 @@ class RepoCommitTests(unittest.TestCase):
         self.repo.commit("Hook read nothing")  # stdin is closed, not the test's terminal
 
 
-
 class WorktreeCommandTests(unittest.TestCase):
     """Adding, removing and pruning worktrees (RZG-49, spec §4.1)."""
 
@@ -856,10 +848,6 @@ class WorktreeCommandTests(unittest.TestCase):
         shutil.rmtree(self.tmp / "kept")
         self.repo.worktree_prune()
         self.assertEqual(set(self.listed()), {str(self.main), str(self.tmp / "kept")})
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class RepoWatchListingTests(unittest.TestCase):
@@ -1321,10 +1309,7 @@ class WorktreeTests(unittest.TestCase):
         self.assertEqual(worktree_state(self.main), WorktreeState(0))
 
     def test_state_counts_ahead_and_behind_its_upstream(self):
-        clone = self.tmp / "clone"
-        git(self.tmp, "clone", "-q", str(self.main), str(clone))
-        git(clone, "config", "user.name", "T")
-        git(clone, "config", "user.email", "t@example.com")
+        clone = clone_repo(self.main, self.tmp / "clone")
         self.assertEqual(worktree_state(clone), WorktreeState(0, "origin/main", 0, 0))
         commit_file(clone, "b.txt", "b", "mine")
         commit_file(clone, "c.txt", "c", "mine too")

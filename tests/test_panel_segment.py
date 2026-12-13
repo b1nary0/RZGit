@@ -132,7 +132,3 @@ class PanelSegmentTests(unittest.TestCase):
             shiboken6.delete(self.stack)
 
         shiboken6.delete(ThemeManager(self.app, LIGHT_THEME))
-
-
-if __name__ == "__main__":
-    unittest.main()

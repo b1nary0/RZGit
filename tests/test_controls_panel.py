@@ -228,9 +228,6 @@ class ControlsPanelTests(unittest.TestCase):
         self.menu()
         self.assertIsNone(self.panel._filter)
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 def _colours(widget: QWidget, left: int = 0, right: int | None = None) -> set[tuple[int, int, int]]:
     """The colours ``widget`` paints, between x = left and right."""

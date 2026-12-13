@@ -4,31 +4,19 @@ import re
 import subprocess
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtCore import QCoreApplication, QThread
+from PySide6.QtCore import QThread
 
 from rzgit.core import history_search
 from rzgit.core.history_search import HistoryMatches, commit_matches
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import HistoryOrder
 from rzgit.git.repo import Repo
-from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle
+from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle, wait_until
 import itertools
-
-
-def wait_for(predicate, timeout=10.0):
-    deadline = time.monotonic() + timeout
-
-    while not predicate():
-        if time.monotonic() > deadline:
-            raise AssertionError("timed out")
-
-        QCoreApplication.processEvents()
-        QThread.msleep(1)
 
 
 class SearchLogTests(unittest.TestCase):
@@ -131,7 +119,7 @@ class SessionSearchTests(unittest.TestCase):
         self.rec = SignalRecorder(self.session, "history_matches_changed", "error_occurred")
 
     def done(self) -> HistoryMatches:
-        wait_for(lambda: any(m.done for m in self.rec.values("history_matches_changed")))
+        wait_until(lambda: any(m.done for m in self.rec.values("history_matches_changed")))
         return self.rec.values("history_matches_changed")[-1]
 
     def test_finds_every_match_newest_first(self):
@@ -245,7 +233,3 @@ class SessionSearchTests(unittest.TestCase):
         self.session.search_history([re.compile(".")])
         found = [c.sha for c in self.done().commits]
         self.assertEqual(found, [c.sha for c in Repo(self.path).log(100, order=HistoryOrder.TOPO)])
-
-
-if __name__ == "__main__":
-    unittest.main()

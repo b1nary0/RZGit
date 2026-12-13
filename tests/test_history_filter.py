@@ -2,12 +2,11 @@
 
 import re
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtCore import QCoreApplication, QThread, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLineEdit
@@ -19,7 +18,7 @@ from rzgit.ui.panels.find_query import FindQuery
 from rzgit.ui.panels.history_panel import (SEARCHING, HistoryPanel, filter_terms,
                                            highlight_pattern, matches_message, sha_prefix)
 from rzgit.ui.theme.app_theme import LIGHT_THEME
-from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
+from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle, wait_until
 
 UNCOMMITTED = "Uncommitted changes (0)"
 
@@ -56,15 +55,9 @@ class HistoryFilterTests(unittest.TestCase):
 
     def settle(self, timeout=10.0):
         """Wait for the search to finish (its count is no longer "Searching…")."""
-        deadline = time.monotonic() + timeout
         self.bar.flush()
-
-        while self.bar.count.text() == SEARCHING or self.panel._search_id is None:
-            if time.monotonic() > deadline:
-                raise AssertionError("still searching")
-
-            QCoreApplication.processEvents()
-            QThread.msleep(1)
+        wait_until(lambda: self.bar.count.text() != SEARCHING and self.panel._search_id is not None,
+                   timeout, "the search")
 
         wait_idle(self.ctx.session)
         self.app.processEvents()
@@ -272,11 +265,7 @@ class HistoryFilterRestoreTests(unittest.TestCase):
         self.panel.open_find()
         bar.field.setText(text)
         bar.flush()
-        deadline = time.monotonic() + 10
-
-        while bar.count.text() == SEARCHING:
-            self.assertLess(time.monotonic(), deadline)
-            QCoreApplication.processEvents()
+        wait_until(lambda: bar.count.text() != SEARCHING, what="the search")
 
         self.app.processEvents()
 
@@ -358,7 +347,3 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(matches_message(HistoryMatches(1, many, True)), "1,200 commits")
         self.assertEqual(matches_message(HistoryMatches(1, many, True, capped=True)),
                          "1,200+ commits")
-
-
-if __name__ == "__main__":
-    unittest.main()

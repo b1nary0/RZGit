@@ -103,7 +103,3 @@ class InstallDesktopTests(unittest.TestCase):
             result = subprocess.run(["desktop-file-validate", str(path)], capture_output=True,
                                     text=True)
             self.assertEqual((result.returncode, result.stdout), (0, ""), path)
-
-
-if __name__ == "__main__":
-    unittest.main()

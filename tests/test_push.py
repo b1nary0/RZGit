@@ -18,9 +18,7 @@ from rzgit.git.git_models import Branch
 from rzgit.git.repo import GitError, Repo
 from rzgit.ui.app_actions import AppActions, upstream_count
 from rzgit.ui.push_dialogs import PushDialogs, default_remote
-from tests.support import SignalRecorder, amend_yes, commit_file, git, qt_app
-from tests.test_network_worker import wait_network
-from tests.test_pull import Clones
+from tests.support import Clones, SignalRecorder, amend_yes, commit_file, git, qt_app, wait_network
 
 
 class PushArgsTests(Clones, unittest.TestCase):
@@ -406,6 +404,3 @@ class PushDialogsTests(unittest.TestCase):
         self.assertIsNone(self.dialogs.ask_track("main", None, ("origin", "fork"), "info"))
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.assertEqual(self.window.findChildren(QDialog), [])
-
-if __name__ == "__main__":
-    unittest.main()

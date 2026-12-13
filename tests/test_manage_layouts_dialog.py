@@ -110,7 +110,3 @@ class ManageLayoutsDialogTests(unittest.TestCase):
 
         self.assertIn("No saved layout", problem.call_args.args[0])
         self.assertEqual(self.layouts.names(), ("Wide Diff",))
-
-
-if __name__ == "__main__":
-    unittest.main()

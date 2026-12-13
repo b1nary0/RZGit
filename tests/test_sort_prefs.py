@@ -85,6 +85,3 @@ class SortPrefsTests(unittest.TestCase):
         self.assertIsNone(prefs.order("stash"))
         self.assertIsNone(prefs.order("files"))
         self.assertEqual(prefs.order("branches"), SortOrder("name"))
-
-if __name__ == "__main__":
-    unittest.main()

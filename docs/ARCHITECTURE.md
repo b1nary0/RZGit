@@ -527,15 +527,26 @@ The design keeps the known hot spots cheap:
 
 ## 10. Testing
 
-- **stdlib `unittest`**, one `tests/test_<module>.py` per module. The only dev dependencies
-  are mypy and ruff, pinned in `pyproject.toml`'s `dev` extra; without them
-  `test_static_checks.py` skips its two checks.
-- `tests/support.py`: `make_repo()` and `commit_file()` build throwaway repositories,
-  `qt_app()` returns one shared offscreen `QApplication`, `SignalRecorder` records
-  emissions in order, `make_panel_context()` gives a context with no repository open, and
-  `wait_idle(session)` waits for the git worker. A test that opens a repository waits
-  before it ends, so no late result reaches the next test. Qt is imported only inside
-  these helpers, so git-only tests never load it.
+- **stdlib `unittest`**, one `tests/test_<module>.py` per module, or `test_<feature>.py`
+  for a behaviour that spans modules (`test_output_decoding.py`). Test class names are
+  unique across the suite. No `if __name__ == "__main__"` guards: run a file with
+  `python -m unittest tests.test_<name>`. The only dev dependencies are mypy and ruff,
+  pinned in `pyproject.toml`'s `dev` extra; without them `test_static_checks.py` skips its
+  two checks.
+- **`tests/support.py` holds every helper used by more than one test file;** a test file
+  keeps no copy of one. Qt is imported only inside the helpers that need it, so git-only
+  tests never load it.
+  - Repositories: `make_repo()`, `commit_file()`, `clone_repo()`, `add_hook()`, `git()`
+    (with `dated()` for a fixed date), and the `Clones` mixin for push and pull.
+  - Qt: `qt_app()` returns one shared offscreen `QApplication`; `SignalRecorder` records
+    emissions in order (`values()`, `args()`); `make_panel_context()` gives a context with
+    no repository open.
+  - Waiting: `wait_idle(session)` for the git worker, `wait_network(session)` for the
+    network worker, `wait_until(predicate)` for anything else, and `pump(ms)`. A loop that
+    waits is written with these, never by hand.
+- **A test that opens a repository in a session shuts the session down** (`shutdown()`, in
+  `tearDown` or with `addCleanup`), and waits before it ends, so no late result or thread
+  reaches the next test.
 - **Rules are tests.** Each rule in this document that can be read from the source is an
   `ast` check in `test_architecture.py` (or the file it names), with a test showing it
   fires. Every `§n.m` cited in `src/`, `tests/` and `docs/` must be a heading here

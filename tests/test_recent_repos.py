@@ -133,7 +133,3 @@ class RecentReposTests(unittest.TestCase):
         recent.touch(repo(self.tmp / "a"))
         self.assertEqual(recent.repositories(), (self.tmp / "a",))
         self.assertEqual(self.reopen().repositories(), ())
-
-
-if __name__ == "__main__":
-    unittest.main()

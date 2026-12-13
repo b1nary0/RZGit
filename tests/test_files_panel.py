@@ -793,7 +793,3 @@ class FilesPanelTests(unittest.TestCase):
             self.ctx.theme.set_theme(theme)
             heading = self.heading("Modified")
             self.assertEqual(heading.foreground(0).color().name(), theme.colors.group_header_text)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -59,7 +59,3 @@ class CommitIndexTests(unittest.TestCase):
         other = index_of(commits("a"), shared)
         self.assertIsNot(other, shared)
         self.assertEqual(other.position("a" * 40), 0)
-
-
-if __name__ == "__main__":
-    unittest.main()

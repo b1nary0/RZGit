@@ -14,7 +14,8 @@ from rzgit.ui.app_actions import OPEN_COMMIT_TEXT, StashOp
 from rzgit.ui.panels import stash_panel
 from rzgit.ui.panels.stash_panel import StashPanel, age
 from rzgit.ui.widgets.column_header import ColumnHeader
-from tests.support import click_column_label, commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
+from tests.support import (SignalRecorder, click_column_label, commit_file, git, make_panel_context,
+                           make_repo, qt_app, wait_idle)
 
 
 class AgeTests(unittest.TestCase):
@@ -133,8 +134,7 @@ class StashPanelTests(unittest.TestCase):
         self.assertEqual(self.tree.selectedItems(), [self.tree.topLevelItem(1)])
 
     def test_the_menu_asks_for_the_operations(self):
-        asked = []
-        self.ctx.actions.stash_requested.connect(lambda op, stash: asked.append((op, stash)))
+        asked = SignalRecorder(self.ctx.actions, "stash_requested")
         opened = []
         self.ctx.actions.open_commit_requested.connect(opened.append)
         menu = self.panel.menu_for(self.older)
@@ -145,8 +145,8 @@ class StashPanelTests(unittest.TestCase):
             if not action.isSeparator():
                 action.trigger()
 
-        self.assertEqual(asked, [(StashOp.APPLY, self.older), (StashOp.POP, self.older),
-                                 (StashOp.DROP, self.older)])
+        self.assertEqual(asked.args(), [
+            (StashOp.APPLY, self.older), (StashOp.POP, self.older), (StashOp.DROP, self.older)])
         self.assertEqual(opened, [self.older])  # RZG-84
 
     def test_double_click_and_enter_open_the_stash_in_a_window(self):
@@ -179,7 +179,6 @@ class StashPanelTests(unittest.TestCase):
         self.session.refresh()
         wait_idle(self.session)
         self.assertTrue(action.isEnabled())
-
 
 
 class StashSortTests(unittest.TestCase):
@@ -334,7 +333,3 @@ class StashGroupTests(unittest.TestCase):
         again = StashPanel(self.ctx)
         self.addCleanup(again.deleteLater)
         self.assertEqual(again._tree.topLevelItem(0).text(0), "main (2)")
-
-
-if __name__ == "__main__":
-    unittest.main()

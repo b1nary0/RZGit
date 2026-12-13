@@ -362,7 +362,3 @@ class TrustDialogTest(unittest.TestCase):
         risks = tuple(Risk(f"r{i}") for i in range(15))
         details = TrustDialog.text(TrustRequest(Path("/p"), risks))[1]
         self.assertTrue(details.endswith("• r11\n• … and 3 more"), details)
-
-
-if __name__ == "__main__":
-    unittest.main()

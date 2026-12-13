@@ -39,7 +39,3 @@ class VSCodeExtensionTests(unittest.TestCase):
             capture_output=True, text=True, timeout=30, check=True)
         self.assertEqual(json.loads(run.stdout),
                          [[str(socket_path(t, env)) for t in targets] for env in envs])
-
-
-if __name__ == "__main__":
-    unittest.main()

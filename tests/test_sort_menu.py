@@ -198,6 +198,3 @@ class SortMenuTests(unittest.TestCase):
         self.assertTrue(menu.group_menu.actions()[3].isChecked())
         self.prefs.set_order("stash", SortOrder("age", group="gone"))
         self.assertIsNone(self.grouped_menu().order.group)
-
-if __name__ == "__main__":
-    unittest.main()

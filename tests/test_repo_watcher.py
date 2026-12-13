@@ -11,7 +11,7 @@ from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
 from rzgit.core import repo_watcher
 from rzgit.core.repo_watcher import REF_PARTS, RepoWatcher, _FolderTree
-from tests.support import SignalRecorder, commit_file, git, make_repo, pump, qt_app
+from tests.support import SignalRecorder, commit_file, git, make_repo, pump, qt_app, wait_until
 
 SETTLE_MS = 80  # quiet time after which nothing more is on its way (delay is 30 ms)
 
@@ -160,11 +160,7 @@ class RepoWatcherTests(unittest.TestCase):
 
         with mock.patch.object(repo_watcher, "_check", held):
             (self.path / "new.txt").write_text("n")  # a name to check: a task
-            deadline = time.monotonic() + 10
-
-            while not self.watcher._worker.busy:
-                self.assertLess(time.monotonic(), deadline, "no check started")
-                pump(5)
+            wait_until(lambda: self.watcher._worker.busy, what="a check to start")
 
             git(self.path, "branch", "other")  # a ref change, while the check runs
             pump(SETTLE_MS * 3)  # its timer fired: it waits for the check

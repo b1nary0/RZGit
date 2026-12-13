@@ -100,7 +100,3 @@ class StashDialogsTests(unittest.TestCase):
         self.assertTrue(seen["checked"])
         self.answer_later(lambda dialog: dialog.reject())
         self.assertIsNone(self.dialogs.ask_stash())
-
-
-if __name__ == "__main__":
-    unittest.main()

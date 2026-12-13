@@ -1,5 +1,4 @@
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -27,7 +26,7 @@ from rzgit.ui.worktree_dialogs import (
     find_terminal,
     folder_problem,
 )
-from tests.support import amend_yes, qt_app
+from tests.support import amend_yes, qt_app, wait_until
 
 
 class TerminalTests(unittest.TestCase):
@@ -408,15 +407,7 @@ class WorktreeDialogsTests(unittest.TestCase):
             self.assertTrue(self.dialogs.start_detached(["sh", "-c", 'pwd > "$0"', str(out)],
                                                         tmp))
 
-            for _ in range(200):
-                if out.exists() and out.read_text():
-                    break
-
-                time.sleep(0.01)
+            wait_until(lambda: out.exists() and out.read_text(), 5, "the program's output")
 
             self.assertEqual(out.read_text().strip(), str(Path(tmp).resolve()))
             self.assertFalse(self.dialogs.start_detached(["/no/such/terminal"], tmp))
-
-
-if __name__ == "__main__":
-    unittest.main()

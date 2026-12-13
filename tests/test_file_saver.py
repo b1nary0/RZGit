@@ -7,6 +7,7 @@ from unittest import mock
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.file_saver import FileSaver
+from tests.support import SignalRecorder
 
 
 class FileSaverTests(unittest.TestCase):
@@ -84,11 +85,10 @@ class FileSaverTests(unittest.TestCase):
                 self.assertIsNone(self.saver.link_target(path))  # not a link itself
 
     def test_saved_is_sent_with_the_origin(self):
-        got = []
-        self.saver.saved.connect(lambda path, origin: got.append((path, origin)))
+        got = SignalRecorder(self.saver, "saved")
         origin = object()
         path = self.saver.save(self.dir / "s.txt", "x", origin=origin)
-        self.assertEqual(got, [(path, origin)])
+        self.assertEqual(got.args(), [(path, origin)])
 
     def test_each_kind_remembers_its_folder_across_restarts(self):
         settings_file = self.dir / "settings.ini"
@@ -113,7 +113,3 @@ class FileSaverTests(unittest.TestCase):
         for raw in ("not json", "[1, 2]", '{"patch": 3, "file": "/tmp"}'):
             settings._settings.setValue("save/folders", raw)
             self.assertEqual(settings.save_folders, {"file": "/tmp"} if raw.startswith("{") else {})
-
-
-if __name__ == "__main__":
-    unittest.main()

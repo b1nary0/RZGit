@@ -1,6 +1,5 @@
 import dataclasses
 import math
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,7 +17,7 @@ from rzgit.ui.app_actions import OPEN_COMMIT_TEXT
 from rzgit.ui.panels.history_panel import HistoryPanel
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.widgets.column_header import ColumnHeader
-from tests.support import (SignalRecorder, commit_file, drag_column_edge, make_branched_repo,
+from tests.support import (SignalRecorder, commit_file, drag_column_edge, git, make_branched_repo,
                            make_panel_context, make_repo, qt_app, wait_idle)
 
 ROLE = Qt.ItemDataRole
@@ -210,8 +209,7 @@ class HistoryPanelTests(unittest.TestCase):
     def test_an_amended_commit_goes_back_to_uncommitted_changes(self):
         self.open()
         self.select(1)  # "second"
-        subprocess.run(["git", "commit", "-q", "--amend", "-m", "second, amended"],
-                       cwd=self.repo, check=True, capture_output=True)
+        git(self.repo, "commit", "-q", "--amend", "-m", "second, amended")
         self.refresh()
         self.assertEqual(self.subjects(), [UNCOMMITTED, "second, amended", "first"])
         self.assertEqual(self.view.currentIndex().row(), 0)
@@ -272,12 +270,11 @@ class HistoryPanelTests(unittest.TestCase):
 
     def test_apply_theme_recolours_rows(self):
         self.open()
-        changed = []
-        self.model.dataChanged.connect(lambda *args: changed.append(args))
+        changed = SignalRecorder(self.model, "dataChanged")
         colors = dataclasses.replace(LIGHT_THEME.colors, text_muted="#123456")
         self.ctx.theme.set_theme(dataclasses.replace(LIGHT_THEME, colors=colors))
         self.assertEqual(self.cell(1, AUTHOR_COLUMN, ROLE.ForegroundRole).name(), "#123456")
-        self.assertEqual(len(changed), 1)  # one signal repaints every row
+        self.assertEqual(len(changed.args()), 1)  # one signal repaints every row
 
 
 class DateFormatTests(unittest.TestCase):
@@ -420,10 +417,6 @@ class HistoryPanelPagingTests(unittest.TestCase):
         self.settle()
         self.assertEqual(self.view.verticalScrollBar().value(), 0)
         self.assertEqual(self.view.indexAt(QPoint(0, 0)).row(), 0)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class HistoryStripesAndPinnedRowTests(unittest.TestCase):
@@ -905,7 +898,7 @@ class HistoryRefLabelTests(unittest.TestCase):
         self.assertIsNone(self.model.data(self.model.index(1, SUBJECT_COLUMN), ROLE.ToolTipRole))
 
     def test_a_new_tag_shows_though_head_has_not_moved(self):
-        subprocess.run(["git", "tag", "v1.0", "HEAD~1"], cwd=self.repo, check=True)
+        git(self.repo, "tag", "v1.0", "HEAD~1")
         changed = SignalRecorder(self.model, "dataChanged", "modelReset")
         self.refresh()
         self.assertEqual(changed.names(), ["dataChanged"])  # only the labels: no reset
@@ -915,35 +908,35 @@ class HistoryRefLabelTests(unittest.TestCase):
 
     def test_a_stash_is_on_the_commit_it_was_made_on(self):
         (self.repo / "a.txt").write_text("changed")
-        subprocess.run(["git", "stash", "-q", "-m", "half done"], cwd=self.repo, check=True)
+        git(self.repo, "stash", "-q", "-m", "half done")
         self.refresh()
         self.assertEqual(self.texts(1), ["main", "stash@{0}"])
         tip = self.model.data(self.model.index(1, GRAPH_COLUMN), ROLE.ToolTipRole)
         self.assertIn("Stash stash@{0}: half done", tip)
 
     def test_a_detached_head_has_a_head_label(self):
-        subprocess.run(["git", "switch", "-q", "--detach", "side"], cwd=self.repo, check=True)
+        git(self.repo, "switch", "-q", "--detach", "side")
         self.refresh()
         self.assertEqual(self.texts(1)[:2], ["HEAD", "side"])
         self.assertFalse(self.model.ref_labels(1)[1].current)
 
     def test_main_wins_the_one_spot(self):
-        subprocess.run(["git", "branch", "aaa"], cwd=self.repo, check=True)
-        subprocess.run(["git", "switch", "-q", "side"], cwd=self.repo, check=True)
-        subprocess.run(["git", "branch", "-f", "main", "side"], cwd=self.repo, check=True)
+        git(self.repo, "branch", "aaa")
+        git(self.repo, "switch", "-q", "side")
+        git(self.repo, "branch", "-f", "main", "side")
         self.refresh()
         row = self.model.row_of(self.ctx.session.head_sha)
         self.assertEqual(self.texts(row)[0], "main")  # before the current branch, side
 
     def test_the_column_widens_for_a_label_and_a_user_sized_one_keeps_its_width(self):
         before = self.header.sectionSize(GRAPH_COLUMN)
-        subprocess.run(["git", "branch", "a-rather-longer-branch-name"], cwd=self.repo, check=True)
+        git(self.repo, "branch", "a-rather-longer-branch-name")
         self.refresh()
         self.assertEqual(self.texts(1), ["main", "a-rather-longer-branch-name"])
         self.assertGreater(self.header.sectionSize(GRAPH_COLUMN), before)  # for the "+1"
         self.ctx.columns.set_width("history", "Graph", 40)
         self.header.apply_prefs()
-        subprocess.run(["git", "branch", "another"], cwd=self.repo, check=True)
+        git(self.repo, "branch", "another")
         self.refresh()
         self.assertEqual(self.header.sectionSize(GRAPH_COLUMN), 40)
 
@@ -970,13 +963,11 @@ class HistoryRefLabelTests(unittest.TestCase):
     def test_the_room_follows_the_labels_in_view(self):
         graph = self.panel._graph
         before = graph.inset  # for main, in lane 0
-        subprocess.run(["git", "branch", "-m", "main", "a-much-longer-branch-name"],
-                       cwd=self.repo, check=True)
+        git(self.repo, "branch", "-m", "main", "a-much-longer-branch-name")
         self.refresh()
         self.assertEqual(self.texts(1), ["a-much-longer-branch-name"])
         self.assertGreater(graph.inset, before)
-        subprocess.run(["git", "branch", "-m", "a-much-longer-branch-name", "main"],
-                       cwd=self.repo, check=True)
+        git(self.repo, "branch", "-m", "a-much-longer-branch-name", "main")
         self.refresh()
         self.assertEqual(graph.inset, before)
 
@@ -993,7 +984,7 @@ class HistoryRefLabelTests(unittest.TestCase):
         self.assertIn(colour, found)
 
     def test_a_label_hides_the_graph_under_it(self):
-        subprocess.run(["git", "branch", "covering", "HEAD~1"], cwd=self.repo, check=True)
+        git(self.repo, "branch", "covering", "HEAD~1")
         self.refresh()
         self.assertEqual(self.texts(3), ["covering"])  # m1, in lane 0; side's line passes by
         rect, centre = self.node_x(3)
@@ -1036,8 +1027,7 @@ class HistoryGraphFitTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.repo = make_branched_repo(Path(self._tmp.name) / "repo")
-        self.root = subprocess.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=self.repo,
-                                   check=True, capture_output=True, text=True).stdout.strip()
+        self.root = git(self.repo, "rev-list", "--max-parents=0", "HEAD").strip()
         self.ctx = make_panel_context()
         self.addCleanup(self.ctx.session.shutdown)
 
@@ -1062,7 +1052,7 @@ class HistoryGraphFitTests(unittest.TestCase):
         self.app.processEvents()
 
     def branch(self, *args):
-        subprocess.run(["git", "branch", *args], cwd=self.repo, check=True, capture_output=True)
+        git(self.repo, "branch", *args)
         self.ctx.session.refresh()
         self.settle()
 
@@ -1224,15 +1214,14 @@ class HistoryGraphFitTests(unittest.TestCase):
         commit_file(repo, "a.txt", "a", "root")
 
         for n in range(5):  # five side branches, open side by side, merged one by one
-            subprocess.run(["git", "switch", "-q", "-c", f"s{n}", "main"], cwd=repo, check=True)
+            git(repo, "switch", "-q", "-c", f"s{n}", "main")
             commit_file(repo, f"s{n}.txt", "s", f"side {n}")
 
-        subprocess.run(["git", "switch", "-q", "main"], cwd=repo, check=True)
+        git(repo, "switch", "-q", "main")
 
         for n in range(5):
-            subprocess.run(["git", "merge", "-q", "--no-ff", "-m", f"merge {n}", f"s{n}"],
-                           cwd=repo, check=True, capture_output=True)
-            subprocess.run(["git", "branch", "-q", "-D", f"s{n}"], cwd=repo, check=True)
+            git(repo, "merge", "-q", "--no-ff", "-m", f"merge {n}", f"s{n}")
+            git(repo, "branch", "-q", "-D", f"s{n}")
 
         for n in range(8):  # a straight run on top, so the wide rows are out of view
             commit_file(repo, "a.txt", str(n), f"top {n}")

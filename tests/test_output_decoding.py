@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -25,8 +24,8 @@ from rzgit.git.repo import Repo, display_text
 from rzgit.ui.app_actions import BranchOp
 from rzgit.ui.panels.branches_panel import BranchesPanel
 from rzgit.ui.panels.files_panel import FilesPanel
-from tests.support import (SignalRecorder, commit_file, git, make_panel_context, make_repo, pump,
-                           qt_app, wait_idle)
+from tests.support import (SignalRecorder, commit_file, git, make_panel_context, make_repo, qt_app,
+                           wait_idle, wait_until)
 
 FILE = "caf\udce9.txt"  # b"caf\xe9.txt"
 BRANCH = "f\udce9ture"
@@ -64,7 +63,7 @@ class LatinRepoCase(unittest.TestCase):
         git(self.path, "stash", "push", "-q", "-m", "st\x1fash caf\udce9")
 
 
-class RepoTests(LatinRepoCase):
+class DecodingRepoTests(LatinRepoCase):
     def test_history_reads_every_field(self):
         repo = Repo(self.path)
         commit = repo.log()[0]
@@ -148,16 +147,13 @@ class SessionTests(LatinRepoCase):
 
         for name in ("n\udce9w.txt", "again.txt"):  # the second: still watching after the first
             (self.path / name).write_text("1\n")
-            deadline = time.monotonic() + 10
-
-            while name not in [f.path for f in session.status]:
-                self.assertLess(time.monotonic(), deadline, f"{name!r} never showed")
-                pump(10)
+            wait_until(lambda name=name: name in [f.path for f in session.status],
+                       what=f"{name!r} in the status")
 
         self.assertFalse(watcher._worker.busy)
 
 
-class PanelTests(LatinRepoCase):
+class DecodingPanelTests(LatinRepoCase):
     """A path or ref name keeps its byte through a Qt role and a signal."""
 
     @classmethod
@@ -173,11 +169,10 @@ class PanelTests(LatinRepoCase):
         panel = BranchesPanel(self.ctx)
         self.ctx.session.open(self.path)
         wait_idle(self.ctx.session)
-        seen = []
-        self.ctx.actions.branch_requested.connect(lambda op, name: seen.append((op, name)))
+        seen = SignalRecorder(self.ctx.actions, "branch_requested")
         row = next(item for item in panel._list.rows() if item.text(0) == "fture")
         panel._list.itemDoubleClicked.emit(row, 0)
-        self.assertEqual(seen, [(BranchOp.SWITCH, BRANCH)])
+        self.assertEqual(seen.args(), [(BranchOp.SWITCH, BRANCH)])
 
     def test_stage_a_folder_from_the_files_panel(self):
         folder = self.path / "d\udce9r"
@@ -205,7 +200,3 @@ class FolderNameTests(unittest.TestCase):
 
     def test_a_vs_code_socket(self):
         self.assertNotEqual(socket_path("/w/caf\udce9"), socket_path("/w/caf"))
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -1,11 +1,9 @@
 import os
 import shutil
 import tempfile
-import time
 import unittest
 from unittest import mock
 
-from PySide6.QtCore import QCoreApplication, QThread
 
 from rzgit.core import worktree_reader
 from rzgit.core.repo_session import RepoSession
@@ -13,18 +11,7 @@ from rzgit.core.inotify_watcher import IN_CLOSE_WRITE, IN_CREATE, InotifyEvent
 from rzgit.core.worktree_reader import ALL, WorktreeReader
 from rzgit.git.git_models import WorktreeState
 from rzgit.git.repo import canonical_path
-from tests.support import commit_file, git, make_repo, pump, qt_app, wait_idle
-
-
-def wait_until(condition, timeout: float = 10.0) -> None:
-    deadline = time.monotonic() + timeout
-
-    while not condition():
-        if time.monotonic() > deadline:
-            raise AssertionError(f"not true after {timeout}s")
-
-        QCoreApplication.processEvents()
-        QThread.msleep(2)
+from tests.support import clone_repo, commit_file, git, make_repo, pump, qt_app, wait_idle, wait_until
 
 
 class WorktreeReaderTests(unittest.TestCase):
@@ -284,12 +271,9 @@ class WorktreeReaderTests(unittest.TestCase):
 
     @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
     def test_a_commit_in_one_worktree_reads_them_all(self):
-        clone = self.tmp / "clone"
-        git(self.tmp, "clone", "-q", str(self.main), str(clone))
+        clone = clone_repo(self.main, self.tmp / "clone")
         self.reader.shutdown()
         self.main = clone
-        git(clone, "config", "user.name", "T")
-        git(clone, "config", "user.email", "t@example.com")
         self.reader = self.make_reader()
         self.assertEqual(self.reader.state(str(clone)), WorktreeState(0, "origin/main", 0, 0))
         commit_file(clone, "b.txt", "b", "ahead")  # refs/heads/main moves
@@ -311,7 +295,3 @@ class WorktreeReaderTests(unittest.TestCase):
             wait_until(lambda: request.call_count == 1)
 
         request.assert_called_once_with({str(self.linked)})
-
-
-if __name__ == "__main__":
-    unittest.main()

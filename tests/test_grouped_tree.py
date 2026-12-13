@@ -131,7 +131,3 @@ class GroupedTreeTests(unittest.TestCase):
         tree.setFocus()
         tree.setCurrentItem(heading.child(1))
         self.assertEqual(self.key(tree, Qt.Key.Key_Down), "B (1)")
-
-
-if __name__ == "__main__":
-    unittest.main()

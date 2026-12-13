@@ -490,7 +490,3 @@ class MoveTests(unittest.TestCase):
                            (A, ("a", "a", DropZone.CENTER))):
             with self.subTest(args):
                 self.assertIs(move_panel(tree, *args), tree)
-
-
-if __name__ == "__main__":
-    unittest.main()

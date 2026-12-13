@@ -7,7 +7,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QWidget
 
 from rzgit.ui.save_dialog import SaveDialog
-from tests.support import qt_app
+from tests.support import SignalRecorder, qt_app
 
 
 class SaveDialogTests(unittest.TestCase):
@@ -50,18 +50,16 @@ class SaveDialogTests(unittest.TestCase):
         self.assertEqual(self.asked[-1][1], folder.resolve() / "a.patch")
 
     def test_it_saves_with_the_parent_as_origin(self):
-        got = []
-        self.dialog.saved.connect(lambda path, origin: got.append((path, origin)))
+        got = SignalRecorder(self.dialog, "saved")
         self.answer = self.dir / "out.patch"
         path = self.save()
         self.assertEqual(path.read_text(), "data\n")
-        self.assertEqual(got, [(path, self.parent)])
+        self.assertEqual(got.args(), [(path, self.parent)])
 
     def test_cancel_saves_nothing(self):
-        got = []
-        self.dialog.saved.connect(lambda *args: got.append(args))
+        got = SignalRecorder(self.dialog, "saved")
         self.assertIsNone(self.save())
-        self.assertEqual(got, [])
+        self.assertEqual(got.args(), [])
         self.assertEqual(list(self.dir.iterdir()), [])
 
     def test_a_failed_write_is_shown_and_gives_none(self):
@@ -138,7 +136,3 @@ class SaveDialogTests(unittest.TestCase):
 
         shown.assert_not_called()
         self.assertEqual((real / "in.patch").read_text(), "data\n")
-
-
-if __name__ == "__main__":
-    unittest.main()

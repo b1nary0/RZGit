@@ -1,13 +1,12 @@
 import gc
 import inspect
 import threading
-import time
 import unittest
 import weakref
 
 from rzgit import app as app_module
 from rzgit.core.gc_on_main_thread import GcOnMainThread
-from tests.support import qt_app
+from tests.support import qt_app, wait_until
 
 
 class _Node:
@@ -81,20 +80,10 @@ class GcOnMainThreadTests(unittest.TestCase):
         worker.start()
         worker.join()
         self.assertEqual(threads, [])  # nothing collected on the worker
-        deadline = time.monotonic() + 5
-
-        while any(r() is not None for r in refs) and time.monotonic() < deadline:
-            self.app.processEvents()
-            time.sleep(0.005)
-
-        self.assertTrue(all(r() is None for r in refs))
+        wait_until(lambda: all(r() is None for r in refs), 5, "the objects to be collected")
         self.assertEqual(set(threads), {threading.main_thread().name})
 
     def test_the_app_installs_it_before_anything_else(self):
         lines = [line.strip() for line in inspect.getsource(app_module.main).splitlines()]
         made = lines.index("app = QApplication(argv)")
         self.assertTrue(lines[made + 1].startswith("GcOnMainThread.install(app)"))
-
-
-if __name__ == "__main__":
-    unittest.main()

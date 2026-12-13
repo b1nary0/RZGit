@@ -122,7 +122,3 @@ class CommitFilesPanelTests(unittest.TestCase):
         self.assertEqual(self.panel.header, f"Files in {self.third.short_sha}")
         wait_idle(self.session)
         self.assertEqual(self.panel.header, f"Files in {self.third.short_sha} (2)")
-
-
-if __name__ == "__main__":
-    unittest.main()

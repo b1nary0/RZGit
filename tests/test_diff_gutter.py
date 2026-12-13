@@ -8,8 +8,9 @@ from PySide6.QtWidgets import QApplication
 from rzgit.ui.panels.diff_rows import DiffRow, RowKind
 from rzgit.ui.panels.diff_view import DiffView, Numbers
 from rzgit.ui.theme.app_theme import DARK_THEME, LIGHT_THEME
-from tests.support import qt_app
-from tests.test_diff_view import LINKED, near
+from tests.support import linked_rows, near, qt_app
+
+LINKED = linked_rows()  # one tuple, so tests can check a row by identity
 
 GREEN = LIGHT_THEME.colors.diff_line_button
 DARKER = LIGHT_THEME.colors.diff_line_button_hover
@@ -159,7 +160,3 @@ class DiffGutterButtonTests(unittest.TestCase):
         self.view.set_line_buttons("Stage")
         self.assertEqual(self.gutter.marks_left(),
                          self.gutter.button_width() + 2 * self.gutter.column_width())
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -174,7 +174,7 @@ class GitCallTests(_JobTestCase):
         self.assertEqual([f.path for f in result.files.value], ["new.txt"])
 
 
-class RefWalkTests(_JobTestCase):
+class JobRefWalkTests(_JobTestCase):
     """The count and --merged walk the history only when HEAD or a tip moved (RZG-154)."""
 
     def setUp(self):
@@ -306,7 +306,3 @@ class FailureTests(_JobTestCase):
         self.assertEqual((result.generation, result.error, result.command_failed,
                           result.commands, result.commands_ok),
                          (7, "Unexpected error: bug", True, commands, 0))
-
-
-if __name__ == "__main__":
-    unittest.main()

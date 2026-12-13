@@ -64,10 +64,6 @@ class PanelFrameTests(unittest.TestCase):
         frame.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class HeaderMenuTests(unittest.TestCase):
     """The ⋯ button of the shared header menu (RZG-48, spec §6.2)."""
 

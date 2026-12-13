@@ -34,7 +34,3 @@ class PartsTests(unittest.TestCase):
         self.assertEqual(set(PARTS), set(singles))
         self.assertEqual(set(EMPTY), set(singles))
         self.assertEqual(RESET, Refresh.ALL | Refresh.LAST_COMMIT)
-
-
-if __name__ == "__main__":
-    unittest.main()

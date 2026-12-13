@@ -65,7 +65,3 @@ class PanelsMenuTests(unittest.TestCase):
         self.assertTrue(self.actions["files"].isEnabled())  # hidden ones can be shown
         self.actions["files"].trigger()
         self.assertTrue(self.actions["history"].isEnabled())
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -82,6 +82,7 @@ class LayoutHostTests(unittest.TestCase):
         self.host.close()
         self.host.deleteLater()
         flush_deletes()
+        self.ctx.session.shutdown()
 
     def show(self):
         self.host.show()
@@ -926,7 +927,3 @@ class TabOrderTests(unittest.TestCase):
         self.assertEqual(self.order()[0], ["history", "files"])
         self.host.show_panel("branches")
         self.assertEqual(self.order()[0], ["history", "branches", "files"])
-
-
-if __name__ == "__main__":
-    unittest.main()

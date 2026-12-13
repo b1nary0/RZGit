@@ -361,15 +361,14 @@ class RepoSessionTests(unittest.TestCase):
         commands failed, and the session free again (RZG-127)."""
         self.open_and_clear()
         (self.path / "new.txt").write_text("n")
-        finished = []
-        self.session.command_finished.connect(lambda command, ok: finished.append((command, ok)))
+        finished = SignalRecorder(self.session, "command_finished")
 
         with mock.patch("rzgit.core.repo_session.run_job", side_effect=RuntimeError("bug")), \
                 self.assertLogs("rzgit.core.background_worker", "ERROR"):
             command = self.session.stage(["new.txt"])
             wait_idle(self.session)
 
-        self.assertEqual(finished, [(command, False)])
+        self.assertEqual(finished.args(), [(command, False)])
         self.assertEqual(self.rec.values("error_occurred"), ["Unexpected error: bug"])
         self.assertEqual(self.session.commands_in_flight, ())
         self.session.refresh(Refresh.STATUS)  # it goes on
@@ -382,7 +381,6 @@ class RepoSessionTests(unittest.TestCase):
         self.session.shutdown()
         wait_idle(self.session, timeout=1)  # nothing left running
         self.assertEqual(self.rec.events, [])  # the result was dropped
-
 
 
     # ---- the commit count -----------------------------------------------
@@ -829,8 +827,7 @@ class RepoSessionDiffTests(unittest.TestCase):
         commit_file(self.path, "b.txt", "1\n", "second")
         (self.path / "a.txt").write_text("2\n")
         self.session = RepoSession()
-        self.diffs = []
-        self.session.diff_changed.connect(lambda f, d: self.diffs.append((f, d)))
+        self.diffs = SignalRecorder(self.session, "diff_changed")
         self.errors = []
         self.session.error_occurred.connect(self.errors.append)
         self.assertTrue(self.session.open(self.path))
@@ -847,10 +844,10 @@ class RepoSessionDiffTests(unittest.TestCase):
     def test_request_reads_the_diff_off_the_ui_thread(self):
         a = FileSelection("a.txt", FileSource.WORKTREE)
         self.session.request_diff(a)
-        self.assertEqual(self.diffs, [])  # not yet: it runs on the worker
+        self.assertEqual(self.diffs.args(), [])  # not yet: it runs on the worker
         self.assertTrue(self.session.busy)
         wait_idle(self.session)
-        ((file, diff),) = self.diffs
+        ((file, diff),) = self.diffs.args()
         self.assertEqual(file, a)
         self.assertEqual(self.added(diff), ["2"])
         self.assertEqual((self.session.diff_file, self.session.diff), (a, diff))
@@ -861,17 +858,17 @@ class RepoSessionDiffTests(unittest.TestCase):
         self.session.request_diff(a)
         self.session.request_diff(b)
         wait_idle(self.session)
-        self.assertEqual([f for f, _ in self.diffs], [b])
+        self.assertEqual([f for f, _ in self.diffs.args()], [b])
 
     def test_none_clears_the_target_at_once(self):
         a = FileSelection("a.txt", FileSource.WORKTREE)
         self.session.request_diff(a)
         wait_idle(self.session)
         self.session.request_diff(None)
-        self.assertEqual(self.diffs[-1], (None, None))
+        self.assertEqual(self.diffs.args()[-1], (None, None))
         self.session.refresh()
         wait_idle(self.session)
-        self.assertEqual(self.diffs[-1], (None, None))  # nothing read for no target
+        self.assertEqual(self.diffs.args()[-1], (None, None))  # nothing read for no target
 
     def test_a_refresh_reads_the_diff_again_and_sends_only_changes(self):
         a = FileSelection("a.txt", FileSource.WORKTREE)
@@ -879,12 +876,12 @@ class RepoSessionDiffTests(unittest.TestCase):
         wait_idle(self.session)
         self.session.refresh()
         wait_idle(self.session)
-        self.assertEqual(len(self.diffs), 1)  # the same diff: not sent again
+        self.assertEqual(len(self.diffs.args()), 1)  # the same diff: not sent again
         (self.path / "a.txt").write_text("3\n")  # still "modified": status doesn't change
         self.session.refresh()
         wait_idle(self.session)
-        self.assertEqual(len(self.diffs), 2)
-        self.assertEqual(self.added(self.diffs[-1][1]), ["3"])
+        self.assertEqual(len(self.diffs.args()), 2)
+        self.assertEqual(self.added(self.diffs.args()[-1][1]), ["3"])
 
     def test_a_refresh_without_status_leaves_the_diff(self):
         self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
@@ -892,7 +889,7 @@ class RepoSessionDiffTests(unittest.TestCase):
         (self.path / "a.txt").write_text("3\n")
         self.session.refresh(Refresh.BRANCHES)
         wait_idle(self.session)
-        self.assertEqual(len(self.diffs), 1)
+        self.assertEqual(len(self.diffs.args()), 1)
 
     def test_a_listener_of_status_can_change_the_target_first(self):
         # The Files panel does this when the selected file disappears.
@@ -902,7 +899,7 @@ class RepoSessionDiffTests(unittest.TestCase):
         git(self.path, "checkout", "--", "a.txt")
         self.session.refresh()
         wait_idle(self.session)
-        self.assertEqual(self.diffs[-1], (None, None))
+        self.assertEqual(self.diffs.args()[-1], (None, None))
         self.assertEqual(self.session.diff_file, None)
 
     def test_full_reads_a_diff_over_the_limit(self):
@@ -912,10 +909,10 @@ class RepoSessionDiffTests(unittest.TestCase):
         with mock.patch("rzgit.core.diff_request.DIFF_MAX_LINES", 10):
             self.session.request_diff(a)
             wait_idle(self.session)
-            self.assertTrue(self.diffs[-1][1].too_large)
+            self.assertTrue(self.diffs.args()[-1][1].too_large)
             self.session.request_diff(a, full=True)
             wait_idle(self.session)
-            self.assertFalse(self.diffs[-1][1].too_large)
+            self.assertFalse(self.diffs.args()[-1][1].too_large)
             self.session.refresh()  # stays full
             wait_idle(self.session)
             self.assertFalse(self.session.diff.too_large)
@@ -928,7 +925,7 @@ class RepoSessionDiffTests(unittest.TestCase):
         self.assertFalse(self.session.diff_whole)
         self.session.request_diff(a, whole=True)  # a one-line file: the same diff
         wait_idle(self.session)
-        self.assertEqual(len(self.diffs), 2)
+        self.assertEqual(len(self.diffs.args()), 2)
         self.assertTrue(self.session.diff_whole)
         (self.path / "a.txt").write_text("".join(f"{n}\n" for n in range(30)))
         self.session.refresh()  # stays whole
@@ -947,7 +944,7 @@ class RepoSessionDiffTests(unittest.TestCase):
         self.assertEqual(self.session.diff_context, 3)
         self.session.request_diff(a, context=10)  # a one-line file: the same diff
         wait_idle(self.session)
-        self.assertEqual(len(self.diffs), 2)
+        self.assertEqual(len(self.diffs.args()), 2)
         self.assertEqual(self.session.diff_context, 10)
         commit_file(self.path, "a.txt", "".join(f"{n}\n" for n in range(30)), "long")
         (self.path / "a.txt").write_text("".join(f"{n}\n" for n in range(29)))
@@ -969,7 +966,7 @@ class RepoSessionDiffTests(unittest.TestCase):
         (self.path / "gone.txt").unlink()  # status still says untracked
         self.session.request_diff(gone)
         wait_idle(self.session)
-        self.assertEqual(self.diffs[-1], (gone, None))
+        self.assertEqual(self.diffs.args()[-1], (gone, None))
         self.assertEqual(len(self.errors), 1)
 
     def test_a_part_failing_queues_the_diff_by_itself(self):
@@ -998,7 +995,7 @@ class RepoSessionDiffTests(unittest.TestCase):
                          (None, None))
         self.assertEqual((self.session.commit_details_sha, self.session.commit_details),
                          (None, None))
-        self.assertEqual(self.diffs[-1], (None, None))
+        self.assertEqual(self.diffs.args()[-1], (None, None))
         wait_idle(self.session)
         self.assertIsNone(self.session.commit_details)  # and nothing reads them again
 
@@ -1006,7 +1003,7 @@ class RepoSessionDiffTests(unittest.TestCase):
         self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
         wait_idle(self.session)
         self.session.close()
-        self.assertEqual(self.diffs[-1], (None, None))
+        self.assertEqual(self.diffs.args()[-1], (None, None))
         self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))  # no repo
         self.assertFalse(self.session.busy)
 
@@ -1024,8 +1021,7 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1\n", "first")
         commit_file(self.path, "b.txt", "1\n", "second")
         self.session = RepoSession()
-        self.events = []
-        self.session.commit_files_changed.connect(lambda sha, f: self.events.append((sha, f)))
+        self.events = SignalRecorder(self.session, "commit_files_changed")
         self.errors = []
         self.session.error_occurred.connect(self.errors.append)
         self.assertTrue(self.session.open(self.path))
@@ -1039,10 +1035,10 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
 
     def test_request_reads_them_off_the_ui_thread(self):
         self.session.request_commit_files(self.commits[self.second])
-        self.assertEqual(self.events, [])  # not yet: it runs on the worker
+        self.assertEqual(self.events.args(), [])  # not yet: it runs on the worker
         wait_idle(self.session)
         files = (FileStatus("A", " ", "b.txt"),)
-        self.assertEqual(self.events, [(self.second, files)])
+        self.assertEqual(self.events.args(), [(self.second, files)])
         self.assertEqual((self.session.commit_files_sha, self.session.commit_files),
                          (self.second, files))
 
@@ -1050,7 +1046,7 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         self.session.request_commit_files(self.commits[self.second])
         self.session.request_commit_files(self.commits[self.first])
         wait_idle(self.session)
-        self.assertEqual(self.events, [(self.first, (FileStatus("A", " ", "a.txt"),))])
+        self.assertEqual(self.events.args(), [(self.first, (FileStatus("A", " ", "a.txt"),))])
 
     def test_the_same_target_again_reads_nothing(self):
         self.session.request_commit_files(self.commits[self.second])
@@ -1062,11 +1058,11 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         self.session.request_commit_files(self.commits[self.second])
         wait_idle(self.session)
         self.session.request_commit_files(None)
-        self.assertEqual(self.events[-1], (None, None))
+        self.assertEqual(self.events.args()[-1], (None, None))
         self.events.clear()
         self.session.refresh()
         wait_idle(self.session)
-        self.assertEqual(self.events, [])
+        self.assertEqual(self.events.args(), [])
 
     def test_a_failure_is_an_error_and_none(self):
         with mock.patch.object(Repo, "commit_files", side_effect=GitError("bad commit")):
@@ -1074,7 +1070,7 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
             wait_idle(self.session)
 
         self.assertEqual(self.errors, ["bad commit"])
-        self.assertEqual(self.events, [(self.second, None)])
+        self.assertEqual(self.events.args(), [(self.second, None)])
 
     def test_a_stash_of_the_same_sha_is_read_again(self):
         # History shows a stash's commit too: the same sha as a Commit, then as the
@@ -1098,7 +1094,7 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         self.session.request_commit_files(self.commits[self.second])
         wait_idle(self.session)
         self.session.close()
-        self.assertEqual(self.events[-1], (None, None))
+        self.assertEqual(self.events.args()[-1], (None, None))
         self.session.request_commit_files(self.commits[self.first])  # no repo
         self.assertFalse(self.session.busy)
 
@@ -1116,8 +1112,7 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1\n", "first")
         commit_file(self.path, "b.txt", "1\n", "second\n\nwith a body")
         self.session = RepoSession()
-        self.events = []
-        self.session.commit_details_changed.connect(lambda sha, d: self.events.append((sha, d)))
+        self.events = SignalRecorder(self.session, "commit_details_changed")
         self.errors = []
         self.session.error_occurred.connect(self.errors.append)
         self.assertTrue(self.session.open(self.path))
@@ -1131,9 +1126,9 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
 
     def test_request_reads_it_off_the_ui_thread(self):
         self.session.request_commit_details(self.second)
-        self.assertEqual(self.events, [])  # not yet: it runs on the worker
+        self.assertEqual(self.events.args(), [])  # not yet: it runs on the worker
         wait_idle(self.session)
-        [(sha, details)] = self.events
+        [(sha, details)] = self.events.args()
         self.assertEqual((sha, details.sha, details.parents), (self.second, self.second,
                                                                (self.first,)))
         self.assertEqual(details.body, "with a body")
@@ -1147,28 +1142,28 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
         self.session.request_commit_details(self.first)
         wait_idle(self.session)
         self.assertEqual(files, [self.first])
-        self.assertEqual([sha for sha, _ in self.events], [self.first])
+        self.assertEqual([sha for sha, _ in self.events.args()], [self.first])
 
     def test_a_newer_request_drops_the_older_result(self):
         self.session.request_commit_details(self.second)
         self.session.request_commit_details(self.first)
         wait_idle(self.session)
-        self.assertEqual([sha for sha, _ in self.events], [self.first])
+        self.assertEqual([sha for sha, _ in self.events.args()], [self.first])
 
     def test_a_branch_change_reads_the_refs_again(self):
         self.session.request_commit_details(self.first)
         wait_idle(self.session)
-        self.assertEqual(self.events[-1][1].refs, ())
+        self.assertEqual(self.events.args()[-1][1].refs, ())
         git(self.path, "tag", "v1", self.first)
         self.session.refresh(Refresh.BRANCHES)
         wait_idle(self.session)
-        self.assertEqual(self.events[-1][1].refs, ("tag: v1",))
+        self.assertEqual(self.events.args()[-1][1].refs, ("tag: v1",))
         self.events.clear()
         self.session.refresh(Refresh.STATUS)  # refs can't change: not read
         wait_idle(self.session)
         self.session.refresh(Refresh.HISTORY)  # read, but the same: not sent
         wait_idle(self.session)
-        self.assertEqual(self.events, [])
+        self.assertEqual(self.events.args(), [])
 
     def test_a_failure_is_an_error_and_none(self):
         with mock.patch.object(Repo, "commit_details", side_effect=GitError("bad commit")):
@@ -1176,7 +1171,7 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
             wait_idle(self.session)
 
         self.assertEqual(self.errors, ["bad commit"])
-        self.assertEqual(self.events, [(self.second, None)])
+        self.assertEqual(self.events.args(), [(self.second, None)])
 
     def test_after_an_earlier_part_fails_it_is_read_by_itself(self):
         self.session.request_commit_details(self.first)
@@ -1189,17 +1184,17 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
             wait_idle(self.session)
 
         self.assertEqual(self.errors, ["no branches"])
-        self.assertEqual(self.events[-1][1].refs, ("tag: v2",))
+        self.assertEqual(self.events.args()[-1][1].refs, ("tag: v2",))
 
     def test_none_clears_the_target_and_open_and_close_forget_it(self):
         self.session.request_commit_details(self.second)
         wait_idle(self.session)
         self.session.request_commit_details(None)
-        self.assertEqual(self.events[-1], (None, None))
+        self.assertEqual(self.events.args()[-1], (None, None))
         self.session.request_commit_details(self.second)
         wait_idle(self.session)
         self.session.close()
-        self.assertEqual(self.events[-1], (None, None))
+        self.assertEqual(self.events.args()[-1], (None, None))
         self.session.request_commit_details(self.first)  # no repo
         self.assertFalse(self.session.busy)
 
@@ -1300,7 +1295,6 @@ class RepoSessionCommandTests(unittest.TestCase):
         self.assertFalse(self.session.busy)
 
 
-
 class RepoSessionCommitTests(unittest.TestCase):
     """Committing, and how commands report back (spec §4.1)."""
 
@@ -1361,7 +1355,6 @@ class RepoSessionCommitTests(unittest.TestCase):
         self.session.close()
         wait_idle(self.session)
         self.assertEqual(self.finished, [])
-
 
 
 class RepoSessionBranchTests(unittest.TestCase):
@@ -1471,7 +1464,6 @@ class RepoSessionBranchTests(unittest.TestCase):
         self.assertFalse(self.session.busy)
 
 
-
 class RepoSessionWorktreeTests(unittest.TestCase):
     """Worktree commands, and what they reload (RZG-49, spec §4.1)."""
 
@@ -1487,8 +1479,7 @@ class RepoSessionWorktreeTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1\n", "first")
         self.session = RepoSession()
         self.addCleanup(self.session.shutdown)
-        self.finished = []
-        self.session.command_finished.connect(lambda c, ok: self.finished.append((c, ok)))
+        self.finished = SignalRecorder(self.session, "command_finished")
         self.assertTrue(self.session.open(self.path))
         wait_idle(self.session)
 
@@ -1497,7 +1488,7 @@ class RepoSessionWorktreeTests(unittest.TestCase):
         self.assertEqual((command.path, command.branch, command.start),
                          (str(self.tmp / "wt"), "topic", "main"))
         wait_idle(self.session)
-        self.assertEqual(self.finished, [(command, True)])
+        self.assertEqual(self.finished.args(), [(command, True)])
         self.assertIn("topic", [b.name for b in self.session.branches])
         self.assertTrue((self.tmp / "wt" / "a.txt").is_file())
 
@@ -1508,12 +1499,12 @@ class RepoSessionWorktreeTests(unittest.TestCase):
         refused = self.session.remove_worktree(str(self.tmp / "a"))
         forced = self.session.remove_worktree(str(self.tmp / "a"), force=True)
         wait_idle(self.session)
-        self.assertEqual(self.finished, [(refused, False), (forced, True)])
+        self.assertEqual(self.finished.args(), [(refused, False), (forced, True)])
         self.assertFalse((self.tmp / "a").exists())
         shutil.rmtree(self.tmp / "b")
         pruned = self.session.prune_worktrees()
         wait_idle(self.session)
-        self.assertEqual(self.finished[-1], (pruned, True))
+        self.assertEqual(self.finished.args()[-1], (pruned, True))
         self.assertEqual(len(Repo(self.path).worktrees()), 1)
 
     def test_no_repository_no_command(self):
@@ -1580,17 +1571,12 @@ class RepoSessionLastCommitTests(unittest.TestCase):
         self.session.refresh()
         wait_idle(self.session)
         command = self.session.amend("First, amended")
-        finished = []
-        self.session.command_finished.connect(lambda c, ok: finished.append((c, ok)))
+        finished = SignalRecorder(self.session, "command_finished")
         wait_idle(self.session)
         self.assertEqual([c.subject for c in self.session.history], ["First, amended"])
         self.assertEqual(self.session.status, ())
         self.assertEqual(self.session.commit_count, 1)
-        self.assertEqual(finished, [(command, True)])
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(finished.args(), [(command, True)])
 
 
 class RepoSessionStashTests(unittest.TestCase):

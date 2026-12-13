@@ -118,7 +118,3 @@ class RecentReposMenuTests(unittest.TestCase):
         self.assertEqual(home_relative(home), "~")
         self.assertEqual(home_relative(home / "dev"), "~/dev")
         self.assertEqual(home_relative(Path("/srv/git")), "/srv/git")
-
-
-if __name__ == "__main__":
-    unittest.main()

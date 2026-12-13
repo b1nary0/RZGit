@@ -165,7 +165,3 @@ class LayoutMenuTests(unittest.TestCase):
                 action.trigger()
                 self.assertEqual(matching_preset(self.host.state()), preset.title)
                 self.assertEqual(self.host.hidden, {})
-
-
-if __name__ == "__main__":
-    unittest.main()
