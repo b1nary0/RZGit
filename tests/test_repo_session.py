@@ -14,6 +14,7 @@ from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import FileSelection, FileSource
 from rzgit.git.git_models import Commit, DiffSource, FileStatus, HistoryOrder, Ref
+from rzgit.git import repo as repo_module
 from rzgit.git.repo import GitError, Repo
 from tests.support import (SignalRecorder, commit_file, git, make_branched_repo, make_repo, qt_app,
                            wait_idle)
@@ -99,7 +100,7 @@ class RepoSessionTests(unittest.TestCase):
         other = make_repo(self.tmp / "other")
         commit_file(other, "b.txt", "1", "other first")
 
-        with mock.patch.object(Repo, "log", side_effect=GitError("boom")):
+        with mock.patch.object(Repo, "stream_log", side_effect=GitError("boom")):
             self.assertTrue(self.session.open(other))
             wait_idle(self.session)
 
@@ -395,7 +396,7 @@ class RepoSessionTests(unittest.TestCase):
         self.assertEqual(jobs.events, [(BUSY, True), (BUSY, False)])
 
     def test_a_failed_load_reports_once_not_again_for_the_count(self):
-        with mock.patch.object(Repo, "log", side_effect=GitError("log broke")):
+        with mock.patch.object(Repo, "stream_log", side_effect=GitError("log broke")):
             self.session.open(self.path)
             wait_idle(self.session)
 
@@ -491,6 +492,103 @@ class HistoryPagingTests(unittest.TestCase):
         self.session.load_more_history()
         wait_idle(self.session)
 
+    def logs(self):
+        """Every git log History started from now on (RZG-138), as a list that grows."""
+        procs, real = [], repo_module.start
+
+        def start(cwd, args, **kwargs):
+            proc = real(cwd, args, **kwargs)
+
+            if args[0] == "log":
+                procs.append(proc)
+
+            return proc
+
+        self.enterContext(mock.patch.object(repo_module, "start", start))
+        return procs
+
+    @staticmethod
+    def running(procs):
+        return [proc for proc in procs if proc.poll() is None]
+
+    def test_one_git_log_is_parked_between_pages_and_closed_on_quitting(self):
+        logs = self.logs()
+        self.open()
+        reader = self.session._history_reader.reader
+        self.assertFalse(reader.ended)  # parked: c3 is held back
+        self.more()
+        self.assertIs(self.session._history_reader.reader, reader)
+        self.assertEqual(len(logs), 1)
+        self.session.shutdown()
+        self.assertTrue(reader.ended)
+        self.assertEqual(self.running(logs), [])  # killed, or ended by itself and reaped
+
+    def test_the_parked_git_log_ends_with_the_history(self):
+        logs = self.logs()
+        self.open()
+        self.more()
+        self.more()  # c1: the last
+        self.assertTrue(self.session.history_complete)
+        self.assertIsNone(self.session._history_reader.reader)
+        self.assertEqual(self.running(logs), [])
+
+    def test_another_repository_an_order_or_quitting_closes_it(self):
+        other = make_repo(Path(self._tmp.name) / "other")
+
+        for n in range(5):
+            commit_file(other, "b.txt", str(n), f"o{n}")
+
+        for change in (lambda: self.session.open(other),
+                       lambda: self.session.set_history_order(HistoryOrder.TOPO),
+                       self.session.shutdown):
+            with self.subTest(change=change):
+                self.open()
+                reader = self.session._history_reader.reader
+                self.assertFalse(reader.ended)
+                change()
+                self.assertTrue(reader.ended)  # at once: no job was running
+                wait_idle(self.session)
+                self.assertIsNot(self.session._history_reader.reader, reader)
+
+    def test_the_session_leaves_a_reader_a_job_is_using_to_the_job(self):
+        self.open()
+        reader = self.session._history_reader.reader
+        self.session.load_more_history()  # the job reads from it on the worker
+        self.session.set_history_order(HistoryOrder.TOPO)  # while it runs
+        self.assertFalse(reader.ended)  # not closed under the job's feet
+        wait_idle(self.session)
+        self.assertTrue(reader.ended)  # the order's reload replaced it
+        self.assertEqual(self.session._history_reader.reader.order, HistoryOrder.TOPO)
+
+    def test_a_reader_read_for_the_repository_open_before_is_closed_when_its_job_ends(self):
+        other = make_repo(Path(self._tmp.name) / "other")
+        commit_file(other, "b.txt", "1", "o1")
+        logs = self.logs()
+        self.open()
+        self.session._history_reader.close()  # the next page starts a new git log
+        self.session.load_more_history()
+        self.assertTrue(self.session.busy)
+        # While the job runs, and with no history load after it (a commit window's open):
+        self.session.open(other, load=Refresh(0))
+        wait_idle(self.session)
+        self.assertIsNone(self.session._history_reader.reader)
+        self.assertEqual(self.running(logs), [])
+
+    def test_a_commit_on_top_reads_only_it_and_keeps_the_parked_reader(self):
+        self.open()
+        self.more()  # c5 … c2
+        reader = self.session._history_reader.reader
+        logs = self.logs()
+        commit_file(self.path, "a.txt", "6", "c6")
+        self.session.refresh()
+        wait_idle(self.session)
+        self.assertEqual(logs, [])  # O..H through git(), no streamed reload
+        self.assertIs(self.session._history_reader.reader, reader)
+        self.more()
+        self.assertEqual(self.subjects(), ["c6", "c5", "c4", "c3", "c2", "c1"])
+        self.assertTrue(self.session.history_complete)
+        self.assertEqual(logs, [])  # the page came from the same reader, moved down by one
+
     def test_complete_with_no_repo_or_no_commits(self):
         self.assertTrue(self.session.history_complete)
         self.session.load_more_history()  # nothing to load from
@@ -581,9 +679,14 @@ class HistoryPagingTests(unittest.TestCase):
         self.assertEqual(self.subjects()[0], "c6")
         self.assertIs(self.session.history_index, index)  # the same object, up to date
         self.assertEqual(index.position(c4.sha), 2)
+        self.assertIs(self.session.history_commit(c4.sha), c4)  # prepended: kept (RZG-138)
+        git(self.path, "commit", "-q", "--amend", "-m", "c6 amended")  # a rewrite reloads
+        self.session.refresh()
+        wait_idle(self.session)
+        self.assertEqual(index.position(c4.sha), 2)
         self.assertIsNot(self.session.history_commit(c4.sha), c4)  # reloaded: new objects
         self.assertIsNone(self.session.history_commit("0" * 40))
-        self.assertEqual(seen, [True, True])  # up to date before history_changed
+        self.assertEqual(seen, [True, True, True])  # up to date before history_changed
 
     def test_switching_repos_starts_from_the_first_page(self):
         self.open()

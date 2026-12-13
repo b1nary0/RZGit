@@ -369,6 +369,27 @@ class HistoryPanelPagingTests(unittest.TestCase):
         self.assertEqual(inserted, [(4, 6)])  # the page is appended…
         self.assertEqual(resets, [])  # …and nothing is rebuilt
 
+    def test_new_commits_on_top_are_inserted_there_and_the_selection_stays(self):
+        # RZG-138: a HEAD move that only added commits keeps every row below them.
+        self.scroll_to_end()
+        selected = self.ctx.session.history[2]
+        self.ctx.selection.commit = selected
+        self.app.processEvents()
+        graph_row = self.model.graph_row(3)
+        inserted, resets = [], []
+        self.model.rowsInserted.connect(lambda _p, first, last: inserted.append((first, last)))
+        self.model.modelReset.connect(lambda: resets.append(1))
+        commit_file(self.repo, "b.txt", "1", "n1")
+        commit_file(self.repo, "b.txt", "2", "n2")
+        self.ctx.session.refresh()
+        self.settle()
+        self.assertEqual((inserted[0], resets), ((1, 2), []))  # below Uncommitted changes
+        self.assertIs(self.ctx.session.history[4], selected)
+        self.assertIs(self.ctx.selection.commit, selected)
+        self.assertEqual(self.view.currentIndex().row(), 5)
+        self.assertEqual(self.model.graph_row(5), graph_row)
+        self.assertEqual(self.model.commit_at(5), selected)
+
     def test_scrolling_stops_at_the_first_commit(self):
         while self.model.rowCount() < 11:
             self.scroll_to_end()

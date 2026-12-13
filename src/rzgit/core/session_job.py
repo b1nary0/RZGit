@@ -11,6 +11,16 @@ loop, so it runs and is tested without them. It works in two phases:
 
 HEAD's sha is read once per job (RZG-156). The count and ``--merged`` walk the
 history only when what they depend on moved (RZG-154).
+
+**History** (RZG-138) never walks what's loaded again:
+- HEAD where it was: nothing is read; a page goes on from the parked ``LogReader``.
+- HEAD moved by commits that all descend from the newest loaded one, O (each new
+  commit's parents are O or new): git lists them above O and then exactly the old
+  listing, in both orders and whatever their dates, so they are read alone
+  (``O..H``) and put before the very same loaded objects. The reader goes on too.
+- Any other move (an amend, a rebase, a checkout, a merge bringing in a side
+  branch): a reload from a new reader, down to the oldest commit loaded before (or
+  as many whole pages), which leaves that reader where the next page starts.
 """
 
 from __future__ import annotations
@@ -34,11 +44,38 @@ from rzgit.git.git_models import (
     Ref,
     Stash,
 )
+from rzgit.git.log_reader import LogReader
 from rzgit.git.repo import GitError, Repo
 
 HISTORY_PAGE = 500  # commits per page of history (spec §4.1)
 
 log = logging.getLogger(__name__)
+
+
+class ReaderSlot:
+    """The session's parked ``LogReader``, between jobs. Only a running job touches
+    it, or the session while none runs (``close``)."""
+
+    def __init__(self) -> None:
+        self.reader: LogReader | None = None
+
+    def fitting(self, repo: Repo, head: str, order: HistoryOrder,
+                position: int) -> LogReader | None:
+        """The reader, if its next commit is the ``position``-th of ``head``'s listing."""
+        reader = self.reader
+        return reader if reader is not None and reader.fits(repo, head, order, position) else None
+
+    def start(self, repo: Repo, head: str, order: HistoryOrder, skip: int = 0) -> LogReader:
+        """A new reader in place of the one parked (killed)."""
+        self.close()
+        self.reader = LogReader(repo, head, order, skip)
+        return self.reader
+
+    def close(self) -> None:
+        reader, self.reader = self.reader, None
+
+        if reader is not None:
+            reader.close()
 
 
 @dataclass(frozen=True)
@@ -65,6 +102,7 @@ class SessionJob:
     details_if_refs_changed: bool = False
     refs: tuple[Ref, ...] = ()  # the session's, before the job
     head: tuple[str | None, str | None] = (None, None)
+    history: ReaderSlot = field(default_factory=ReaderSlot)  # the session's (RZG-138)
 
 
 @dataclass(frozen=True)
@@ -292,32 +330,68 @@ def _load_part(repo: Repo, part: Refresh) -> object:
 
 
 def load_history(job: SessionJob, head: str | None) -> tuple[tuple[Commit, ...], bool | None]:
-    """The commits to show, and whether they reach the first commit (None: unknown).
-    ``head``: HEAD's sha, as the job read it (None before the first commit).
-
-    Reads ask git for one commit more than they keep, to know whether there
-    are more.
-    """
-    loaded, page = job.loaded, HISTORY_PAGE
+    """The commits to show, and whether they reach the first commit (None: as they
+    were). ``head``: HEAD's sha, as the job read it (None before the first commit).
+    The module's docstring says how."""
+    loaded, slot = job.loaded, job.history
 
     if head is None:
+        slot.close()
         return (), True  # no commits yet
 
-    if loaded and head == loaded[0].sha:
-        # HEAD hasn't moved, so the loaded commits are still exactly right.
-        if not job.more:
-            return loaded, None
+    if loaded and head != loaded[0].sha:
+        added = _added(job, loaded[0].sha, head)
 
-        new = job.repo.log(page + 1, skip=len(loaded), order=job.history_order, head=head)
-        return loaded + tuple(new[:page]), len(new) <= page
+        if added is None:
+            return _reload(job, head)
 
-    # Reload. Read a page more than was loaded, for commits that are new on
-    # top, then keep everything down to the oldest commit loaded before, so
-    # what the user scrolled to and selected is still there.
+        reader = slot.fitting(job.repo, loaded[0].sha, job.history_order, len(loaded))
+
+        if reader is not None:
+            reader.moved(head, len(added))
+
+        loaded = added + loaded
+
+    if not loaded:
+        return _reload(job, head)
+    if not job.more:
+        return loaded, None
+
+    reader = (slot.fitting(job.repo, head, job.history_order, len(loaded))
+              or slot.start(job.repo, head, job.history_order, skip=len(loaded)))
+    page, complete = reader.read(HISTORY_PAGE)
+
+    if complete:
+        slot.close()
+
+    return loaded + tuple(page), complete
+
+
+def _added(job: SessionJob, old: str, head: str) -> tuple[Commit, ...] | None:
+    """The commits HEAD's move from ``old`` to ``head`` added, in ``job``'s order, if
+    each of them descends from ``old``: its parents are ``old`` or added. Then git
+    lists them before ``old`` and below it exactly as before (RZG-138). None if not."""
+    added = job.repo.log_range(old, head, job.history_order)
+    shas = {c.sha for c in added}
+
+    if not added or not all(c.parents and all(p == old or p in shas for p in c.parents)
+                            for c in added):
+        return None  # a reset to an older commit, a rewrite, a side branch merged in
+
+    return tuple(added)
+
+
+def _reload(job: SessionJob, head: str) -> tuple[tuple[Commit, ...], bool]:
+    """Read again from ``head``: a page more than was loaded, for commits that are new
+    on top, then keep everything down to the oldest commit loaded before, so what the
+    user scrolled to and selected is still there. The reader is left where the next
+    page starts."""
+    loaded, page = job.loaded, HISTORY_PAGE
     pages = max(1, -(-len(loaded) // page)) * page  # loaded, in whole pages
     extra = page if job.more else 0
     want = pages + (page if loaded else 0) + extra
-    commits = job.repo.log(want + 1, order=job.history_order, head=head)
+    reader = job.history.start(job.repo, head, job.history_order)
+    commits, complete = reader.read(want)
     keep = pages + extra
 
     if loaded:
@@ -327,4 +401,10 @@ def load_history(job: SessionJob, head: str | None) -> tuple[tuple[Commit, ...],
         if found >= 0:
             keep = min(want, found + 1 + extra)
 
-    return tuple(commits[:keep]), len(commits) <= keep
+    if keep < len(commits):
+        reader.unread(commits[keep:])
+        complete = False
+    elif complete:
+        job.history.close()
+
+    return tuple(commits[:keep]), complete

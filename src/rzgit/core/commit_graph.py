@@ -18,11 +18,18 @@ Rows are worked out when first asked for, or ahead of that a slice at a time
 (``build``), and kept, so an appended page carries on from the open lanes and the
 rows already shown never change. The graph keeps the widest row built so far
 (``widest``), so nothing walks the rows to size the column (RZG-153).
+
+Commits put before the first (a HEAD move that only added commits, RZG-138) give a
+new graph (``prepend``). The first commit's row changes, since a lane now comes
+into it from above; the rows below it are kept when the lanes after it are as
+they were (the same shas waiting, the same colours, the same next colour), since
+each row follows only from those and its commit. Otherwise the rows are worked out
+again, lazily as ever.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from rzgit.git.git_models import Commit
@@ -71,6 +78,7 @@ class CommitGraph:
         # Each line and each row's tuple of lines, once (RZG-158): a lane passing many
         # rows repeats the same line and, while no lane changes, the same tuple.
         self._shared: dict[object, object] = {}
+        self._after_first: tuple[object, ...] | None = None  # the lanes after row 0
 
     def __len__(self) -> int:
         return len(self._commits)
@@ -78,6 +86,24 @@ class CommitGraph:
     def extend(self, commits: Iterable[Commit]) -> None:
         """Add commits after the last (the next page): the lanes carry on."""
         self._commits.extend(commits)
+
+    def prepend(self, commits: Sequence[Commit]) -> CommitGraph:
+        """A graph of ``commits`` followed by these (the module's docstring)."""
+        graph = CommitGraph([*commits, *self._commits], self._colors)
+
+        if not self._rows or self._after_first is None:
+            return graph  # nothing worked out yet: nothing to keep
+
+        graph.build(len(commits) + 1)  # the new rows and the old first commit's: it stops there
+
+        if graph._state() != self._after_first:
+            return CommitGraph(graph._commits, self._colors)
+
+        graph._rows.extend(self._rows[1:])
+        graph._lanes, graph._lane_colors = list(self._lanes), list(self._lane_colors)
+        graph._next_color = self._next_color
+        graph._widest = max(graph._widest, self._widest)
+        return graph
 
     def row(self, index: int) -> GraphRow:
         """The row of the commit at ``index``, worked out (with those above it)
@@ -101,6 +127,9 @@ class CommitGraph:
             rows.append(row)
             widest = max(widest, row.width)
 
+            if len(rows) == 1:
+                self._after_first = self._state()
+
         self._widest = widest
         return end == len(commits)
 
@@ -120,6 +149,10 @@ class CommitGraph:
         return self._widest
 
     # ---- the layout ------------------------------------------------------------
+
+    def _state(self) -> tuple[object, ...]:
+        """All the next row follows from, besides its commit."""
+        return tuple(self._lanes), tuple(self._lane_colors), self._next_color
 
     def _step(self, commit: Commit) -> GraphRow:
         lanes, colors = self._lanes, self._lane_colors

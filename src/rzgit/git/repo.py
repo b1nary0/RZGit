@@ -555,6 +555,29 @@ class Repo:
         return [Commit(**commit_fields(r), subject=display_text(r["subject"]))
                 for r in _LOG.records(out)]
 
+    def stream_log(self, head: str, order: HistoryOrder = HistoryOrder.DATE,
+                   skip: int = 0) -> Generator[Commit, None, None]:
+        """The commits reachable from ``head`` (a sha), in ``order``, after the first
+        ``skip``, as ``log`` reads them. Streamed as git writes it, and git waits on
+        its pipe while nothing reads; closing the iterator early kills git. History's
+        pages (``LogReader``, RZG-138)."""
+        args = ("log", "-z", str(order), _LOG.arg, *((f"--skip={skip}",) if skip else ()),
+                "--end-of-options", head, "--")
+        proc = start(self.root, args, env=_git_env(args, self.fsmonitor))
+
+        for fields in stream_records(proc, _LOG.size):  # closed early, it kills git
+            r = _LOG.parse(fields)
+            yield Commit(**commit_fields(r), subject=display_text(r["subject"]))
+
+    def log_range(self, old: str, head: str,
+                  order: HistoryOrder = HistoryOrder.DATE) -> list[Commit]:
+        """The commits reachable from ``head`` and not from ``old`` (two shas), in
+        ``order``, as ``log`` reads them: what a HEAD move added (RZG-138)."""
+        out = self.git("log", "-z", str(order), _LOG.arg, "--end-of-options",
+                       f"{old}..{head}", "--")
+        return [Commit(**commit_fields(r), subject=display_text(r["subject"]))
+                for r in _LOG.records(out)]
+
     def search_log(self, order: HistoryOrder = HistoryOrder.DATE,
                    ) -> Generator[tuple[Commit, str, str, str], None, None]:
         """Every commit reachable from HEAD, in ``order``, as ``(commit, author

@@ -2,6 +2,7 @@
 RZG-137). A job is built by hand and run on this thread; git calls are counted on
 the job's own ``Repo``, not patched on the class."""
 
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +12,9 @@ from rzgit.core.diff_request import DiffRequest
 from rzgit.core.git_commands import CommandKind, GitCommand
 from rzgit.core.refresh import Refresh
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.core.session_job import SessionJob, failed_job, run_job
+from rzgit.core.session_job import ReaderSlot, SessionJob, failed_job, run_job
+from rzgit.git.git_models import HistoryOrder
+from rzgit.git import repo as repo_module
 from rzgit.git.repo import GitError, Repo
 from tests.support import commit_file, git, make_repo
 
@@ -43,10 +46,20 @@ class _JobTestCase(unittest.TestCase):
         patch = mock.patch.object(self.repo, "git", spy)
         patch.start()
         self.addCleanup(patch.stop)
+        real_start = repo_module.start
+
+        def start(cwd, args, **kwargs):  # a streamed read: History's pages (RZG-138)
+            self.calls.append("stream:" + args[0])
+            return real_start(cwd, args, **kwargs)
+
+        self.enterContext(mock.patch.object(repo_module, "start", start))
+        self.slot = ReaderSlot()  # the session's parked reader, shared by the jobs
+        self.addCleanup(self.slot.close)
 
     def job(self, parts=NOTHING, **fields):
         fields = {"repo": self.repo, "generation": 1, "parts": parts, "loaded": (),
-                  "more": False, "diff": None, "diff_generation": 0, "status": ()} | fields
+                  "more": False, "diff": None, "diff_generation": 0, "status": (),
+                  "history": self.slot} | fields
         return SessionJob(**fields)
 
     def run_(self, parts=NOTHING, **fields):
@@ -56,6 +69,201 @@ class _JobTestCase(unittest.TestCase):
 
     def walks(self):
         return sorted(c.removeprefix("walk:") for c in self.calls if c.startswith("walk:"))
+
+
+class ExactHistoryTests(_JobTestCase):
+    """Every result equals a full git log (RZG-138): a HEAD move that only added
+    commits prepends them, any other reloads, and pages go on from the parked reader.
+    Committer dates are skewed, so --date-order interleaves branches."""
+
+    PAGE = 3
+
+    def setUp(self):
+        super().setUp()
+        self.rng = random.Random(138)
+        self.enterContext(mock.patch("rzgit.core.session_job.HISTORY_PAGE", self.PAGE))
+
+        for n in range(4):
+            self.commit(f"m{n}")
+
+        git(self.path, "switch", "-q", "-c", "side")
+        self.commit("s0")
+        self.commit("s1")
+        git(self.path, "switch", "-q", "main")
+
+        for n in range(4, 9):
+            self.commit(f"m{n}")
+
+        self.merge("side", "merge side")
+        self.commit("m9")
+
+    def skewed(self):
+        """A committer date in any order: --date-order interleaves branches."""
+        return {"GIT_COMMITTER_DATE": f"{self.rng.randint(1_600_000_000, 1_700_000_000)} +0000"}
+
+    def commit(self, message, *extra):
+        Path(self.path, "f.txt").write_text(message)
+        git(self.path, "add", "f.txt")
+        git(self.path, "commit", "-q", "-m", message, *extra, env=self.skewed())
+
+    def merge(self, branch, message):
+        git(self.path, "merge", "-q", "--no-ff", "-X", "theirs", "-m", message, branch,
+            env=self.skewed())
+
+    def load(self, order, loaded=(), more=False):
+        parts = NOTHING if more else Refresh.HISTORY
+        result = self.run_(parts, loaded=loaded, more=more, history_order=order)
+        (_, commits), = result.values
+        return commits, result.history_complete
+
+    def assertExact(self, commits, order):
+        full = self.repo.log(limit=1000, order=order)
+        self.assertEqual([c.subject for c in commits], [c.subject for c in full[:len(commits)]])
+
+    def loaded(self, order, pages=3):
+        commits, _ = self.load(order)
+
+        for _ in range(pages - 1):
+            commits, _ = self.load(order, commits, more=True)
+
+        self.assertEqual(len(commits), pages * self.PAGE)
+        return commits
+
+    def check_move(self, move, prepends):
+        for order in HistoryOrder:
+            with self.subTest(order=order):
+                head = git(self.path, "rev-parse", "HEAD").strip()
+                loaded = self.loaded(order)
+                parked = self.slot.reader
+                move()
+                commits, _ = self.load(order, loaded)
+                self.assertEqual(parked.ended, not prepends)  # a reload closes it at once
+                self.assertExact(commits, order)
+                kept = loaded[0] in commits and commits[commits.index(loaded[0])] is loaded[0]
+                self.assertEqual(kept, prepends)
+                self.assertEqual(self.calls.count("stream:log"), 0 if prepends else 1)
+
+                while True:  # page on to the end: the reader is where the next page starts
+                    commits, complete = self.load(order, commits, more=True)
+                    self.assertExact(commits, order)
+                    self.assertNotIn("stream:log", self.calls)  # from the parked reader
+
+                    if complete:
+                        break
+
+                self.assertEqual(len(commits), len(self.repo.log(limit=1000, order=order)))
+                git(self.path, "reset", "-q", "--hard", head)  # the next order starts alike
+                self.slot.close()
+
+    def test_a_commit_on_top_prepends(self):
+        self.check_move(lambda: (self.commit("n1"), self.commit("n2")), prepends=True)
+
+    def test_a_fast_forward_onto_a_merge_of_new_commits_prepends(self):
+        def move():  # main: t0 and n0 forked from HEAD and merged; then a fast-forward
+            git(self.path, "switch", "-q", "-c", "topic")
+            self.commit("t0")
+            git(self.path, "switch", "-q", "main")
+            self.commit("n0")
+            self.merge("topic", "merge topic")
+            git(self.path, "branch", "-q", "-D", "topic")
+
+        self.check_move(move, prepends=True)
+
+    def test_a_merge_that_brings_in_an_older_side_branch_reloads(self):
+        def move():
+            git(self.path, "switch", "-q", "-c", "late", "HEAD~6")
+            self.commit("l0")
+            git(self.path, "switch", "-q", "main")
+            self.merge("late", "merge late")
+            git(self.path, "branch", "-q", "-D", "late")
+
+        self.check_move(move, prepends=False)
+
+    def test_a_new_merge_of_an_old_commit_reloads(self):
+        # Its second parent is neither O nor new: the issue's proven condition says no.
+        def move():
+            tree = git(self.path, "rev-parse", "HEAD^{tree}").strip()
+            sha = git(self.path, "commit-tree", tree, "-p", "HEAD", "-p", "HEAD~5",
+                      "-m", "merge old", env=self.skewed()).strip()
+            git(self.path, "reset", "-q", "--hard", sha)
+
+        self.check_move(move, prepends=False)
+
+    def test_an_amend_reloads(self):
+        self.check_move(lambda: self.commit("m9 amended", "--amend"), prepends=False)
+
+    def test_a_reset_to_an_older_commit_reloads(self):
+        self.check_move(lambda: git(self.path, "reset", "-q", "--hard", "HEAD~2"), prepends=False)
+
+    def test_a_new_root_commit_reloads(self):
+        def move():  # O..H is the orphan alone: no parent at all, so not O's descendant
+            git(self.path, "switch", "-q", "--orphan", "fresh")
+            self.commit("root")
+
+        for order in HistoryOrder:
+            with self.subTest(order=order):
+                loaded = self.loaded(order)
+                move()
+                commits, complete = self.load(order, loaded)
+                self.assertEqual(([c.subject for c in commits], complete), (["root"], True))
+                git(self.path, "switch", "-q", "-f", "main")
+                git(self.path, "branch", "-q", "-D", "fresh")
+                self.slot.close()
+
+    def test_a_reload_that_reads_everything_parks_no_git(self):
+        commits, complete = self.load(HistoryOrder.DATE)
+
+        while not complete:
+            commits, complete = self.load(HistoryOrder.DATE, commits, more=True)
+
+        git(self.path, "commit", "-q", "--amend", "-m", "m9 amended")  # a reload, of all of it
+        commits, complete = self.load(HistoryOrder.DATE, commits)
+        self.assertTrue(complete)
+        self.assertExact(commits, HistoryOrder.DATE)
+        self.assertIsNone(self.slot.reader)
+
+    def test_a_checkout_of_a_branch_reloads(self):
+        def move():
+            git(self.path, "branch", "-q", "-f", "side", "side")
+            git(self.path, "switch", "-q", "side")
+
+        for order in HistoryOrder:
+            with self.subTest(order=order):
+                loaded = self.loaded(order)
+                move()
+                commits, _ = self.load(order, loaded)
+                self.assertExact(commits, order)
+                self.assertNotIn(loaded[0], commits)
+                git(self.path, "switch", "-q", "main")
+                self.slot.close()
+
+    def test_pages_stream_from_one_git_log_with_no_skip(self):
+        commits, _ = self.load(HistoryOrder.DATE)
+        starts = [c for c in self.calls if c.startswith("stream:")]
+
+        for _ in range(3):
+            commits, _ = self.load(HistoryOrder.DATE, commits, more=True)
+            starts += [c for c in self.calls if c.startswith("stream:")]
+            self.assertNotIn("log", self.calls)  # no git log --skip
+
+        self.assertEqual(starts, ["stream:log"])  # the first load's, parked since
+        self.assertExact(commits, HistoryOrder.DATE)
+
+    def test_a_reader_lost_meanwhile_starts_again_where_the_pages_are(self):
+        commits = self.loaded(HistoryOrder.TOPO, pages=2)
+        self.slot.close()  # the session closed it: another order, say, and back
+        commits, _ = self.load(HistoryOrder.TOPO, commits, more=True)
+        self.assertEqual(self.calls.count("stream:log"), 1)
+        self.assertExact(commits, HistoryOrder.TOPO)
+        self.assertEqual(len(commits), 9)
+
+    def test_complete_history_parks_no_git(self):
+        commits, complete = self.load(HistoryOrder.DATE)
+
+        while not complete:
+            commits, complete = self.load(HistoryOrder.DATE, commits, more=True)
+
+        self.assertIsNone(self.slot.reader)
 
 
 class HistoryTests(_JobTestCase):
@@ -90,11 +298,23 @@ class HistoryTests(_JobTestCase):
         last, complete = self.history(more, more=True)
         self.assertEqual((len(last), complete), (6, True))  # no empty fourth page needed
 
-    def test_a_reload_keeps_the_loaded_pages_and_adds_new_commits(self):
+    def test_new_commits_on_top_go_before_the_very_same_loaded_commits(self):
         loaded, _ = self.history(self.history()[0], more=True)  # c5 … c2
         commit_file(self.path, "a.txt", "6", "c6")
+        commit_file(self.path, "a.txt", "7", "c7")
         commits, complete = self.history(loaded)
-        self.assertEqual((self.subjects(commits), complete), (["c6", "c5", "c4", "c3", "c2"], False))
+        self.assertEqual(self.subjects(commits), ["c7", "c6", "c5", "c4", "c3", "c2"])
+        self.assertIs(commits[2], loaded[0])
+        self.assertIsNone(complete)  # as it was: only the new commits were read
+        self.assertEqual(self.calls, ["rev-parse", "log"])  # HEAD, then c5..c7
+
+    def test_a_rewrite_reloads_down_to_the_oldest_loaded_commit(self):
+        loaded, _ = self.history(self.history()[0], more=True)  # c5 … c2
+        git(self.path, "commit", "-q", "--amend", "-m", "c5 amended")
+        commits, complete = self.history(loaded)
+        self.assertEqual((self.subjects(commits), complete),
+                         (["c5 amended", "c4", "c3", "c2"], False))
+        self.assertIsNot(commits[1], loaded[1])  # all read again
 
     def test_a_reload_with_head_unchanged_runs_no_log(self):
         loaded, _ = self.history(self.history()[0], more=True)

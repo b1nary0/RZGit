@@ -23,6 +23,7 @@ status still arrive meanwhile, and show when the filter goes.
 from __future__ import annotations
 
 from datetime import datetime
+from enum import Enum
 import re
 from types import MappingProxyType
 
@@ -31,7 +32,7 @@ from PySide6.QtCore import (QAbstractTableModel, QDate, QDateTime, QLocale, QMod
 from PySide6.QtGui import QBrush, QColor, QFont
 
 from rzgit.core.commit_graph import CommitGraph, GraphRow
-from rzgit.core.commit_index import CommitIndex, is_append
+from rzgit.core.commit_index import CommitIndex, is_append, is_prepend
 from rzgit.core.preferences import Setting, declare
 from rzgit.core.ref_labels import RefLabel, row_tooltip
 from rzgit.git.git_models import Commit
@@ -43,6 +44,14 @@ GRAPH_COLUMN, SUBJECT_COLUMN, AUTHOR_COLUMN, DATE_COLUMN, HASH_COLUMN = range(le
 MUTED_COLUMNS = (AUTHOR_COLUMN, DATE_COLUMN, HASH_COLUMN)
 
 _Index = QModelIndex | QPersistentModelIndex
+
+
+class Change(Enum):
+    """How ``set_commits`` changed the rows."""
+
+    APPENDED = "appended"  # a page, or nothing new: rows inserted at the end
+    PREPENDED = "prepended"  # a HEAD move that only added commits: rows inserted at the top (RZG-138)
+    RESET = "reset"  # anything else
 _ROOT = QModelIndex()  # an invalid index: the table's root, Qt's default parent
 
 # The Date column's format, a setting (spec §8.2): the commit's own time, as before.
@@ -134,43 +143,51 @@ class HistoryModel(QAbstractTableModel):
         self._uncommitted = count
         self.dataChanged.emit(self.index(0, 0), self.index(0, 0), [Qt.ItemDataRole.DisplayRole])
 
-    def set_commits(self, commits: tuple[Commit, ...], index: CommitIndex | None = None) -> bool:
-        """Show ``commits``. Returns whether they only added to the end of what was
-        there; False means the history was replaced (and, unless filtered, the model
-        reset). ``index``: the session's ``history_index``, used while it indexes
-        ``commits``.
+    def set_commits(self, commits: tuple[Commit, ...],
+                    index: CommitIndex | None = None) -> Change:
+        """Show ``commits``. ``index``: the session's ``history_index``, used while it
+        indexes ``commits``.
 
-        When ``commits`` only adds to the end of what's shown (a page, whose
-        first part is the same objects), the new rows are inserted instead.
+        When ``commits`` only adds to the end of what's shown (a page, whose first
+        part is the same objects), the new rows are inserted there; when it only adds
+        before it (whose last part is the same objects, RZG-138), at the top.
+        Otherwise the model is reset.
         """
         old, n = self._history, len(self._history)
-        appended = is_append(old, commits)
+        change = (Change.APPENDED if is_append(old, commits)
+                  else Change.PREPENDED if is_prepend(old, commits) else Change.RESET)
         self._shared = index
+        added = len(commits) - n
 
         if self._filter is not None:  # kept for later: the rows are the filter's
-            if appended:
-                self._graph.extend(commits[n:])
-            else:
-                self._graph = CommitGraph(commits, self._lane_colors)
-
+            self._graph = self._next_graph(change, commits, added)
             self._history = commits
-            return appended
+            return change
 
-        if appended:
-            if len(commits) > n:
-                first = n + self._offset
-                self.beginInsertRows(QModelIndex(), first, first + len(commits) - n - 1)
-                self._commits = self._history = commits
-                self._graph.extend(commits[n:])  # the lanes carry on
-                self.endInsertRows()
+        if change is Change.RESET:
+            self.beginResetModel()
+            self._commits = self._history = commits
+            self._graph = CommitGraph(commits, self._lane_colors)
+            self.endResetModel()
+        elif added:
+            first = (n if change is Change.APPENDED else 0) + self._offset
+            self.beginInsertRows(QModelIndex(), first, first + added - 1)
+            self._commits = self._history = commits
+            self._graph = self._next_graph(change, commits, added)
+            self.endInsertRows()
 
-            return True
+        return change
 
-        self.beginResetModel()
-        self._commits = self._history = commits
-        self._graph = CommitGraph(commits, self._lane_colors)
-        self.endResetModel()
-        return False
+    def _next_graph(self, change: Change, commits: tuple[Commit, ...], added: int) -> CommitGraph:
+        """The graph of ``commits``, from the current one where ``change`` allows."""
+        if change is Change.APPENDED:
+            self._graph.extend(commits[len(commits) - added:])  # the lanes carry on
+            return self._graph
+
+        if change is Change.PREPENDED:
+            return self._graph.prepend(commits[:added])
+
+        return CommitGraph(commits, self._lane_colors)
 
     def set_filter(self, commits: tuple[Commit, ...] | None) -> None:
         """Show only ``commits`` (History's filter, RZG-88), or the history again

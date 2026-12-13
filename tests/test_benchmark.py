@@ -63,9 +63,14 @@ class SmallRunTests(unittest.TestCase):
         self.assertGreaterEqual(self.numbers("7")["statuses"], 2)
         self.assertEqual(len(self.by_id["12"]), 2)  # unified, then side by side
         self.assertTrue(all(r.numbers["fold_ms"] > 0 for r in self.by_id["12"]))
+        self.assertEqual(len(self.by_id["11"]), 2)  # R1, then R1g
+        self.assertTrue(all(r.numbers["loaded"] == bench.SMALL.commits for r in self.by_id["11"]))
+        self.assertTrue(all(r.numbers["first_page_ms"] > 0 for r in self.by_id["11"]))
+        self.assertTrue(all(r.numbers["prepended"] == 1.0 for r in self.by_id["11"]))
+        self.assertTrue(all(r.numbers["reload_logs"] == 1 for r in self.by_id["11"]))
         self.assertGreater(self.numbers("13")["stage_ms"], 0)
         self.assertEqual(self.numbers("15")["selected"], 1.0)
-        self.assertGreaterEqual(self.numbers("15")["log_reads"], 1)
+        self.assertLessEqual(self.numbers("15")["log_reads"], 1)  # pages stream (RZG-138)
         self.assertGreaterEqual(self.numbers("18")["statuses"], 1)
         self.assertEqual(self.numbers("20")["draft_writes"], bench.SMALL.typed)
         self.assertGreater(self.numbers("21")["action_updates"], 0)

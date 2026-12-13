@@ -99,7 +99,7 @@ from rzgit.core.network_worker import (
 from rzgit.core.refresh import EMPTY, PARTS, RESET, Refresh, reloads
 from rzgit.core.request_target import RequestTarget
 from rzgit.core.selection import FileSelection
-from rzgit.core.session_job import JobResult, SessionJob, failed_job, run_job
+from rzgit.core.session_job import JobResult, ReaderSlot, SessionJob, failed_job, run_job
 from rzgit.core.trust_gate import Ask, TrustGate
 from rzgit.git.git_models import (
     Branch,
@@ -192,6 +192,9 @@ class RepoSession(QObject):
         self._kick.timeout.connect(self._on_kick)
         self._values: dict[Refresh, object] = dict(EMPTY)
         self._history_index = CommitIndex()  # history's commits by sha (RZG-153)
+        # History's parked git log between pages (RZG-138): jobs read it; the session
+        # closes it only while no job runs (_close_history_reader).
+        self._history_reader = ReaderSlot()
         # Parts that must emit on their next store even if the value is equal:
         # after switching repos, equal data still belongs to a different repo.
         self._forced = Refresh(0)
@@ -430,6 +433,7 @@ class RepoSession(QObject):
         self._generation += 1
         self._network.cancel()  # it was for the repository that was open
         self._search.stop()
+        self._close_history_reader()  # it was for the repository that was open
         self._pending = Refresh(0)
         self._more_pending = False
         self._history_complete = True
@@ -454,6 +458,7 @@ class RepoSession(QObject):
         self._search.shutdown()
         self._worker.shutdown()  # the running job's result is dropped with it
         self._running, self._job_commands = False, ()
+        self._history_reader.close()
         self._set_busy(False)
 
     # ---- network commands (spec §4.1) --------------------------------------
@@ -602,6 +607,7 @@ class RepoSession(QObject):
             return
 
         self._history_order = order
+        self._close_history_reader()
         self.refresh(Refresh.HISTORY)
 
     def search_history(self, patterns: Sequence[re.Pattern[str]] | None,
@@ -789,6 +795,12 @@ class RepoSession(QObject):
         self.refresh(reloads(command))
         return command
 
+    def _close_history_reader(self) -> None:
+        """Close the parked git log now if no job runs; a running job's reader is
+        closed when it ends (``_on_done``), or replaced by the next job's."""
+        if not self._running:
+            self._history_reader.close()
+
     def _drop_targets(self) -> None:
         """Forget the targets and their values (the repo changes)."""
         for target in (self._diff, self._files, self._details):
@@ -841,7 +853,8 @@ class RepoSession(QObject):
                          files_stash=files_stash, history_order=self._history_order,
                          count_at=count_at, known_branches=branches,
                          details_if_refs_changed=details_if_refs_changed, refs=self.refs,
-                         head=self._values[Refresh.HEAD])  # type: ignore[arg-type]
+                         head=self._values[Refresh.HEAD],  # type: ignore[arg-type]
+                         history=self._history_reader)
         self._running = True
         self._loading_more = more
         self._set_busy(True)
@@ -887,6 +900,9 @@ class RepoSession(QObject):
 
             for i, command in enumerate(result.commands):
                 self.command_finished.emit(command, i < result.commands_ok)
+
+        if result.generation != self._generation:
+            self._history_reader.close()  # read for the repository open before
 
         self._job_commands = ()
         self._running = False

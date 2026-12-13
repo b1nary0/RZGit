@@ -64,7 +64,7 @@ from rzgit.ui.panels.back_to_top_button import BackToTopButton
 from rzgit.ui.panels.find_bar import INVALID, NO_RESULTS, FindBar
 from rzgit.ui.panels.graph_painter import GraphPainter
 from rzgit.ui.panels.find_query import FindQuery
-from rzgit.ui.panels.history_model import (AUTHOR_COLUMN, DATE_FORMAT, GRAPH_COLUMN,
+from rzgit.ui.panels.history_model import (AUTHOR_COLUMN, DATE_FORMAT, GRAPH_COLUMN, Change,
                                            MUTED_COLUMNS, SUBJECT_COLUMN, HistoryModel)
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.panels.ref_label_painter import RefLabelPainter
@@ -239,7 +239,7 @@ class HistoryPanel(Panel):
         index = self.ctx.session.history_index
 
         if self._model.filtered:  # kept for when the filter goes; a reset searches again
-            if not self._model.set_commits(commits, index):
+            if self._model.set_commits(commits, index) is not Change.APPENDED:
                 self._search()
 
             return
@@ -250,9 +250,10 @@ class HistoryPanel(Panel):
         self._quiet = True
 
         try:
-            appended = self._model.set_commits(commits, index)
+            change = self._model.set_commits(commits, index)
+            appended = change is Change.APPENDED
 
-            if not appended:  # reset: same selection, same commit at the top
+            if not appended:  # reset or prepend: same selection, same commit at the top
                 self._restore(keep, top)
 
                 if newest is not None:  # at the top, the reset below forgets them

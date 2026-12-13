@@ -145,6 +145,12 @@ QObject), `refresh.py`, `request_target.py`, `git_commands.py`, `network_worker.
   change that leaves HEAD where it was runs no `git log`, and the count and `--merged`
   aren't read again while HEAD and the local tips stay put. A loaded commit is found by
   sha through `CommitIndex`, never by a walk.
+  - **A HEAD move that only adds commits reads only those** (RZG-138): `O..H`, prepended
+    to the loaded commits when every new commit's parents are O or new, which makes the
+    listing exact in both orders. Any other move reloads.
+  - **Pages stream from one `git log`** per session (`LogReader`, `git/log_reader.py`),
+    parked between pages, never `--skip` per page. Only a running job touches it; it is
+    closed on a move that reloads, an order change, another repository or shutdown.
 
 **Threads.** git never runs on the UI thread. Five objects each own one
 **`BackgroundWorker`** (`core/background_worker.py`, "Background workers"), and nothing

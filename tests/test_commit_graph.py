@@ -1,3 +1,4 @@
+import random
 import unittest
 from datetime import datetime, timezone
 
@@ -182,3 +183,111 @@ class CommitGraphTests(unittest.TestCase):
         self.assertEqual((a.lane, z.lane), (0, 0))  # a's lane ended: z reuses it
         self.assertEqual(z.upper, ())
         self.assertEqual(z.width, 1)  # a lone commit: no lines at all
+
+
+def random_history(rng: random.Random, size: int) -> list[Commit]:
+    """A history newest first, as git might list it: branches forking off and merging."""
+    made = [Commit("c0", "A", DATE, "c0")]
+    tips = ["c0"]  # the branches' newest commits
+
+    for n in range(1, size):
+        sha = f"c{n}"
+
+        if rng.random() < 0.25:  # a new branch from somewhere back
+            parents: tuple[str, ...] = (rng.choice(made[-12:]).sha,)
+            tips.append(sha)
+        else:
+            first = rng.choice(tips)
+            others = [t for t in tips if t != first]
+            parents = (first,)
+
+            if others and rng.random() < 0.3:  # a merge of another branch
+                parents = (first, rng.choice(others))
+                tips.remove(parents[1])
+
+            tips[tips.index(first)] = sha
+
+        made.append(Commit(sha, "A", DATE, sha, parents=parents))
+
+    return made[::-1]  # newest first: every commit above its parents
+
+
+class PrependTests(unittest.TestCase):
+    """Commits put before the first (a HEAD move that only added commits, RZG-138)."""
+
+    def assertSameAsFresh(self, graph: CommitGraph, history: list[Commit]):
+        fresh = CommitGraph(history)
+        self.assertEqual(rows(graph), rows(fresh))
+        self.assertEqual(graph.widest, fresh.widest)
+
+    def test_new_commits_on_a_straight_line_keep_the_old_rows(self):
+        history = commits("e:d d:c c:b b:a a:")
+        old = CommitGraph(history[2:])
+        old.build(len(history) - 2)
+        kept = old.row(1)
+        graph = old.prepend(history[:2])
+        self.assertIs(graph.row(3), kept)  # not worked out again
+        self.assertSameAsFresh(graph, history)
+
+    def test_a_graph_not_worked_out_yet_starts_over(self):
+        history = commits("c:b b:a a:")
+        graph = CommitGraph(history[1:]).prepend(history[:1])
+        self.assertSameAsFresh(graph, history)
+
+    def test_lanes_that_differ_below_the_old_first_commit_work_the_rows_out_again(self):
+        # b becomes a second parent's lane above a: everything below moves.
+        history = commits("m:a,x x:a a:")
+        old = CommitGraph(history[2:])
+        old.build(1)
+        self.assertSameAsFresh(old.prepend(history[:2]), history)
+
+    def test_any_split_of_any_history_gives_the_rows_of_a_fresh_graph(self):
+        rng = random.Random(138)
+
+        for trial in range(150):
+            history = random_history(rng, rng.randint(2, 40))
+            k = rng.randint(1, len(history) - 1)
+            old = CommitGraph(history[k:])
+            built = rng.randint(0, len(history) - k)
+            old.build(built)
+
+            with self.subTest(trial=trial, k=k, built=built):
+                graph = old.prepend(history[:k])
+                self.assertEqual(len(graph), len(history))
+                self.assertSameAsFresh(graph, history)
+
+    def test_commits_that_descend_from_the_first_mostly_keep_its_rows(self):
+        # What a HEAD move prepends: each new commit's parents are the old first or new.
+        rng, kept = random.Random(1380), 0
+
+        for trial in range(100):
+            history = random_history(rng, 30)
+            added = on_top(rng, history[0].sha, rng.randint(1, 4))
+            old = CommitGraph(history[:20])
+            old.build(rng.randint(1, 20))
+            graph = old.prepend(added)
+            kept += len(graph._rows) > len(added) + 1
+            graph.extend(history[20:])
+
+            with self.subTest(trial=trial):
+                self.assertSameAsFresh(graph, added + history)
+
+        self.assertGreater(kept, 50)
+
+
+def on_top(rng: random.Random, old: str, count: int) -> list[Commit]:
+    """``count`` commits newest first whose parents are ``old`` or each other."""
+    made: list[Commit] = []
+
+    for n in range(count):
+        shas = [old, *(c.sha for c in made)]
+        parents = tuple(dict.fromkeys(rng.sample(shas, min(len(shas), rng.choice((1, 1, 2))))))
+        made.append(Commit(f"n{n}", "A", DATE, f"n{n}", parents=parents))
+
+    reachable = {made[-1].sha}  # what HEAD reaches: the newest and its ancestors
+
+    for c in reversed(made):
+        if c.sha in reachable:
+            reachable.update(c.parents)
+
+    return [c for c in reversed(made) if c.sha in reachable]

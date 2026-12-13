@@ -662,6 +662,71 @@ def m7_polling(ctx: Context) -> list[Row]:
                 result, numbers)]
 
 
+def next_page(app: App, window: Any) -> float:
+    """Seconds until History's next page is in."""
+    start = time.perf_counter()
+    window.session.load_more_history()
+    app.settle(window)
+    return time.perf_counter() - start
+
+
+@measurement("11", "RZG-138", "a late History page, and the reload after a commit, at 100k loaded")
+def m11_late_page(ctx: Context) -> list[Row]:
+    from rzgit.core.session_job import HISTORY_PAGE
+
+    rows = []
+
+    for name in ("R1", "R1g"):  # a fresh clone's case, then with a commit-graph file
+        repo = copy_repo(ctx.repos / name, ctx.scratch / f"m11-{name}")
+
+        with ctx.app(f"m11-{name}-app") as app:
+            window = app.open(repo)
+            app.panel(window, "history")
+            session = window.session
+            page = functools.partial(next_page, app, window)
+            first = page()  # the second page: nothing much loaded yet
+            end = ctx.sizes.commits - 3 * HISTORY_PAGE
+
+            while len(session.history) < end and not session.history_complete:
+                page()
+
+            with traced() as paging:
+                late = [page() for _ in range(3) if not session.history_complete]
+
+            loaded, newest = len(session.history), session.history[0]
+            git(repo, "commit", "-q", "--allow-empty", "-m", "m11")
+
+            with traced() as reloading:
+                start = time.perf_counter()
+                session.refresh()
+                app.settle(window)
+                reload_s = time.perf_counter() - start
+
+            history = session.history
+            prepended = len(history) > 1 and history[1] is newest  # kept, not read again
+
+        first_ms, late_ms = ms(first), median_ms(late)
+        page_logs = sum(p.name == "log" for p in paging)
+        reload_logs = sum(p.name == "log" for p in reloading)
+        numbers = {"loaded": loaded, "first_page_ms": first_ms, "late_page_ms": late_ms,
+                   "late_pages": len(late), "page_logs": page_logs, "reload_ms": ms(reload_s),
+                   "reload_logs": reload_logs, "prepended": float(prepended)}
+
+        if late and (late_ms >= 3 * first_ms or (name == "R1" and late_ms >= 200)):
+            result = "confirms"
+        elif not late or late_ms < 1.5 * first_ms:
+            result = "drops"  # flat
+        else:
+            result = "between"
+
+        rows.append(Row("11", "RZG-138", f"{name}: first and late page; reload after a commit "
+                        f"at {loaded:,} loaded",
+                        f"{first_ms} / {late_ms} ms, {page_logs} log starts; "
+                        f"reload {ms(reload_s)} ms, {reload_logs} log reads", result, numbers))
+
+    return rows
+
+
 def profile_share(fn: Callable[[], Any], name: str) -> tuple[float, float]:
     """``fn``'s time, and the share of it in functions called ``name``."""
     profile = cProfile.Profile()
