@@ -17,7 +17,6 @@ from rzgit.ui.layout.layout_model import (
     TabsNode,
     anchor_of,
     drop_zone,
-    flatten,
     from_dict,
     insert_panel,
     move_panel,
@@ -27,17 +26,13 @@ from rzgit.ui.layout.layout_model import (
     to_dict,
 )
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT as DEFAULT_STATE
+from tests.support import flatten
 
 DEFAULT_LAYOUT = flatten(DEFAULT_STATE)  # the tree functions work on one tree
 
 H, V = Orientation.HORIZONTAL, Orientation.VERTICAL
 A, B, C = PanelNode("a"), PanelNode("b"), PanelNode("c")
 KNOWN = {"a", "b", "c"}
-
-
-def root(node: dict, hidden: dict | None = None) -> dict:
-    """A version 2 layout: one tree."""
-    return {"version": 2, "root": node, "hidden": hidden or {}}
 
 
 def areas(sidebar: dict | None = None, main: dict | None = None, hidden: dict | None = None,
@@ -61,9 +56,7 @@ def state(sidebar=None, main=None, controls=None, **kwargs) -> LayoutState:
                        **kwargs)
 
 
-# For migration: a, b in the Sidebar, c in the Main pane, x in Controls.
-AREA_OF = {"a": Area.SIDEBAR, "b": Area.SIDEBAR, "c": Area.MAIN, "x": Area.CONTROLS}.get
-X = PanelNode("x")
+X = PanelNode("x")  # in Controls
 
 
 class SerialisationTests(unittest.TestCase):
@@ -149,13 +142,13 @@ class SerialisationTests(unittest.TestCase):
             "split inside tabs": areas({"type": "tabs", "children": [
                 {"type": "split", "orientation": "vertical", "children": []}]}),
             "mistyped current": areas({"type": "tabs", "current": "1", "children": [panel("a")]}),
-            "version 2 without default areas": root(panel("a")),
-            "version 2 missing root": {"version": 2, "hidden": {}},
+            "version 1 (one tree)": {"version": 1, "root": panel("a")},
+            "version 2 (one tree)": {"version": 2, "root": panel("a"), "hidden": {}},
         }
 
         for name, data in bad.items():
             with self.subTest(name), self.assertRaises(LayoutError):
-                from_dict(data, AREA_OF if name == "version 2 missing root" else None)
+                from_dict(data)
 
         self.assertTrue(issubclass(LayoutError, ValueError))
 
@@ -172,73 +165,6 @@ class SerialisationTests(unittest.TestCase):
     def test_current_defaults_to_zero(self):
         self.assertEqual(tree_of(areas({"type": "tabs", "children": [panel("a")]})),
                          TabsNode((A,)))
-
-
-class MigrationTests(unittest.TestCase):
-    """Versions 1 and 2 (one tree) load into areas (spec §6.3, RZG-69)."""
-
-    def migrate(self, tree, hidden=None, version=2):
-        data = {"version": version, "root": json.loads(json.dumps(_node(tree)))}
-
-        if version == 2:
-            data["hidden"] = {k: _anchor(a) for k, a in (hidden or {}).items()}
-
-        return from_dict(data, AREA_OF)
-
-    def test_each_panel_goes_to_its_default_area_keeping_structure_and_sizes(self):
-        tree = SplitNode(V, (X, SplitNode(H, (SplitNode(V, (A, B), sizes=(1, 2)), C),
-                                          sizes=(30, 70))))
-        self.assertEqual(self.migrate(tree), state(
-            SplitNode(V, (A, B), sizes=(1, 2)), C, X, sizes=(30, 70)))
-
-    def test_version_1_loads_with_nothing_hidden(self):
-        self.assertEqual(self.migrate(SplitNode(H, (A, C)), version=1), state(A, C))
-
-    def test_the_arrangement_comes_from_where_the_main_pane_sat(self):
-        cases = {
-            SplitNode(H, (A, C)): Arrangement.SIDEBAR_LEFT,
-            SplitNode(H, (C, A)): Arrangement.SIDEBAR_RIGHT,
-            SplitNode(V, (C, A)): Arrangement.MAIN_TOP,
-            SplitNode(V, (A, C)): Arrangement.MAIN_TOP,
-            TabsNode((A, C)): Arrangement.SIDEBAR_LEFT,  # mixed in one tab group
-            SplitNode(H, (A, B)): Arrangement.SIDEBAR_LEFT,  # no Main pane panels
-        }
-
-        for tree, arrangement in cases.items():
-            with self.subTest(tree=tree):
-                self.assertEqual(self.migrate(tree).arrangement, arrangement)
-
-    def test_split_sizes_kept_only_with_one_child_per_area(self):
-        self.assertEqual(self.migrate(SplitNode(H, (C, A), sizes=(70, 30))).sizes, (30, 70))
-        self.assertIsNone(self.migrate(SplitNode(H, (A, C, B), sizes=(1, 2, 3))).sizes)
-        mixed = SplitNode(H, (A, SplitNode(V, (C, B))), sizes=(1, 2))
-        self.assertIsNone(self.migrate(mixed).sizes)
-
-    def test_panels_scattered_through_the_tree_land_in_their_areas(self):
-        tree = SplitNode(H, (TabsNode((C, A), current=1), B))
-        migrated = self.migrate(tree)
-        self.assertEqual(migrated.tree(Area.MAIN), TabsNode((C,)))
-        self.assertEqual(migrated.tree(Area.SIDEBAR), SplitNode(H, (TabsNode((A,)), B)))
-
-    def test_an_area_with_no_panels_is_empty(self):
-        self.assertEqual(self.migrate(SplitNode(H, (A, B))), state(SplitNode(H, (A, B))))
-
-    def test_panels_with_no_default_area_are_dropped(self):
-        self.assertEqual(self.migrate(SplitNode(H, (A, PanelNode("gone"), C))), state(A, C))
-
-    def test_a_hidden_anchor_is_kept_in_its_area_when_a_neighbour_is_there(self):
-        hidden = {"b": Anchor(("a",), V, False, 0.5), "d": Anchor(("c",), H, True),
-                  "c": Anchor(("a", "b"), H, True)}
-        migrated = self.migrate(SplitNode(H, (A, PanelNode("d"))), hidden)
-        self.assertEqual(migrated.hidden, {"b": Anchor(("a",), V, False, 0.5, Area.SIDEBAR)})
-
-
-def _node(node):
-    return to_dict(state(node))["areas"]["sidebar"]
-
-
-def _anchor(anchor):
-    return to_dict(state(hidden={"p": anchor}))["hidden"]["p"]
 
 
 class AreaStateTests(unittest.TestCase):
@@ -339,7 +265,7 @@ class AreaStateTests(unittest.TestCase):
             with self.subTest(pid):
                 self.assertIs(s.with_current_tab(pid), s)
 
-    def test_flatten_is_the_old_single_tree(self):
+    def test_flatten_is_the_host_s_single_tree(self):
         s = state(A, C, X, sizes=(30, 70))
         self.assertEqual(flatten(s), SplitNode(V, (X, SplitNode(H, (A, C), sizes=(30, 70)))))
         right = dataclasses.replace(s, arrangement=Arrangement.SIDEBAR_RIGHT)

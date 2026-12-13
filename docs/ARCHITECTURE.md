@@ -109,7 +109,6 @@ src/rzgit/
     recent_repos.py             RecentRepos: the repositories and worktrees opened recently (§6.3)
     file_saver.py               FileSaver: writes a file atomically; the last folder of each kind of save (§8.3)
     app_settings.py             AppSettings: typed wrapper over QSettings (last_repo, layout, …)
-    old_name_migration.py       migrate_old_name: copies the settings and drafts of the old name (RZGitClient) once (§6.3)
     gc_on_main_thread.py        GcOnMainThread: Python's garbage collection, on the main thread only (§4.1)
   ui/
     main_window.py              MainWindow: thin shell (menus, status bar, LayoutHost)
@@ -2244,12 +2243,6 @@ RZG-26).
   The key is the root's `canonical_path` (§6.3), so every path to one repository finds
   the same draft (on macOS, `/var/...` and `/private/var/...` are one folder). A draft
   whose folder is gone is kept (it may be on a drive not mounted now).
-  **Drafts saved by older versions** (`commit/drafts` in `AppSettings`, JSON keyed by the
-  root) are moved once: `CommitDrafts(folder, legacy=settings)` reads them
-  (`AppSettings.old_commit_drafts`), re-keys them canonically (where two meet, the one
-  already canonical wins) and writes each one whose repository has no draft file yet (a
-  file is newer). Only when every one is written does it remove the old value
-  (`drop_old_commit_drafts()`); if a write fails, they stay for the next start.
 - **Amend** (RZG-27): an **Amend** checkbox beside the button shows the `amend` action
   (§8), checked both ways. Turning it on puts the last commit's message in the fields
   (`refresh(LAST_COMMIT)`; at once if `session.last_commit` is already HEAD's), and the
@@ -2319,9 +2312,8 @@ never disappears. Each area holds a free tree of splits and tab groups, the
 
 - `to_dict` / `from_dict` turn a `LayoutState` into `{"version": 3, "arrangement": …,
   "sizes": [s, m], "areas": {"controls": …, "sidebar": …, "main": …}, "hidden": {…}}` and
-  back, so the saved format can be migrated. An empty area is `null`. Versions 1 and 2 (one
-  tree for the whole window) are migrated as they load: `from_dict(data, default_area)`
-  passes them to `migrate_tree` (§6.3).
+  back. An empty area is `null`. Any other version is a `LayoutError`, and the loader falls
+  back to the default (§6.3).
 - `normalize(node, known_ids)` drops unknown or duplicate panel ids, removes empty
   containers and collapses single-child splits. A saved layout from an older version can
   never crash the app. It just loses what no longer exists.
@@ -2378,10 +2370,10 @@ has no space of its own until a commit is selected.
   below holds Branches with Worktrees and Stashes below it, beside Unstaged Files, with
   Staged Files, Commit and Commit Files below it.
 
-`flatten(state)` (`layout_model.py`) is a state as one tree, the way versions 1 and 2 saved it:
+The host builds each state as one tree (§6.2):
 `Split(V, [controls, Split(H | V, [sidebar, main] in the arrangement's order)])`, without
-the empty areas. The host builds that same shape (§6.2), so the presets look as they did
-before areas.
+the empty areas. Tests write expected layouts in that shape with `flatten(state)`
+(`tests/support.py`).
 
 ### 6.2 LayoutHost
 
@@ -2489,13 +2481,6 @@ kind of save through `FileSaver` (`save_folders`, §8.3). The trusted repositori
 **Where they are stored** (RZG-59): `app.py` names the app `RZGit` (organisation and
 application), so `QSettings` is `~/.config/RZGit/RZGit.conf` and the app's data folder
 (`AppDataLocation`) is `~/.local/share/RZGit/RZGit/`. The desktop file name is `rzgit`.
-The app used to be called RZGitClient. Before `AppSettings` is created,
-`migrate_old_name()` (`core/old_name_migration.py`) copies what that name left behind:
-`~/.config/RZGitClient/RZGitClient.conf` and the `commit-drafts/` folder of
-`~/.local/share/RZGitClient/RZGitClient/`. Each one is copied only when the new one doesn't
-exist yet, so this happens once. The old files are never changed or deleted, and a failed
-copy is logged and the app starts without it. The function works on file paths. It
-doesn't open `QSettings`, which stays `AppSettings`' alone.
 
 **What goes where** (RZG-47): `AppSettings` holds options, settings and general app state:
 preferences, layout and theme customisation (column choices among them), `last_repo`,
@@ -2610,27 +2595,6 @@ named layout), the saved layout is used:
     takes that split's sizes; otherwise each new pane takes its share of its neighbour's
     space, and a second new pane would take a share of the first's.
 
-**Migrating to areas** (version 3, RZG-69). A layout saved as one tree (versions 1 and 2:
-the window's layout and saved layouts alike) is migrated as it loads
-(`migrate_tree(root, hidden, default_area)` in `layout_model.py`, given `default_area`
-by `restore_layout`), before the steps above:
-- **Each panel goes to its default area**, and each area's tree is the old tree with the
-  other areas' panels taken out (`remove_panel`), so it keeps its structure and sizes.
-  Controls goes to Controls; History, Diff and Commit Details to the Main pane; the rest
-  to the Sidebar.
-- **The arrangement** comes from the smallest split holding both Main pane and Sidebar
-  panels: side by side with the Main pane's panels after the Sidebar's → `SIDEBAR_LEFT`,
-  before → `SIDEBAR_RIGHT`; stacked → `MAIN_TOP`. With no such split (an area left
-  empty, or the two mixed in one tab group), `SIDEBAR_LEFT`.
-- **The split between the areas** keeps that split's sizes when it has two children, one
-  holding each area's panels (every preset); otherwise the default (None).
-- So a layout shaped like a preset becomes that preset in areas, with the same sizes and
-  the same panels hidden, and `layout_preset` still names it.
-- **A hidden panel's anchor** is kept, in the panel's default area, when one of its
-  neighbours is in that area; otherwise it's dropped, and showing the panel uses its
-  default place.
-- The migrated layout is written as version 3 the next time it's saved.
-
 **Windows open on History** (RZG-55). As a window is built, after `restore_layout`,
 `MainWindow._build_ui` applies one rule: if History is on the Main pane
 (`area_of("history") is Area.MAIN`), its tab group opens on History
@@ -2717,7 +2681,7 @@ area's tree:
   none of the neighbours is shown, it uses `fallback` (the panel's anchor in
   `DEFAULT_LAYOUT`), and failing that the right-hand edge. An empty area's tree becomes
   the panel alone. A panel added to tabs becomes
-  the current tab, unless `make_current` is False (migration, §6.3).
+  the current tab, unless `make_current` is False (a panel new in this version, §6.3).
 
 **Panels that are always shown** (`always_shown`, the Controls panel): `LayoutHost.apply`
 inserts one at its `DEFAULT_LAYOUT` place, in its default area, whenever a layout lacks it, so no preset, saved

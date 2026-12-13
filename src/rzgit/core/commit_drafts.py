@@ -22,7 +22,6 @@ from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths
 
-from rzgit.core.app_settings import AppSettings
 from rzgit.git.repo import canonical_path
 
 log = logging.getLogger(__name__)
@@ -35,38 +34,10 @@ def drafts_folder() -> Path:
 
 
 class CommitDrafts:
-    def __init__(self, folder: str | Path | None = None, *,
-                 legacy: AppSettings | None = None):
-        """``folder``: where the draft files are; None keeps drafts in memory (tests).
-        ``legacy``: settings that may still hold drafts saved by older versions;
-        they are moved into ``folder`` once."""
+    def __init__(self, folder: str | Path | None = None):
+        """``folder``: where the draft files are; None keeps drafts in memory (tests)."""
         self._folder = Path(folder) if folder is not None else None
         self._memory: dict[str, str] = {}
-
-        if legacy is not None and (saved := legacy.old_commit_drafts):
-            self._move_old(saved, legacy)
-        elif legacy is not None:
-            legacy.drop_old_commit_drafts()  # not valid, or empty
-
-    def _move_old(self, saved: dict[str, str], legacy: AppSettings) -> None:
-        """``saved`` re-keyed by canonical path (a key that already was one wins), each
-        written unless its repository already has a draft (the file is newer). The
-        settings keep them until every one is written."""
-        drafts = {key: text for key, text in saved.items() if self._key(key) == key}
-
-        for key, text in saved.items():
-            drafts.setdefault(self._key(key), text)
-
-        try:
-            for key, text in drafts.items():
-                if not self.get(key):
-                    self._write(key, text)
-        except OSError as exc:
-            log.warning("Can't move the saved commit drafts to %s (%s); they stay in "
-                        "the settings", self._folder, exc)
-            return
-
-        legacy.drop_old_commit_drafts()
 
     @staticmethod
     def _key(root: str | Path) -> str:

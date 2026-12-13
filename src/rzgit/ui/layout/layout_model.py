@@ -8,14 +8,13 @@ holding a free tree of splits and tab groups.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
 
-FORMAT_VERSION = 3  # 1: one tree, no "hidden"; 2: one tree (no areas)
-_LEGACY_VERSIONS = (1, 2)
+FORMAT_VERSION = 3
 
 
 class LayoutError(ValueError):
@@ -242,31 +241,6 @@ def area_orientation(arrangement: Arrangement) -> Orientation:
         return Orientation.VERTICAL
 
     return Orientation.HORIZONTAL
-
-
-def flatten(state: LayoutState) -> LayoutNode | None:
-    """``state`` as one tree, the way versions 1 and 2 saved it: Controls above
-    the Sidebar and the Main pane, empty areas left out."""
-    order = area_order(state.arrangement)
-    sizes = state.sizes
-
-    if sizes is not None and order[0] is Area.MAIN:
-        sizes = (sizes[1], sizes[0])
-
-    body = [t for a in order if (t := state.areas[a]) is not None]
-    below: LayoutNode | None
-
-    if len(body) == len(order):
-        below = SplitNode(area_orientation(state.arrangement), tuple(body), sizes)
-    else:
-        below = body[0] if body else None
-
-    parts = tuple(t for t in (state.areas[Area.CONTROLS], below) if t is not None)
-
-    if len(parts) <= 1:
-        return parts[0] if parts else None
-
-    return SplitNode(Orientation.VERTICAL, parts)
 
 
 def panel_ids(node: LayoutNode | None) -> list[str]:
@@ -676,27 +650,16 @@ def _anchor_to_dict(anchor: Anchor) -> dict[str, Any]:
 _TABS = "tabs"
 
 
-def from_dict(data: Any,
-              default_area: Callable[[str], Area | None] | None = None) -> LayoutState:
-    """Parse ``to_dict`` output. Raises ``LayoutError`` on structural errors.
-
-    Versions 1 and 2 (one tree) are migrated to areas by ``migrate_tree`` with
-    ``default_area``, and need it. ``sizes`` and ``share`` that don't fit are
-    dropped, not rejected. The result is not normalized: callers run
-    ``LayoutState.normalized`` with the known ids.
+def from_dict(data: Any) -> LayoutState:
+    """Parse ``to_dict`` output. Raises ``LayoutError`` on structural errors and on
+    any other version. ``sizes`` and ``share`` that don't fit are dropped, not
+    rejected. The result is not normalized: callers run ``LayoutState.normalized``
+    with the known ids.
     """
     if not isinstance(data, dict):
         raise LayoutError("layout is not an object")
 
     version = data.get("version")
-
-    if version in _LEGACY_VERSIONS:
-        if default_area is None:
-            raise LayoutError(f"a version {version} layout needs migrating")
-
-        root = _node_from_dict(_field(data, "root", dict))
-        hidden = _hidden_from_dict(data) if version == 2 else {}
-        return migrate_tree(root, hidden, default_area)
 
     if version != FORMAT_VERSION:
         raise LayoutError(f"unsupported layout version: {version!r}")
@@ -761,80 +724,6 @@ def _anchor_from_dict(data: dict[str, Any]) -> Anchor:
     area = Area(saved_area) if saved_area in tuple(Area) else None  # unknown: its default area
     return Anchor(tuple(neighbors), orientation=orientation, before=before, share=share,
                   area=area)
-
-
-# ---- migration (spec §6.3) -----------------------------------------------------
-
-
-def migrate_tree(root: LayoutNode, hidden: Mapping[str, Anchor],
-                 default_area: Callable[[str], Area | None]) -> LayoutState:
-    """A layout saved as one tree (versions 1 and 2), in areas.
-
-    Each panel goes to its ``default_area`` (panels with none are dropped), and
-    each area's tree is ``root`` without the other areas' panels, so it keeps its
-    structure and sizes. The arrangement, and the split between the areas, come
-    from the smallest split holding both Sidebar and Main pane panels. A hidden
-    panel's anchor is kept, in its default area, when one of its neighbours is
-    in that area.
-    """
-    ids = panel_ids(root)
-    areas: dict[Area, LayoutNode | None] = {}
-
-    for area in Area:
-        tree: LayoutNode | None = root
-
-        for pid in ids:
-            if tree is not None and default_area(pid) is not area:
-                tree = _without(tree, pid)
-
-        areas[area] = tree
-
-    arrangement, sizes = _arrangement(root, default_area)
-    anchors = {}
-
-    for pid, anchor in hidden.items():
-        home = default_area(pid)
-
-        if home is not None and any(default_area(n) is home for n in anchor.neighbors):
-            anchors[pid] = dataclasses.replace(anchor, area=home)
-
-    return LayoutState(areas, arrangement, sizes, anchors)
-
-
-def _arrangement(root: LayoutNode, default_area: Callable[[str], Area | None]
-                 ) -> tuple[Arrangement, tuple[int, int] | None]:
-    """How the Sidebar and the Main pane sat in ``root``, and their sizes when
-    the split holding them has one child for each."""
-    paths = {area: [p for pid in panel_ids(root) if default_area(pid) is area
-                    and (p := _path(root, pid)) is not None]
-             for area in (Area.SIDEBAR, Area.MAIN)}
-
-    if not all(paths.values()):
-        return Arrangement.SIDEBAR_LEFT, None
-
-    prefix = _common_prefix(paths[Area.SIDEBAR] + paths[Area.MAIN])
-    node = _at(root, prefix)
-
-    if not isinstance(node, SplitNode):  # mixed in one tab group
-        return Arrangement.SIDEBAR_LEFT, None
-
-    side = {p[len(prefix)] for p in paths[Area.SIDEBAR]}
-    main = {p[len(prefix)] for p in paths[Area.MAIN]}
-
-    if node.orientation is Orientation.VERTICAL:
-        arrangement = Arrangement.MAIN_TOP
-    elif min(main) > min(side):
-        arrangement = Arrangement.SIDEBAR_LEFT
-    else:
-        arrangement = Arrangement.SIDEBAR_RIGHT
-
-    sizes = None
-
-    if len(node.children) == 2 and len(side) == len(main) == 1 and side != main \
-            and node.sizes is not None:
-        sizes = (node.sizes[next(iter(side))], node.sizes[next(iter(main))])
-
-    return arrangement, sizes
 
 
 def _node_from_dict(data: dict[str, Any]) -> LayoutNode:

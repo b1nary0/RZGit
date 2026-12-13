@@ -33,7 +33,6 @@ _FILE_TREE = "files/tree"
 _TOPO_ORDER = "history/topo_order"
 _THEME_MODE = "theme/mode"
 _COLOUR_BLIND = "theme/colour_blind"
-_COMMIT_DRAFTS = "commit/drafts"  # older versions only; moved to files
 _SAVED_LAYOUTS = "layouts/saved"
 _COLUMN_PREFS = "columns/prefs"
 _SORT_PREFS = "sort/prefs"
@@ -176,28 +175,6 @@ class AppSettings:
     @colour_blind.setter
     def colour_blind(self, on: bool) -> None:
         self._set(_COLOUR_BLIND, bool(on))
-
-    @property
-    def old_commit_drafts(self) -> dict[str, str]:
-        """The commit drafts older versions kept here, by repository root ({} if none,
-        or not valid). They now live in files of their own, kept by CommitDrafts
-        (spec §5.4, §6.3), which moves them once and then calls
-        ``drop_old_commit_drafts``."""
-        raw = self._str(_COMMIT_DRAFTS)
-
-        try:
-            data = json.loads(raw) if raw else {}
-        except ValueError as exc:
-            log.warning("Saved commit drafts aren't valid JSON (%s); ignoring them", exc)
-            return {}
-
-        if not isinstance(data, dict):
-            return {}
-
-        return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
-
-    def drop_old_commit_drafts(self) -> None:
-        self._settings.remove(_COMMIT_DRAFTS)
 
     @property
     def saved_layouts(self) -> list[tuple[str, dict[str, Any]]]:

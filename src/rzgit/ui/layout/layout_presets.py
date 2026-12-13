@@ -169,7 +169,7 @@ def restore_layout(saved: Any, preset: str | None = None) -> LayoutState:
         return DEFAULT_LAYOUT
 
     try:
-        state = from_dict(saved, default_area)  # an older version is migrated to areas
+        state = from_dict(saved)
     except LayoutError as exc:
         log.warning("Saved layout is malformed (%s); using the default", exc)
         return DEFAULT_LAYOUT

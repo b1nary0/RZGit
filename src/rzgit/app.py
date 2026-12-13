@@ -10,7 +10,6 @@ from rzgit.core.column_prefs import ColumnPrefs
 from rzgit.core.commit_drafts import CommitDrafts, drafts_folder
 from rzgit.core.file_saver import FileSaver
 from rzgit.core.gc_on_main_thread import GcOnMainThread
-from rzgit.core.old_name_migration import migrate_old_name
 from rzgit.core.preferences import Preferences
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.sort_prefs import SortPrefs
@@ -30,14 +29,12 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationVersion(__version__)
     app.setDesktopFileName("rzgit")
     app.setWindowIcon(app_icon())  # every window and dialog
-    migrate_old_name()  # settings and drafts saved as RZGitClient, copied once (spec §6.3)
     settings = AppSettings()
     prefs = Preferences(settings)  # the Settings window's settings (spec §8.2)
     # The saved theme, before any widget exists: the window never shows another first.
     theme = ThemeManager(app, mode=ThemeMode(settings.theme_mode),
                          colour_blind=settings.colour_blind, prefs=prefs)
-    # Shared by every window (spec §8.1); drafts saved by older versions move to files.
-    drafts = CommitDrafts(drafts_folder(), legacy=settings)
+    drafts = CommitDrafts(drafts_folder())  # shared by every window (spec §8.1)
     windows = AppWindows(app, settings, theme, drafts, ColumnPrefs(settings),
                          SortPrefs(settings), prefs=prefs, recent=RecentRepos(settings),
                          saver=SaveDialog(FileSaver(settings)),  # every save (spec §8.3)

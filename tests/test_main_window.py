@@ -56,12 +56,6 @@ def strip_sizes(node):
     return node
 
 
-def legacy(tree):
-    """``tree`` saved as versions before areas saved a layout (version 2)."""
-    root = to_dict(LayoutState({Area.MAIN: tree}))["areas"]["main"]
-    return {"version": 2, "root": root, "hidden": {}}
-
-
 class MainWindowTests(unittest.TestCase):
     """Startup and shutdown persistence (spec §6.3)."""
 
@@ -501,17 +495,18 @@ class MainWindowTests(unittest.TestCase):
         settings = AppSettings(self.settings_path)
         self.assertEqual(settings.layout_preset, "Standard")
         # As if an older version had saved Standard with History and Diff side by side.
-        old = SplitNode(Orientation.VERTICAL, (PanelNode("controls"), SplitNode(
-            Orientation.HORIZONTAL, (PanelNode("branches"), PanelNode("history"),
-                                     PanelNode("diff")))))
-        settings.layout = legacy(old)
+        old = to_dict(LayoutState(
+            {Area.CONTROLS: PanelNode("controls"), Area.SIDEBAR: PanelNode("branches"),
+             Area.MAIN: SplitNode(Orientation.HORIZONTAL, (PanelNode("history"),
+                                                           PanelNode("diff")))}))
+        settings.layout = old
         settings.sync()
         again = self.start()
         self.assertEqual(strip_sizes(again.layout_host.state()), strip_sizes(DEFAULT_LAYOUT))
         self.quit(again)
 
         settings = AppSettings(self.settings_path)
-        settings.layout, settings.layout_preset = legacy(old), None  # custom
+        settings.layout, settings.layout_preset = old, None  # custom
         settings.sync()
         third = self.start()
         main = third.layout_host.state().tree(Area.MAIN)  # Commit Details, new, below

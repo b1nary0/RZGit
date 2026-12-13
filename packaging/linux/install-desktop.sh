@@ -10,15 +10,12 @@
 #   icons/hicolor/<N>x<N>/apps/rzgit.png   each icon PNG of the app, as it is
 #   applications/.rzgit-installed          the list of files above, for the next run
 #
-# An install made when the app was called RZGitClient (app id rzgitclient) is removed too.
-#
 # Environment:
 #   RZGIT_EXEC              the program the entry starts (default: this checkout's .venv/bin/rzgit)
 #   RZGIT_NO_CACHE_REFRESH  set to skip refreshing the desktop's caches (the tests set it)
 set -euo pipefail
 
 app_id=rzgit
-old_app_id=rzgitclient  # the app's id before RZG-59
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -43,7 +40,6 @@ remove_listed() {
 
 remove_installed() {
     remove_listed "$app_id"
-    remove_listed "$old_app_id"
 }
 
 refresh_caches() {

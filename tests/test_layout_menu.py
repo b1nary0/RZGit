@@ -14,7 +14,6 @@ from rzgit.ui.layout.layout_model import (
     Orientation,
     PanelNode,
     SplitNode,
-    flatten,
     to_dict,
 )
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT, PRESETS, matching_preset
@@ -96,15 +95,6 @@ class LayoutMenuTests(unittest.TestCase):
         self.seed([("Old", data)])
         self.action("Old").trigger()
         self.assertEqual(matching_preset(self.host.state()), "Standard")
-
-    def test_a_saved_layout_from_before_areas_opens_in_areas(self):
-        """RZG-69: saved as one tree (version 2), it is migrated as it opens."""
-        old = {"version": 2, "hidden": {}, "root": to_dict(LayoutState(
-            {Area.MAIN: flatten(PRESETS[2].state)}))["areas"]["main"]}
-        self.seed([("Old", old)])
-        self.action("Old").trigger()
-        self.assertEqual(matching_preset(self.host.state()), "Stacked")
-        self.assertEqual(self.host.area_of("history"), Area.MAIN)
 
     def test_saving_over_a_saved_name_asks_and_keeps_its_place(self):
         self.seed([("Review", {"old": 1}), ("Other", {})])

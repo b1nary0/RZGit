@@ -31,7 +31,7 @@ class AppSettingsTests(unittest.TestCase):
         self.assertIsNone(self.settings.window_geometry)
 
     def test_values_survive_a_reopen(self):
-        layout = {"version": 1, "root": {"type": "panel", "panel_id": "history"}}
+        layout = {"version": 3, "arrangement": "sidebar_left", "areas": {}, "hidden": {}}
         self.settings.last_repo = "/repos/one"
         self.settings.layout = layout
         self.settings.window_geometry = QByteArray(b"\x01\x02geometry")
@@ -93,7 +93,7 @@ class AppSettingsTests(unittest.TestCase):
 
     def test_none_removes_a_value(self):
         self.settings.last_repo = "/repos/one"
-        self.settings.layout = {"version": 1}
+        self.settings.layout = {"version": 3}
         self.settings.last_repo = None
         self.settings.layout = None
         again = self.reopen()
@@ -110,28 +110,8 @@ class AppSettingsTests(unittest.TestCase):
         self.settings._settings.setValue("layout", "[1, 2]")
         self.assertIsNone(self.settings.layout)
 
-
-    def test_old_commit_drafts_are_read_until_dropped(self):
-        self.assertEqual(self.settings.old_commit_drafts, {})
-        self.settings._settings.setValue("commit/drafts", '{"/repos/one": "Fix\\n\\nBody"}')
-        self.assertEqual(self.reopen().old_commit_drafts, {"/repos/one": "Fix\n\nBody"})
-        self.settings.drop_old_commit_drafts()
-        self.assertEqual(self.reopen().old_commit_drafts, {})
-        self.assertFalse(self.reopen()._settings.contains("commit/drafts"))
-
-    def test_old_drafts_that_are_not_valid_are_ignored(self):
-        self.settings._settings.setValue("commit/drafts", "{not json")
-
-        with self.assertLogs("rzgit.core.app_settings", "WARNING"):
-            self.assertEqual(self.settings.old_commit_drafts, {})
-
-        self.settings._settings.setValue("commit/drafts", "[1, 2]")
-        self.assertEqual(self.settings.old_commit_drafts, {})
-        self.settings._settings.setValue("commit/drafts", '{"/a": 3, "/b": "ok"}')
-        self.assertEqual(self.settings.old_commit_drafts, {"/b": "ok"})
-
     def test_drafts_are_not_settings(self):
-        """Only the move from older versions reads drafts here (spec §6.3)."""
+        """Drafts are files of their own, kept by CommitDrafts (spec §6.3)."""
         self.assertFalse(hasattr(AppSettings, "commit_drafts"))
 
     def test_column_prefs_survive_a_reopen(self):
@@ -194,7 +174,7 @@ class AppSettingsTests(unittest.TestCase):
 
     def test_saved_layouts_survive_a_reopen_in_order(self):
         self.assertEqual(self.settings.saved_layouts, [])
-        layouts = [("Wide Diff", {"version": 2, "root": {}}), ("Review", {"version": 2})]
+        layouts = [("Wide Diff", {"version": 3, "areas": {}}), ("Review", {"version": 3})]
         self.settings.saved_layouts = layouts
         self.assertEqual(self.reopen().saved_layouts, layouts)
         self.settings.saved_layouts = []

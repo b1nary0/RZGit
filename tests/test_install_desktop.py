@@ -78,28 +78,6 @@ class InstallDesktopTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.installed_files(), [keep])
 
-    def test_install_removes_the_old_names_install(self):
-        # An install from when the app was RZGitClient (RZG-59): its entry and icons go,
-        # through its own manifest, and other files are left alone.
-        apps = self.data / "applications"
-        old_entry = apps / "rzgitclient.desktop"
-        old_icon = self.data / "icons" / "hicolor" / "64x64" / "apps" / "rzgitclient.png"
-        keep = apps / "other.desktop"
-        old_icon.parent.mkdir(parents=True)
-        apps.mkdir()
-
-        for path in (old_entry, old_icon, keep):
-            path.write_text("old")
-
-        (apps / ".rzgitclient-installed").write_text(f"{old_entry}\n{old_icon}\n{keep}\n")
-        result = self.run_script()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(old_entry.exists())
-        self.assertFalse(old_icon.exists())
-        self.assertFalse((apps / ".rzgitclient-installed").exists())
-        self.assertTrue(keep.exists())
-        self.assertTrue(self.entry.exists())
-
     def test_uninstall_with_nothing_installed(self):
         self.assertEqual(self.run_script("--uninstall").returncode, 0)
 

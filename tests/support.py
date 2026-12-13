@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from PySide6.QtWidgets import QApplication
 
     from rzgit.core.repo_session import RepoSession
+    from rzgit.ui.layout.layout_model import LayoutNode, LayoutState
     from rzgit.ui.panels.panel import PanelContext
 
 
@@ -231,3 +232,36 @@ def click_column_label(header, logical: int) -> None:
 
     x = header.sectionViewportPosition(logical) + header.sectionSize(logical) // 2
     QTest.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(x, header.height() // 2))
+
+
+def flatten(state: LayoutState) -> LayoutNode | None:
+    """``state`` as one tree, the shape LayoutHost builds (spec §6.1): Controls above
+    the Sidebar and the Main pane, empty areas left out."""
+    from rzgit.ui.layout.layout_model import (
+        Area,
+        Orientation,
+        SplitNode,
+        area_order,
+        area_orientation,
+    )
+
+    order = area_order(state.arrangement)
+    sizes = state.sizes
+
+    if sizes is not None and order[0] is Area.MAIN:
+        sizes = (sizes[1], sizes[0])
+
+    body = [t for a in order if (t := state.areas[a]) is not None]
+    below: LayoutNode | None
+
+    if len(body) == len(order):
+        below = SplitNode(area_orientation(state.arrangement), tuple(body), sizes)
+    else:
+        below = body[0] if body else None
+
+    parts = tuple(t for t in (state.areas[Area.CONTROLS], below) if t is not None)
+
+    if len(parts) <= 1:
+        return parts[0] if parts else None
+
+    return SplitNode(Orientation.VERTICAL, parts)

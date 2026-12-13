@@ -4,7 +4,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from rzgit.core.app_settings import AppSettings
 from rzgit.core.commit_drafts import CommitDrafts, drafts_folder
 from tests.support import qt_app
 
@@ -17,7 +16,6 @@ class CommitDraftsTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name).resolve()
-        self.path = self.tmp / "settings.ini"
         self.folder = self.tmp / "drafts"
 
     def tearDown(self):
@@ -54,43 +52,6 @@ class CommitDraftsTests(unittest.TestCase):
         self.assertEqual(second.get("/repos/one"), "From the first, again")  # read, not cached
         self.assertEqual(first.get("/repos/two"), "From the second")
         self.assertEqual(CommitDrafts(self.folder).get("/repos/two"), "From the second")
-
-    def test_drafts_saved_by_older_versions_are_moved_to_files_once(self):
-        real, other = self.tmp / "repo", self.tmp / "other"
-        real.mkdir()
-        other.mkdir()
-        (self.tmp / "link").symlink_to(real)
-        (self.tmp / "link2").symlink_to(other)
-        settings = AppSettings(self.path)
-        settings._settings.setValue("commit/drafts", json.dumps({
-            str(self.tmp / "link"): "Old key",  # meets the canonical key below: that one wins
-            str(real): "Canonical key",
-            str(self.tmp / "link2"): "Only under a link",
-            str(self.tmp / "gone"): "Folder gone",  # kept: its drive may be back
-        }))
-        drafts = CommitDrafts(self.folder, legacy=settings)
-        self.assertEqual(drafts.get(real), "Canonical key")
-        self.assertEqual(drafts.get(other), "Only under a link")
-        self.assertEqual(drafts.get(self.tmp / "gone"), "Folder gone")
-        self.assertEqual(len(self.files()), 3)
-        settings.sync()
-        self.assertEqual(AppSettings(self.path).old_commit_drafts, {})  # moved, not copied
-
-    def test_a_draft_file_is_newer_than_the_old_drafts(self):
-        CommitDrafts(self.folder).set("/repos/one", "Newer")
-        settings = AppSettings(self.path)
-        settings._settings.setValue("commit/drafts", json.dumps({"/repos/one": "Older"}))
-        self.assertEqual(CommitDrafts(self.folder, legacy=settings).get("/repos/one"), "Newer")
-
-    def test_old_drafts_stay_in_the_settings_if_they_cant_be_written(self):
-        settings = AppSettings(self.path)
-        settings._settings.setValue("commit/drafts", json.dumps({"/repos/one": "Keep me"}))
-        self.folder.write_text("a file, not a folder")
-
-        with self.assertLogs("rzgit.core.commit_drafts", "WARNING"):
-            CommitDrafts(self.folder, legacy=settings)
-
-        self.assertEqual(settings.old_commit_drafts, {"/repos/one": "Keep me"})
 
     def test_every_path_to_a_repository_finds_its_draft(self):
         real = self.tmp / "repo"

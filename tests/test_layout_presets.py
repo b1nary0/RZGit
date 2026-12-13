@@ -11,7 +11,6 @@ from rzgit.ui.layout.layout_model import (
     PanelNode,
     SplitNode,
     TabsNode,
-    flatten,
     panel_ids,
     remove_panel,
     to_dict,
@@ -26,6 +25,7 @@ from rzgit.ui.layout.layout_presets import (
     restore_layout,
 )
 from rzgit.ui.panels.panel_registry import PANEL_TYPES
+from tests.support import flatten
 
 H, V = Orientation.HORIZONTAL, Orientation.VERTICAL
 P = PanelNode
@@ -149,12 +149,6 @@ class PresetTests(unittest.TestCase):
         self.assertIsNone(default_anchor("gone"))
 
 
-def saved(tree, hidden=None):
-    """A layout as versions before areas saved it (version 2): one tree."""
-    data = to_dict(LayoutState({Area.MAIN: tree}, hidden=hidden or {}))
-    return {"version": 2, "root": data["areas"]["main"], "hidden": data["hidden"]}
-
-
 def resized(node):
     """``node`` with every split's sizes changed, as a user's drags would."""
     if isinstance(node, LayoutState):
@@ -176,7 +170,10 @@ class RestoreLayoutTests(unittest.TestCase):
         self.assertEqual(restore_layout(to_dict(CUSTOM)), CUSTOM)
 
     def test_malformed_layout_gives_the_default_with_a_warning(self):
-        for data in ({"version": 99, "root": {}}, {"version": 1, "root": {"type": "?"}}, {},
+        one_tree = {"type": "panel", "panel_id": "history"}  # versions 1 and 2, before areas
+
+        for data in ({"version": 99, "root": {}}, {"version": 1, "root": one_tree},
+                     {"version": 2, "root": one_tree, "hidden": {}}, {},
                      {**to_dict(CUSTOM), "arrangement": "?"}):
             with self.subTest(saved=data), self.assertLogs("rzgit.ui.layout.layout_presets", "WARNING"):
                 self.assertEqual(restore_layout(data), DEFAULT_LAYOUT)
@@ -192,8 +189,8 @@ class RestoreLayoutTests(unittest.TestCase):
         # below it (at the default sizes: that split is the default's now), Controls goes
         # across the top, Diff becomes History's second tab and Commit Details goes below
         # the two (MAIN's sizes: that split is MAIN now).
-        older = SplitNode(H, (P("branches"), HISTORY), sizes=(100, 500))
-        restored = restore_layout(saved(older))
+        older = LayoutState({Area.SIDEBAR: P("branches"), Area.MAIN: HISTORY}, sizes=(100, 500))
+        restored = restore_layout(to_dict(older))
         self.assertEqual(flatten(restored), SplitNode(V, (
             CONTROLS,
             SplitNode(H, (
@@ -215,12 +212,12 @@ class RestoreLayoutTests(unittest.TestCase):
         self.assertEqual(restored.tree(Area.MAIN), DIFF)
         self.assertEqual(restored.area_of("history"), Area.SIDEBAR)
 
-    def test_the_default_layout_before_the_diff_panel_migrates_to_today_s(self):
-        before_rzg_18 = SplitNode(V, (CONTROLS, SplitNode(H, (
-            SplitNode(V, (P("branches"), P("files")), sizes=(300, 400)),
-            HISTORY,
-        ), sizes=(220, 880))))
-        self.assertEqual(restore_layout(saved(before_rzg_18)), DEFAULT_LAYOUT)
+    def test_the_default_layout_before_the_diff_panel_becomes_today_s(self):
+        before_rzg_18 = LayoutState(
+            {Area.CONTROLS: CONTROLS,
+             Area.SIDEBAR: SplitNode(V, (P("branches"), P("files")), sizes=(300, 400)),
+             Area.MAIN: HISTORY}, sizes=(220, 880))
+        self.assertEqual(restore_layout(to_dict(before_rzg_18)), DEFAULT_LAYOUT)
 
     def test_stashes_a_tab_only_in_sidebar_tabs(self):
         """RZG-36: below Branches and Worktrees in Standard (RZG-93) and Stacked, the last
@@ -262,15 +259,16 @@ class RestoreLayoutTests(unittest.TestCase):
     def test_staged_and_commit_go_below_files_in_a_layout_saved_before_them(self):
         for preset in PRESETS:
             with self.subTest(preset.title):
-                before_rzg_20, _anchor = remove_panel(flatten(preset.state), "commit")
-                before_rzg_20, _anchor = remove_panel(before_rzg_20, "staged")
-                self.assertEqual(restore_layout(saved(before_rzg_20)), preset.state)
+                without = preset.state.hide("commit").hide("staged")
+                before_rzg_20 = dataclasses.replace(without, hidden={})  # as if they were new
+                self.assertEqual(restore_layout(to_dict(before_rzg_20)), preset.state)
 
     def test_a_split_unlike_any_preset_keeps_its_sizes_and_shares_out_the_new_panes(self):
-        mine = SplitNode(V, (CONTROLS, SplitNode(H, (
-            HISTORY, SplitNode(V, (P("files"), P("branches")), sizes=(500, 100)),
-        ), sizes=(700, 300))))
-        restored = restore_layout(saved(mine))
+        mine = LayoutState(
+            {Area.CONTROLS: CONTROLS,
+             Area.SIDEBAR: SplitNode(V, (P("files"), P("branches")), sizes=(500, 100)),
+             Area.MAIN: HISTORY}, Arrangement.SIDEBAR_RIGHT, (300, 700))
+        restored = restore_layout(to_dict(mine))
         self.assertEqual(restored.arrangement, Arrangement.SIDEBAR_RIGHT)
         self.assertEqual(restored.sizes, (300, 700))
         sidebar = restored.tree(Area.SIDEBAR)
@@ -285,10 +283,6 @@ class RestoreLayoutTests(unittest.TestCase):
         self.assertEqual(restore_layout(to_dict(mine)).tree(Area.MAIN),
                          TabsNode((HISTORY, DIFF, DETAILS), current=2))
 
-    def test_version_1_files_load(self):
-        old = saved(flatten(DEFAULT_LAYOUT))
-        self.assertEqual(restore_layout({"version": 1, "root": old["root"]}), DEFAULT_LAYOUT)
-
     def test_panel_this_version_no_longer_has_is_dropped(self):
         main = SplitNode(H, (*CUSTOM.tree(Area.MAIN).children, P("retired")),
                          sizes=(300, 200, 100, 50))
@@ -302,59 +296,19 @@ class RestoreLayoutTests(unittest.TestCase):
         self.assertEqual(restored.hidden, {})
 
     def test_nothing_known_left_gives_the_default(self):
-        self.assertEqual(restore_layout(saved(P("retired"))), DEFAULT_LAYOUT)
         retired = LayoutState({Area.MAIN: P("retired")})
         self.assertEqual(restore_layout(to_dict(retired)), DEFAULT_LAYOUT)
-
-
-class MigrationTests(unittest.TestCase):
-    """Layouts saved before areas (versions 1 and 2) load into areas (spec §6.3, RZG-69)."""
-
-    def test_each_preset_saved_before_areas_loads_as_itself_with_the_user_s_sizes(self):
-        for preset in PRESETS:
-            with self.subTest(preset.title):
-                mine = resized(OLD_PRESETS[preset.title])
-                restored = restore_layout(saved(mine), preset.title)
-                self.assertEqual(matching_preset(restored), preset.title)
-
-                if preset.title == "Standard":  # changed since (RZG-93): it follows the code
-                    self.assertEqual(restored, preset.state)
-                else:
-                    self.assertEqual(flatten(restored), mine)
-
-    def test_a_preset_with_panels_hidden_keeps_them_hidden_in_their_areas(self):
-        for preset in PRESETS:
-            for pid in ("branches", "commit_details"):
-                with self.subTest((preset.title, pid)):
-                    tree, anchor = remove_panel(OLD_PRESETS[preset.title], pid)
-                    restored = restore_layout(saved(tree, {pid: anchor}), preset.title)
-                    self.assertEqual(restored, preset.state.hide(pid))
-                    back = restored.show(pid, default_anchor(pid))
-                    self.assertEqual(matching_preset(back), preset.title)
-                    self.assertEqual(back.area_of(pid), default_area(pid))
-
-    def test_a_saved_layout_from_before_areas_loads_into_areas(self):
-        """A named saved layout has no preset name: it is migrated the same way."""
-        tree = OLD_PRESETS["Sidebar Tabs"]
-        self.assertEqual(restore_layout(saved(tree)), PRESETS[1].state)
-
-    def test_an_anchor_beside_another_area_is_dropped(self):
-        # Diff hidden while it sat beside Branches: its neighbour isn't on the Main pane.
-        tree = SplitNode(V, (CONTROLS, SplitNode(H, (P("branches"), HISTORY))))
-        restored = restore_layout(saved(tree, {"diff": Anchor(("branches",), V, False)}))
-        self.assertNotIn("diff", restored.hidden)
-        self.assertEqual(restored.area_of("diff"), Area.MAIN)  # so it's new: default place
 
 
 class BuiltInLayoutTests(unittest.TestCase):
     """Built-in layouts follow the code; custom ones stay (spec §6.3)."""
 
     # Standard as an older version had it: Diff below History, no Commit Files.
-    OLD_STANDARD = SplitNode(V, (CONTROLS, SplitNode(H, (
-        SplitNode(V, (P("branches"), P("files"), P("staged"), P("commit")),
-                  sizes=(200, 220, 120, 160)),
-        SplitNode(V, (HISTORY, DIFF), sizes=(400, 300)),
-    ), sizes=(250, 850))))
+    OLD_STANDARD = LayoutState(
+        {Area.CONTROLS: CONTROLS,
+         Area.SIDEBAR: SplitNode(V, (P("branches"), P("files"), P("staged"), P("commit")),
+                                 sizes=(200, 220, 120, 160)),
+         Area.MAIN: SplitNode(V, (HISTORY, DIFF), sizes=(400, 300))}, sizes=(250, 850))
 
     def test_each_preset_matches_itself_resized_or_with_another_tab_current(self):
         for preset in PRESETS:
@@ -389,17 +343,16 @@ class BuiltInLayoutTests(unittest.TestCase):
         self.assertEqual(restore_layout(to_dict(mine), "Standard"), mine)
 
     def test_a_preset_changed_in_code_is_used_instead(self):
-        self.assertEqual(restore_layout(saved(self.OLD_STANDARD), "Standard"), DEFAULT_LAYOUT)
+        self.assertEqual(restore_layout(to_dict(self.OLD_STANDARD), "Standard"), DEFAULT_LAYOUT)
         changed = DEFAULT_LAYOUT.with_tree(Area.MAIN, TabsNode((HISTORY, DIFF, DETAILS)))
         self.assertEqual(restore_layout(to_dict(changed), "Standard"), DEFAULT_LAYOUT)
 
     def test_the_new_preset_keeps_the_hidden_panels_hidden(self):
-        old, anchor = remove_panel(self.OLD_STANDARD, "branches")
-        restored = restore_layout(saved(old, {"branches": anchor}), "Standard")
+        restored = restore_layout(to_dict(self.OLD_STANDARD.hide("branches")), "Standard")
         self.assertEqual(restored, DEFAULT_LAYOUT.hide("branches"))
 
     def test_a_custom_layout_stays_as_it_is(self):
-        restored = restore_layout(saved(self.OLD_STANDARD), None)
+        restored = restore_layout(to_dict(self.OLD_STANDARD), None)
         self.assertEqual(restored.panel_ids(),
                          ["controls", "branches", "worktrees", "stash", "files", "staged",
                           "commit", "commit_files", "history", "diff", "commit_details"])
@@ -409,24 +362,16 @@ class BuiltInLayoutTests(unittest.TestCase):
         self.assertEqual(main.children[1], DETAILS)
 
     # Standard before RZG-65: Commit Details in the sidebar, above Commit Files.
-    SIDEBAR_DETAILS = SplitNode(V, (CONTROLS, SplitNode(H, (
-        SplitNode(V, tuple(P(p) for p in (
-            "branches", "worktrees", "files", "staged", "commit", "commit_details",
-            "commit_files", "stash")), sizes=(180, 140, 220, 120, 160, 0, 0, 170)),
-        TabsNode((HISTORY, DIFF)),
-    ), sizes=(220, 880))))
+    SIDEBAR_DETAILS = LayoutState(
+        {Area.CONTROLS: CONTROLS,
+         Area.SIDEBAR: SplitNode(V, tuple(P(p) for p in (
+             "branches", "worktrees", "files", "staged", "commit", "commit_details",
+             "commit_files", "stash")), sizes=(180, 140, 220, 120, 160, 0, 0, 170)),
+         Area.MAIN: TabsNode((HISTORY, DIFF))}, sizes=(220, 880))
 
     def test_standard_saved_with_commit_details_in_the_sidebar_follows_the_preset(self):
-        self.assertEqual(restore_layout(saved(self.SIDEBAR_DETAILS), "Standard"), DEFAULT_LAYOUT)
-
-    def test_a_custom_layout_from_before_areas_moves_commit_details_to_the_main_pane(self):
-        """RZG-69: each panel goes to its default area; the rest keeps its place."""
-        restored = restore_layout(saved(self.SIDEBAR_DETAILS), None)
-        self.assertEqual(restored.area_of("commit_details"), Area.MAIN)
-        self.assertEqual(restored.tree(Area.SIDEBAR),
-                         remove_panel(self.SIDEBAR_DETAILS.children[1].children[0],
-                                      "commit_details")[0])
-        self.assertIsNone(matching_preset(restored))
+        self.assertEqual(restore_layout(to_dict(self.SIDEBAR_DETAILS), "Standard"),
+                         DEFAULT_LAYOUT)
 
     def test_an_unknown_preset_name_is_a_custom_layout(self):
         self.assertEqual(restore_layout(to_dict(CUSTOM), "Gone"), CUSTOM)
