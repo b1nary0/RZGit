@@ -16,12 +16,7 @@ ones shown, in proportion, and the rest keep theirs, so Commit Files lands
 exactly where the working tree's panels were. A stand-in has no size of its
 own, and ``state()`` reads a swap as swapped back.
 
-**Dragging:** a drag starts from a header or tab; the drop is applied after
-``QDrag.exec`` returns, never inside it, because ``apply`` deletes the header
-or tab bar the drag started from. Along its bar a tab reorders live; leaving
-the bar first puts it back (a synthetic release ends Qt's move), so one gesture
-reorders or moves, never both. Tab moves belong to each tab group, not to
-AppActions. A fixed host (a commit window) adds no panel and allows no drag.
+**Dragging** is ``panel_drag.PanelDrag``'s; the tabs are ``panel_tabs.PanelTabs``.
 """
 
 from __future__ import annotations
@@ -31,14 +26,10 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from PySide6.QtCore import (
-    QEvent, QMimeData, QObject, QPoint, QPointF, QRect, Qt, QTimer, Signal, Slot,
+    QPoint, QRect, Qt, QTimer, Signal, Slot,
 )
-from PySide6.QtGui import QAction, QDrag, QDropEvent, QKeySequence, QMouseEvent
 from PySide6.QtWidgets import (
-    QApplication,
-    QMenu,
     QSplitter,
-    QTabBar,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -47,7 +38,6 @@ from PySide6.QtWidgets import (
 from rzgit.ui.layout.layout_model import (
     Anchor,
     Area,
-    DropZone,
     LayoutNode,
     LayoutState,
     Orientation,
@@ -56,15 +46,16 @@ from rzgit.ui.layout.layout_model import (
     TabsNode,
     area_order,
     area_orientation,
-    drop_zone,
 )
-from rzgit.ui.layout.drop_indicator import DropIndicator, zone_rect
+from rzgit.ui.layout.area_pane import AREA_SURFACES, AreaPane
+from rzgit.ui.layout.panel_drag import PanelDrag
+from rzgit.ui.layout.panel_tabs import PanelTabs
+from rzgit.ui.layout.split_sizes import lend, shares
 from rzgit.ui.layout.layout_presets import default_anchor
 from rzgit.ui.layout.panel_frame import PanelFrame
 from rzgit.ui.panels.panel import Panel, PanelContext
 from rzgit.ui.panels.panel_registry import PANEL_TYPES, panel_type
-from rzgit.ui.theme.style_roles import Surface, set_surface
-from rzgit.ui.widgets.context_menu import show_menu
+from rzgit.ui.theme.style_roles import set_surface
 
 _KNOWN_IDS = frozenset(t.panel_id for t in PANEL_TYPES)
 _ALWAYS_SHOWN = tuple(t.panel_id for t in PANEL_TYPES if t.always_shown)
@@ -72,34 +63,6 @@ _QT_ORIENTATION = MappingProxyType({
     Orientation.HORIZONTAL: Qt.Orientation.Horizontal,
     Orientation.VERTICAL: Qt.Orientation.Vertical,
 })
-PANEL_MIME = "application/x-rzgit-panel"  # a dragged panel's id (§6.2)
-_DRAG_EVENTS = frozenset({QEvent.Type.DragEnter, QEvent.Type.DragMove,
-                          QEvent.Type.DragLeave, QEvent.Type.Drop})
-# An empty area never shrinks below this, so it stays a drop target (spec §6.2).
-EMPTY_AREA_MIN = 48
-# Each area's background (spec §6.1, §7.2): its panels take it, wherever they came from.
-AREA_SURFACES = MappingProxyType({Area.CONTROLS: Surface.CHROME, Area.SIDEBAR: Surface.SIDEBAR,
-                 Area.MAIN: Surface.CONTENT})
-
-
-class AreaPane(QWidget):
-    """One area (spec §6.2): its tree's widget on the area's surface, or, when
-    the area is empty, the surface alone."""
-
-    def __init__(self, area: Area, content: QWidget | None):
-        super().__init__()
-        self.area = area
-        self.content = content
-        set_surface(self, AREA_SURFACES[area])
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        if content is not None:
-            layout.addWidget(content)
-        else:
-            self.setMinimumSize(EMPTY_AREA_MIN, EMPTY_AREA_MIN)
-
-
 class LayoutHost(QWidget):
     """Owns the panels and the containers that arrange them.
 
@@ -137,13 +100,7 @@ class LayoutHost(QWidget):
         self._root: QWidget | None = None
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        # Drag and drop (§6.2): the press a drag may start from (where, the panel, and
-        # its tab's index, -1 for a header), whether QDrag.exec is running, and the
-        # tree to apply once it returns.
-        self._press: tuple[QPoint, str, int] | None = None
-        self._dragging = False
-        self._pending: LayoutState | None = None
-        self._indicator = DropIndicator(ctx.theme, self)
+        self._drag = PanelDrag(self, ctx.theme, fixed)  # drag and drop (§6.2)
         self.setAcceptDrops(True)
 
     @property
@@ -207,184 +164,26 @@ class LayoutHost(QWidget):
         self._layout.addWidget(self._root)
         self.layout_changed.emit()
 
-    # ---- drag and drop (§6.2) ---------------------------------------------
+    # ---- drag and drop (§6.2): panel_drag.py ---------------------------------
 
     def drag_panel(self, panel_id: str) -> None:
-        """Run a drag of ``panel_id``; a drop on a target moves it once the drag ends.
-
-        While it runs, the host filters the application's drag events: Qt sends
-        them only to the deepest widget that accepts drops (a text box), never on
-        to its parents, so the host sees them all this way.
-        """
-        mime = QMimeData()
-        mime.setData(PANEL_MIME, panel_id.encode())
-        drag = QDrag(self)
-        drag.setMimeData(mime)
-        self._dragging, self._pending = True, None
-        app = QApplication.instance()
-        app.installEventFilter(self)
-
-        try:
-            drag.exec(Qt.DropAction.MoveAction)
-        finally:
-            app.removeEventFilter(self)
-            self._dragging = False
-            self._indicator.hide()
-
-        # Only now: apply deletes the header or tab bar the drag started from.
-        state, self._pending = self._pending, None
-
-        if state is not None:
-            self.apply(state)
+        """Run a drag of ``panel_id``; a drop on a target moves it once the drag ends."""
+        self._drag.drag_panel(panel_id)
 
     def drop_target(self, panel_id: str, pos: QPoint) -> tuple[LayoutState, QRect] | None:
         """Dropping ``panel_id`` at ``pos`` (host coordinates): the new state, and the
         part of the window the panel would take. None if ``pos`` isn't a target or
         nothing changes."""
-        dragged = self._panels.get(panel_id)
+        return self._drag.drop_target(panel_id, pos)
 
-        if dragged is None or not dragged.movable or self._fixed:
-            return None
-
-        pane = self._pane_at(pos, panel_id)
-
-        if pane is None:
-            return None
-
-        widget, target, on_tab_bar = pane
-        rect = QRect(widget.mapTo(self, QPoint(0, 0)), widget.size())
-        state = self.state()
-
-        if isinstance(widget, AreaPane):  # an empty area: the panel fills it
-            moved = state.move_to_area(panel_id, widget.area)
-            return None if moved is state else (moved, rect)
-
-        zone = DropZone.CENTER if on_tab_bar else drop_zone(
-            (pos.x() - rect.x()) / max(rect.width(), 1),
-            (pos.y() - rect.y()) / max(rect.height(), 1))
-        moved = state.move(panel_id, target, zone)
-        return None if moved is state else (moved, zone_rect(rect, zone))
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Start a drag from a section header or a tab (installed in ``_build``),
-        and, while one runs, handle the drag events of every widget in the host."""
-        kind = event.type()
-
-        if kind in _DRAG_EVENTS:
-            if self._dragging and isinstance(watched, QWidget) \
-                    and (watched is self or self.isAncestorOf(watched)):
-                self._on_drag_event(watched, event)
-                return True
-
-            return False
-
-        if (kind == QEvent.Type.MouseButtonPress and isinstance(event, QMouseEvent)
-                and event.button() == Qt.MouseButton.LeftButton):
-            point = event.position().toPoint()
-            panel_id = _drag_source(watched, point)
-            index = watched.tabAt(point) if isinstance(watched, QTabBar) else -1
-            self._press = (point, panel_id, index) if panel_id is not None else None
-        elif (kind == QEvent.Type.MouseMove and self._press is not None
-                and isinstance(event, QMouseEvent) and event.buttons() & Qt.MouseButton.LeftButton):
-            start, panel_id, index = self._press
-            pos, distance = event.position().toPoint(), QApplication.startDragDistance()
-
-            if isinstance(watched, QTabBar):
-                if watched.rect().adjusted(-distance, -distance, distance, distance) \
-                        .contains(pos):
-                    return False  # along the bar: Qt moves the tab (§6.2)
-
-                self._press = None
-                self._end_tab_move(watched, pos, panel_id, index)
-                self.drag_panel(panel_id)
-                return True
-
-            if (pos - start).manhattanLength() >= distance:
-                self._press = None
-                self.drag_panel(panel_id)
-                return True
-        elif kind == QEvent.Type.MouseButtonRelease:
-            self._press = None
-
-        return super().eventFilter(watched, event)
-
-    def _end_tab_move(self, bar: QTabBar, pos: QPoint, panel_id: str, index: int) -> None:
-        """End Qt's move of ``panel_id``'s tab (a release it reads as the end of the
-        gesture) and put the tab back at ``index``, where the press found it."""
-        QApplication.sendEvent(bar, QMouseEvent(
-            QEvent.Type.MouseButtonRelease, QPointF(pos), QPointF(bar.mapToGlobal(pos)),
-            Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
-        now = bar.parentWidget().indexOf(self._panels[panel_id])
-
-        if index >= 0 and now >= 0 and now != index:
-            bar.moveTab(now, index)
+    @property
+    def drop_indicator(self) -> QWidget:
+        """Where a dragged panel would go. A read for tests (spec §5.2)."""
+        return self._drag.indicator
 
     @Slot(int, int)
     def _on_tab_moved(self, _from: int, _to: int) -> None:
         self.layout_changed.emit()
-
-    def _on_drag_event(self, receiver: QWidget, event: QEvent) -> None:
-        if event.type() == QEvent.Type.DragLeave:
-            self._indicator.hide()
-            return
-
-        assert isinstance(event, QDropEvent)  # also QDragEnterEvent and QDragMoveEvent
-        mime = event.mimeData()
-
-        if not mime.hasFormat(PANEL_MIME):
-            event.ignore()
-            return
-
-        panel_id = bytes(mime.data(PANEL_MIME).data()).decode()
-        pos = receiver.mapTo(self, event.position().toPoint())
-        move = self.drop_target(panel_id, pos)
-        is_drop = event.type() == QEvent.Type.Drop
-
-        if is_drop or move is None:
-            self._indicator.hide()
-        else:
-            self._indicator.setGeometry(move[1])
-            self._indicator.show()
-            self._indicator.raise_()
-
-        if move is None and event.type() != QEvent.Type.DragEnter:
-            event.ignore()  # not a target; an enter is still accepted so moves keep coming
-            return
-
-        event.setDropAction(Qt.DropAction.MoveAction)
-        event.accept()
-
-        if is_drop and move is not None:
-            self._pending = move[0]  # applied when drag_panel's QDrag.exec returns
-
-    def _pane_at(self, pos: QPoint, dragged: str) -> tuple[QWidget, str, bool] | None:
-        """The pane under ``pos``: its widget, the panel to drop beside, and whether
-        ``pos`` is on a tab bar; or an empty Sidebar or Main pane (an ``AreaPane``,
-        no panel). None over dividers or an unmovable panel (the Controls bar: an
-        empty Controls area is never built)."""
-        widget, on_tab_bar = self.childAt(pos), False
-
-        while widget is not None and widget is not self:
-            if isinstance(widget, AreaPane):
-                return (widget, "", False) if widget.content is None else None
-
-            if isinstance(widget, QTabBar) and isinstance(widget.parentWidget(), _PanelTabs):
-                on_tab_bar = True
-
-            if isinstance(widget, PanelFrame):
-                panel = widget.panel
-                return (widget, panel.panel_id, False) if panel.movable else None
-
-            if isinstance(widget, _PanelTabs):
-                ids = [widget.widget(i).panel_id for i in range(widget.count())]
-                current = ids[widget.currentIndex()] if widget.currentIndex() >= 0 else dragged
-                others = [i for i in ids if i != dragged]
-                target = current if current != dragged else (others[0] if others else dragged)
-                return widget, target, on_tab_bar
-
-            widget = widget.parentWidget()
-
-        return None
 
     def state(self) -> LayoutState:
         """What to save: the applied state with the splitter sizes, current tabs and
@@ -449,7 +248,7 @@ class LayoutHost(QWidget):
 
             wants = [max(self._collapsed_sizes.get(pid, 0), 1) for _, pid in outs]
 
-            for (i, _), share in zip(outs, _shares(freed, wants)):
+            for (i, _), share in zip(outs, shares(freed, wants)):
                 sizes[i] = share
 
         for i in range(splitter.count()):
@@ -457,7 +256,7 @@ class LayoutHost(QWidget):
 
             if (isinstance(frame, PanelFrame) and frame.panel.collapsed and sizes[i] == 0
                     and (size := self._collapsed_sizes.get(frame.panel.panel_id)) is not None):
-                sizes = _lend(sizes, i, size) or sizes
+                sizes = lend(sizes, i, size) or sizes
 
         return tuple(sizes)
 
@@ -476,7 +275,7 @@ class LayoutHost(QWidget):
             return
 
         for tabs in (c for area in self._containers.values() for c in area):
-            if isinstance(tabs, _PanelTabs) and (index := tabs.indexOf(panel)) >= 0:
+            if isinstance(tabs, PanelTabs) and (index := tabs.indexOf(panel)) >= 0:
                 tabs.setTabVisible(index, not collapsed)
                 return
 
@@ -540,7 +339,7 @@ class LayoutHost(QWidget):
         for panel in hiding:
             new[index[panel.panel_id]] = 0
 
-        for panel, share in zip(showing, _shares(freed, wants)):
+        for panel, share in zip(showing, shares(freed, wants)):
             new[index[panel.panel_id]] = share
 
         splitter.setSizes(new)
@@ -558,11 +357,11 @@ class LayoutHost(QWidget):
                 self._collapsed_sizes[panel.panel_id] = sizes[index]
 
             frame.hide()
-            new = _lend(sizes, index, 0)
+            new = lend(sizes, index, 0)
         else:
             frame.show()
             size = self._collapsed_sizes.get(panel.panel_id)
-            new = _lend(sizes, index, size) if size else None
+            new = lend(sizes, index, size) if size else None
 
         if new is not None and sum(sizes) > 0:
             splitter.setSizes(new)
@@ -594,14 +393,14 @@ class LayoutHost(QWidget):
                 sizes[i] = 0
                 self._swapped_out.add(frame.panel.panel_id)
 
-            for (i, frame), share in zip(ins, _shares(freed, [1] * len(ins))):
+            for (i, frame), share in zip(ins, shares(freed, [1] * len(ins))):
                 sizes[i] = share
                 self._stand_ins.add(frame.panel.panel_id)
 
             return
 
         for i, _ in collapsed:  # lent out from the start, as if it had collapsed
-            sizes[:] = _lend(sizes, i, 0) or sizes
+            sizes[:] = lend(sizes, i, 0) or sizes
 
     def _panel(self, panel_id: str, area: Area) -> Panel:
         """The panel, made if it's new, on ``area``'s surface."""
@@ -650,7 +449,7 @@ class LayoutHost(QWidget):
                 frame = PanelFrame(self._panel(node.panel_id, area), AREA_SURFACES[area])
 
                 if frame.panel.movable and not self._fixed:
-                    frame.header.installEventFilter(self)
+                    frame.header.installEventFilter(self._drag)
 
                 return frame
             case SplitNode():
@@ -672,10 +471,10 @@ class LayoutHost(QWidget):
 
                 return splitter
             case TabsNode():
-                tabs = _PanelTabs()
+                tabs = PanelTabs()
 
                 if not self._fixed:
-                    tabs.tabBar().installEventFilter(self)
+                    tabs.tabBar().installEventFilter(self._drag)
 
                 tabs.tabBar().tabMoved.connect(self._on_tab_moved)
                 self._containers[area].append(tabs)
@@ -691,53 +490,6 @@ class LayoutHost(QWidget):
                 return tabs
 
         raise TypeError(f"not a layout node: {node!r}")
-
-
-def _drag_source(watched: QObject, pos: QPoint) -> str | None:
-    """The movable panel whose header or tab ``watched`` is (the tab at ``pos``)."""
-    parent = watched.parentWidget() if isinstance(watched, QWidget) else None
-    panel: QWidget | None = None  # a tab's page may be any widget
-
-    if isinstance(parent, PanelFrame) and watched is parent.header:
-        panel = parent.panel
-    elif isinstance(watched, QTabBar) and isinstance(parent, _PanelTabs):
-        index = watched.tabAt(pos)
-        panel = parent.widget(index) if index >= 0 else None
-
-    return panel.panel_id if isinstance(panel, Panel) and panel.movable else None
-
-
-def _shares(total: int, weights: list[int]) -> list[int]:
-    """``total`` split in proportion to ``weights``; the last takes the remainder."""
-    shares = [total * w // sum(weights) for w in weights[:-1]]
-    return [*shares, total - sum(shares)]
-
-
-def _lend(sizes: list[int], index: int, size: int) -> list[int] | None:
-    """``sizes`` with pane ``index`` at ``size``, the difference taken from (or
-    given to) the shown pane before it: the one it sits below or beside (the
-    one after, if it is first).
-
-    So Commit's space goes to Files when it collapses, and comes back from it,
-    never from Branches. None when that pane can't make up the difference:
-    Qt then shares it out as usual.
-    """
-    before = [j for j in range(index - 1, -1, -1) if sizes[j] > 0]
-    after = [j for j in range(index + 1, len(sizes)) if sizes[j] > 0]
-    neighbours = before or after
-
-    if not neighbours:
-        return None
-
-    j = neighbours[0]
-    delta = size - sizes[index]
-
-    if delta >= sizes[j]:
-        return None
-
-    new = list(sizes)
-    new[index], new[j] = size, sizes[j] - delta
-    return new
 
 
 def _fixed_height(widget: QWidget) -> bool:
@@ -766,100 +518,4 @@ def _fix_heights(splitter: QSplitter) -> None:
                 handle.setEnabled(False)
                 handle.setCursor(Qt.CursorShape.ArrowCursor)
 
-
-class _PanelTabs(QTabWidget):
-    """Tabs whose labels follow each panel's header text. The tabs can be
-    reordered: dragged along the bar, from their right-click menu (after the
-    panel's header actions) or with Ctrl+Shift+PgUp/PgDn (spec §6.2)."""
-
-    def __init__(self):
-        super().__init__()
-        self.setDocumentMode(True)
-        self.tabBar().setMovable(True)
-        self.tabBar().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.tabBar().customContextMenuRequested.connect(self._show_menu)
-
-        for key, slot in (("Ctrl+Shift+PgUp", self._move_current_left),
-                          ("Ctrl+Shift+PgDown", self._move_current_right)):
-            action = QAction(self)
-            action.setShortcut(QKeySequence(key))
-            action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-            action.triggered.connect(slot)
-            self.addAction(action)
-
-    def menu_for(self, index: int) -> QMenu | None:
-        """The menu of the tab at ``index``: its panel's header actions, then Move
-        Left and Move Right; None if there is no tab there."""
-        panel = self.widget(index)
-
-        if not isinstance(panel, Panel):
-            return None
-
-        menu = QMenu(self)
-
-        if panel.header_actions:
-            menu.addActions(list(panel.header_actions))
-            menu.addSeparator()
-
-        for text, step in (("Move &Left", -1), ("Move &Right", 1)):
-            action = menu.addAction(text)
-            action.setEnabled(self.neighbour(index, step) is not None)
-            action.triggered.connect(lambda _=False, s=step: self.move_tab(self.indexOf(panel), s))
-
-        return menu
-
-    def neighbour(self, index: int, step: int) -> int | None:
-        """The nearest shown tab from ``index`` in the direction of ``step`` (-1
-        left, 1 right), or None. Collapsed panels' tabs are skipped."""
-        i = index + step
-
-        while 0 <= i < self.count():
-            if self.isTabVisible(i):
-                return i
-
-            i += step
-
-        return None
-
-    def move_tab(self, index: int, step: int) -> None:
-        """Move the tab at ``index`` past its shown neighbour on one side; the
-        current tab stays on the same panel."""
-        target = self.neighbour(index, step) if 0 <= index < self.count() else None
-
-        if target is not None:
-            self.tabBar().moveTab(index, target)
-
-    @Slot()
-    def _move_current_left(self) -> None:
-        self.move_tab(self.currentIndex(), -1)
-
-    @Slot()
-    def _move_current_right(self) -> None:
-        self.move_tab(self.currentIndex(), 1)
-
-    def _show_menu(self, pos: QPoint) -> None:
-        menu = self.menu_for(self.tabBar().tabAt(pos))
-
-        if menu is not None:
-            show_menu(menu, self.tabBar(), pos)
-
-    def add_panel(self, panel: Panel) -> None:
-        self.addTab(panel, panel.header)
-        # Bound slots: Qt drops the connections when these tabs are deleted.
-        panel.header_changed.connect(self._retitle)
-        panel.activate_requested.connect(self._activate)
-
-    @Slot(str)
-    def _retitle(self, text: str) -> None:
-        index = self.indexOf(self.sender())
-
-        if index >= 0:  # the panel may have moved to another container
-            self.setTabText(index, text)
-
-    @Slot()
-    def _activate(self) -> None:
-        index = self.indexOf(self.sender())
-
-        if index >= 0:
-            self.setCurrentIndex(index)
 

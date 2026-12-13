@@ -20,8 +20,9 @@ from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import QSplitter, QTabWidget
 from PySide6.QtGui import QAction
 
-from rzgit.ui.layout.layout_host import PANEL_MIME, LayoutHost, _drag_source
-from rzgit.ui.layout.layout_host import EMPTY_AREA_MIN, AreaPane
+from rzgit.ui.layout.area_pane import EMPTY_AREA_MIN, AreaPane
+from rzgit.ui.layout.layout_host import LayoutHost
+from rzgit.ui.layout.panel_drag import PANEL_MIME, drag_source
 from rzgit.ui.layout.layout_model import (
     Anchor,
     Area,
@@ -575,8 +576,8 @@ class HeaderMenuHostTests(unittest.TestCase):
         history.set_header_actions([QAction("One", history)])
         frame = history.parentWidget()
         self.assertIsInstance(frame, PanelFrame)
-        self.assertEqual(_drag_source(frame.header, QPoint(1, 1)), "history")
-        self.assertIsNone(_drag_source(frame.menu_button, QPoint(1, 1)))
+        self.assertEqual(drag_source(frame.header, QPoint(1, 1)), "history")
+        self.assertIsNone(drag_source(frame.menu_button, QPoint(1, 1)))
 
 
 class DragDropTests(unittest.TestCase):
@@ -653,7 +654,7 @@ class DragDropTests(unittest.TestCase):
 
         def during():
             self.assertTrue(self.drag_to("history", pos).isAccepted())
-            indicator = self.host._indicator
+            indicator = self.host.drop_indicator
             self.assertTrue(indicator.isVisible())
             self.assertEqual(indicator.geometry().top(), pane.mapTo(self.host, QPoint(0, 0)).y()
                              + pane.height() - pane.height() // 2)  # the bottom half
@@ -685,7 +686,7 @@ class DragDropTests(unittest.TestCase):
 
         def during():
             self.assertFalse(self.drag_to("history", pos).isAccepted())
-            self.assertFalse(self.host._indicator.isVisible())
+            self.assertFalse(self.host.drop_indicator.isVisible())
             self.send(QDropEvent, "history", pos)
 
         self.drag("history", during)
@@ -710,7 +711,7 @@ class DragDropTests(unittest.TestCase):
 
         def during():
             self.assertTrue(self.drag_to("files", pos).isAccepted())
-            self.assertEqual(self.host._indicator.geometry(),
+            self.assertEqual(self.host.drop_indicator.geometry(),
                              QRect(pane.mapTo(self.host, QPoint(0, 0)), pane.size()))
             self.send(QDropEvent, "files", pos)
 
@@ -748,7 +749,7 @@ class DragDropTests(unittest.TestCase):
     def test_its_own_pane_is_not_a_target(self):
         def during():
             self.assertFalse(self.drag_to("history", self.at("history", 0.9, 0.5)).isAccepted())
-            self.assertFalse(self.host._indicator.isVisible())
+            self.assertFalse(self.host.drop_indicator.isVisible())
         self.drag("history", during)
 
     def test_drag_events_are_left_alone_when_no_panel_drag_runs(self):
@@ -762,7 +763,7 @@ class DragDropTests(unittest.TestCase):
 
         def during():
             self.drag_to("history", self.at("files", 0.9, 0.5))
-            image = self.host._indicator.grab().toImage()
+            image = self.host.drop_indicator.grab().toImage()
             seen["border"] = image.pixelColor(0, image.height() // 2)
             seen["fill"] = image.pixelColor(image.width() // 2, image.height() // 2)
 
@@ -805,7 +806,7 @@ class DragDropTests(unittest.TestCase):
         self.drag("history", cancel, Qt.DropAction.IgnoreAction)
         changed.assert_not_called()
         self.assertEqual(main_tree(self.host), before)
-        self.assertFalse(self.host._indicator.isVisible())
+        self.assertFalse(self.host.drop_indicator.isVisible())
 
 class TabOrderTests(unittest.TestCase):
     """Reordering the tabs of a tab group (RZG-79, spec §6.2)."""
