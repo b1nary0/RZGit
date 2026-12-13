@@ -9,7 +9,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.ui.panels import diff_panel, find_bar
+from rzgit.ui.panels import diff_find, find_bar
 from rzgit.ui.panels.diff_panel import DiffPanel
 from rzgit.ui.panels.diff_rows import TextPos
 from rzgit.ui.theme.app_theme import LIGHT_THEME
@@ -318,11 +318,11 @@ class DiffFindTests(unittest.TestCase):
         self.assertFalse(near(image.pixelColor(middle, int(rect.top()) - 3), colour, 10))
 
     def test_find_stops_at_the_limit(self):
-        with mock.patch.object(diff_panel, "MAX_MATCHES", 2):
+        with mock.patch.object(diff_find, "MAX_MATCHES", 2):
             self.find("needle")
 
         self.assertEqual(self.bar.count.text(), "1 of 2+")
-        self.assertEqual(len(self.panel._matches), 2)
+        self.assertEqual(len(self.panel.diff_find.matches), 2)
 
     def test_the_matches_are_painted(self):
         self.find("needle")

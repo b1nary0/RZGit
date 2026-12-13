@@ -18,13 +18,7 @@ toggle keeps the selected lines, else the top line. The session's latest diff is
 shown at once only when it was read as the panel wants it now (same file,
 ``whole`` and ``context``); otherwise "Loading…" after 150 ms.
 
-**Find** searches the shown rows (context, changed, a fold's hidden lines), live
-100 ms after typing. Not a regex: all rows joined as one text, which is faster; a
-regex row by row, so ``^`` and ``$`` are a row's ends. It stops at ``MAX_MATCHES``
-(Python's ``re`` takes about 50 ms per 100,000 matches); the diff size limit caps
-the rest, under 40 ms at the limit. The current match is outlined around its
-whole word, so it doesn't rest on colour alone. Another file closes the bar
-unless Keep is on.
+**Find** is ``diff_find.DiffFind``'s; another file closes the bar unless Keep is on.
 """
 
 from __future__ import annotations
@@ -59,7 +53,6 @@ from rzgit.ui.panels.diff_rows import (
     DiffRow,
     FoldKey,
     Stretch,
-    TextPos,
     fold,
     new_line_at,
     symbol_line_at,
@@ -73,8 +66,8 @@ from rzgit.ui.panels.diff_rows import (
     whole_split_rows,
 )
 from rzgit.ui.panels.diff_view import TAB_WIDTH, DiffView, Numbers, Place
+from rzgit.ui.panels.diff_find import DiffFind
 from rzgit.ui.panels.find_bar import FindBar
-from rzgit.ui.panels.find_query import MAX_MATCHES, FindMatch, find_matches, word_around
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
@@ -151,13 +144,6 @@ class DiffPanel(Panel):
         self._place: list[Place] | None = None  # to go back to once the toggled diff is in
         self._by_hunk = False  # ... by its top hunk (a new context count), not its top line
         self._unified = self._split = self._left = self._right = None
-        # Find (RZG-74): the matches in the shown views, as (side, match), in order.
-        self._matches: list[tuple[int, FindMatch]] = []
-        self._match_index: dict[tuple[int, int, int, int], int] = {}  # a shown match's place
-        self._current: int | None = None  # the match that is the text selection
-        self._invalid = False  # the query doesn't compile
-        self._more = False  # there are more than MAX_MATCHES matches
-        self._find_jump = False  # Keep is on and another file was picked: go to its first match
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -169,10 +155,8 @@ class DiffPanel(Panel):
         layout.addWidget(self._stack, 1)
         self.find_bar = FindBar(self.ctx.find)
         self.find_bar.hide()
-        self.find_bar.changed.connect(lambda: self._search(jump=True))
-        self.find_bar.next_requested.connect(lambda: self.find_step(1))
-        self.find_bar.previous_requested.connect(lambda: self.find_step(-1))
-        self.find_bar.closed.connect(self._on_find_closed)
+        self.diff_find = DiffFind(self.find_bar, lambda: self.shown_views, self._built_views,
+                                  self._unfold)
         layout.addWidget(self.find_bar)
         context = Qt.ShortcutContext.WidgetWithChildrenShortcut
 
@@ -302,7 +286,7 @@ class DiffPanel(Panel):
     def _connect(self, view: DiffView) -> None:
         view.set_tab_width(self.ctx.prefs.value(TAB_SPACES))
         view.hunk_clicked.connect(self._on_hunk_link)
-        view.selectionChanged.connect(self._sync_current)
+        view.selectionChanged.connect(self.diff_find.sync_current)
         view.lines_clicked.connect(self._apply)
         view.fold_clicked.connect(self._toggle_fold)
         view.customContextMenuRequested.connect(
@@ -392,7 +376,7 @@ class DiffPanel(Panel):
 
         if file != old and self.find_bar.isVisible():
             if self.find_bar.keep.isChecked():  # the search goes on in the new file
-                self._find_jump = True
+                self.diff_find.jump_next()
             else:  # a search never spills into another file
                 self.find_bar.close_bar()
 
@@ -460,7 +444,7 @@ class DiffPanel(Panel):
     def _keep_place(self, by_hunk: bool = False) -> None:
         """Find the same lines in the diff asked for next, once it's in; with
         ``by_hunk``, keep the top hunk's header where it is (spec §5.4)."""
-        shown = self._shown_views() if self._shown == self._file else []
+        shown = self.shown_views if self._shown == self._file else ()
         self._place = [view.place() for view in shown] or None
         self._by_hunk = by_hunk
 
@@ -491,28 +475,19 @@ class DiffPanel(Panel):
             place, self._place = self._place, None
 
             if place is not None:
-                views = self._shown_views()
+                views = self.shown_views
 
                 if len(views) == len(place):
                     for view, at in zip(views, place):
                         view.go_to(at, by_hunk=self._by_hunk)
 
-    def _shown_views(self) -> list[DiffView]:
-        """The view or views on screen now (side by side, left then right)."""
-        current = self._stack.currentWidget()
-
-        if current is self._split and self._left is not None and self._right is not None:
-            return [self._left, self._right]
-
-        return [current] if isinstance(current, DiffView) else []
-
     def _rerender(self) -> None:
         """Show the same diff with other rows (headers, folds), staying where it was."""
-        views = self._shown_views()
+        views = self.shown_views
         place = [view.place() for view in views]
         self._render(keep_scroll=True)
 
-        if self._shown_views() == views:
+        if self.shown_views == views:
             for view, at in zip(views, place):
                 view.go_to(at, show_selection=False)
 
@@ -569,8 +544,7 @@ class DiffPanel(Panel):
             view.set_hunk_link(link, why or "")
             self._stack.setCurrentWidget(view)
 
-        jump, self._find_jump = self._find_jump, False
-        self._search(jump=jump)
+        self.diff_find.rows_changed()
 
     # ---- folding the whole file (spec §5.4) ----------------------------------
 
@@ -740,7 +714,7 @@ class DiffPanel(Panel):
 
     def _copy_selected_patch(self) -> None:
         """Ctrl+Shift+C: copy the focused view's selected lines as a patch."""
-        views = self._shown_views()
+        views = self.shown_views
         view = next((v for v in views if v.hasFocus()), None)
 
         if view is None:
@@ -754,7 +728,7 @@ class DiffPanel(Panel):
     def go_to_definition(self) -> bool:
         """F12 (RZG-75): the symbol at the text cursor of the focused view (the
         right one when none is), in VS Code; False if there's none."""
-        views = self._shown_views()
+        views = self.shown_views
 
         if self._shown is None or not views:
             return False
@@ -770,206 +744,29 @@ class DiffPanel(Panel):
         self._changes_only.setVisible(changes_only)
         self._hint.hide()
         self._stack.setCurrentWidget(self._message_page)
-        self._search()  # nothing to find in a message
+        self.diff_find.search()  # nothing to find in a message
 
 
-    # ---- find (spec §5.4, RZG-74) --------------------------------------------
+    # ---- find (spec §5.4, RZG-74): diff_find.py ------------------------------
 
     def open_find(self) -> None:
-        """Ctrl+F: open the find bar, filled with the selected text when that is
-        within one row and isn't the current match, and search."""
-        was_open = self.find_bar.isVisible()
-        text = None
-
-        for view in self._shown_views():
-            span = view.text_range()
-
-            if span is not None and span[0].row == span[1].row:
-                if self._place_of_selection(view) is None:
-                    text = view.rows[span[0].row].text[span[0].col:span[1].col]
-
-                break
-
-        changed = text is not None and text != self.find_bar.field.text()
-        self.find_bar.open(text)
-
-        if changed or not was_open:
-            self._search(jump=True)
+        """Ctrl+F: open the find bar and search (``DiffFind.open``)."""
+        self.diff_find.open()
 
     def find_step(self, delta: int) -> None:
         """F3 (``delta`` 1) or Shift+F3 (-1): the next or previous match, wrapping."""
-        bar = self.find_bar
+        self.diff_find.step(delta)
 
-        if not bar.isVisible():
-            if not bar.field.text():
-                self.open_find()
-                return
+    def _built_views(self) -> tuple[DiffView, ...]:
+        """Every view made so far, shown or not."""
+        return tuple(v for v in (self._unified, self._left, self._right) if v is not None)
 
-            bar.show()
-            self._search()
+    def _unfold(self, key: FoldKey | None) -> None:
+        """Find went to a match in a fold row: show its stretch (rows searched again)."""
+        if key is not None:
+            self._folded.discard(key)
 
-        if bar.flush():  # the waiting search went to the first match itself
-            return
-        if not self._matches:
-            return
-
-        current = self._selected_match()
-
-        if current is None:
-            index = self._from_anchor(forward=delta > 0)
-        else:
-            index = (current + delta) % len(self._matches)
-
-        self._go(index)
-
-    def _search(self, jump: bool = False) -> None:
-        """Find the bar's query in the shown views and fill the matches; with
-        ``jump``, go to the first one at or after the selection or caret."""
-        views = self._shown_views() if self.find_bar.isVisible() else []
-        self._invalid = False
-        query = self.find_bar.query()
-        pattern = None
-
-        if views:
-            try:
-                pattern = query.pattern()
-            except ValueError:
-                self._invalid = True
-
-        matches = [(side, m) for side, view in enumerate(views)
-                   for m in find_matches(view.rows, pattern, query.joinable, MAX_MATCHES + 1)]
-        matches.sort(key=lambda sm: (*sm[1].order[:2], sm[0], sm[1].start))
-        self._more = len(matches) > MAX_MATCHES
-        del matches[MAX_MATCHES:]
-        self._matches = matches
-        self._match_index = {(side, m.row, m.start, m.end): i
-                             for i, (side, m) in enumerate(matches) if m.hidden is None}
-
-        for side, view in enumerate(views):
-            spans: dict[int, list[tuple[int, int]]] = {}
-
-            for s, m in matches:
-                if s == side and m.hidden is None:
-                    spans.setdefault(m.row, []).append((m.start, m.end))
-
-            view.set_find_spans({row: tuple(found) for row, found in spans.items()})
-
-        self._current = self._selected_match()
-
-        if jump and matches:
-            self._go(self._from_anchor(forward=True))
-        else:
-            self._update_count()
-            self._outline_current()
-
-    def _go(self, index: int) -> None:
-        """Make match ``index`` current: the text selection, in view, unfolding its
-        stretch first if it's in a fold row."""
-        side, match = self._matches[index]
-        views = self._shown_views()
-
-        if match.hidden is not None:
-            key = views[side].rows[match.row].fold
-            match = FindMatch(match.row + match.hidden, match.start, match.end)
-
-            if key is not None:
-                self._folded.discard(key)
-
-            self._rerender()  # searches again
-            views = self._shown_views()
-            index = self._match_index.get((side, match.row, match.start, match.end), -1)
-
-            if index < 0:
-                return
-
-        for n, view in enumerate(views):
-            if n != side:
-                view.clear_text_selection()
-
-        views[side].select_text(TextPos(match.row, match.start), TextPos(match.row, match.end))
-        self._current = index
-        self._update_count()
-        self._outline_current()
-
-    def _from_anchor(self, forward: bool) -> int:
-        """The first match at or after the selection's start (or the caret), or with
-        ``forward`` False the last before it; wrapping."""
-        views = self._shown_views()
-        side = next((n for n, v in enumerate(views) if v.text_range() is not None),
-                    next((n for n, v in enumerate(views) if v.hasFocus()), 0))
-        view = views[side]
-        span = view.text_range()
-        at = span[0] if span is not None else view.text_cursor()
-        anchor = (at.row, -1, side, at.col)
-        keys = [(*m.order[:2], s, m.start) for s, m in self._matches]
-
-        if forward:
-            return next((i for i, k in enumerate(keys) if k >= anchor), 0)
-
-        return next((i for i in range(len(keys) - 1, -1, -1) if keys[i] < anchor),
-                    len(keys) - 1)
-
-    def _place_of_selection(self, view: DiffView) -> int | None:
-        views = self._shown_views()
-        span = view.text_range()
-
-        if span is None or view not in views or span[0].row != span[1].row:
-            return None
-
-        start, end = span
-        return self._match_index.get((views.index(view), start.row, start.col, end.col))
-
-    def _selected_match(self) -> int | None:
-        """The match that is a shown view's text selection, if one is."""
-        for view in self._shown_views():
-            index = self._place_of_selection(view)
-
-            if index is not None:
-                return index
-
-        return None
-
-    def _sync_current(self) -> None:
-        if self.find_bar.isVisible() and self._matches:
-            self._current = self._selected_match()
-            self._update_count()
-            self._outline_current()
-
-    def _outline_current(self) -> None:
-        """Outline the whole word of the current match on its side, and nothing elsewhere."""
-        side, match = (self._matches[self._current] if self._current is not None
-                       else (None, None))
-        views = self._shown_views()
-
-        for view in (self._unified, self._left, self._right):
-            current = None
-
-            if view is None:
-                continue
-
-            if match is not None and view in views and views.index(view) == side:
-                current = (match.row, *word_around(view.rows[match.row].text,
-                                                   match.start, match.end))
-
-            view.set_find_current(current)
-
-    def _update_count(self) -> None:
-        self.find_bar.set_count(self._current, len(self._matches), self._invalid, self._more)
-
-    def _on_find_closed(self) -> None:
-        self._find_jump = False
-        self._search()  # the bar is hidden: no matches
-
-        for view in (self._unified, self._left, self._right):
-            if view is not None:
-                view.set_find_spans({})
-                view.set_find_current(None)
-
-        views = self._shown_views()
-
-        if views:
-            side = next((n for n, v in enumerate(views) if v.text_range() is not None), 0)
-            views[side].setFocus(Qt.FocusReason.OtherFocusReason)
+        self._rerender()
 
 
 def _describe(file: FileSelection, diff: FileDiff | None) -> str:
