@@ -19,25 +19,21 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-from PySide6.QtCore import QEvent, QTimer, Signal
+from PySide6.QtCore import QEvent, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
-    QLabel,
     QMainWindow,
-    QWidget,
 )
 
 from rzgit.core.app_settings import AppSettings
-from rzgit.core.network_worker import NetworkCommand, NetworkKind
-from rzgit.core.refresh import Refresh
-from rzgit.core.selection import FileSource
-from rzgit.git.git_models import Commit, FileDiff
+from rzgit.git.git_models import Commit
 from rzgit.git.repo import GitError, Repo
 from rzgit.ui.app_actions import ViewToggles
 from rzgit.ui.branch_dialogs import BranchDialogs
 from rzgit.ui.commit_window import CommitWindow
+from rzgit.ui.discard_dialogs import DiscardDialogs
 from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_menu import LayoutMenu
 from rzgit.ui.layout.saved_layouts import SavedLayouts
@@ -54,7 +50,7 @@ from rzgit.ui.recent_repos_menu import RecentReposMenu
 from rzgit.ui.settings_window import show_window
 from rzgit.ui.stash_dialogs import StashDialogs
 from rzgit.ui.trust_dialog import TrustDialog
-from rzgit.ui.widgets.plain_text import plain_label
+from rzgit.ui.window_status_bar import WindowStatusBar
 from rzgit.ui.worktree_dialogs import WorktreeDialogs
 
 
@@ -102,15 +98,8 @@ class MainWindow(QMainWindow):
         self._build_actions()
 
         session.repo_changed.connect(self._on_repo_changed)
-
-        session.job_applied.connect(self._on_job_applied)
-
         session.error_occurred.connect(self._show_error)
         session.notice_occurred.connect(self._show_notice)
-        session.busy_changed.connect(self._busy_label.setVisible)
-        session.network_changed.connect(self._on_network_changed)
-        session.network_progress_changed.connect(self._network_label.setText)
-        ctx.saver.saved.connect(self._on_saved)  # spec §8.3
 
     # ---- construction -------------------------------------------------
 
@@ -133,8 +122,7 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(actions.settings)
         actions.settings.triggered.connect(self.show_settings)
 
-        actions.discard.triggered.connect(self.discard_selected)
-        actions.discard_lines_requested.connect(self.discard_lines)
+        self.discard_dialogs = DiscardDialogs(self, self.session, actions, self.ctx.prompts)
         self.branch_dialogs = BranchDialogs(self, self.session, actions, self.ctx.prompts)
         repo_menu = self.menuBar().addMenu("&Repository")
         repo_menu.addActions([actions.stage, actions.unstage, actions.discard])
@@ -194,27 +182,10 @@ class MainWindow(QMainWindow):
 
         self.layout_host.apply(state)
         self.setCentralWidget(self.layout_host)
-        self.statusBar().showMessage("No repository open")
-        self._saved_notice = QTimer(self)  # "Saved <path>" stays this long (spec §8.3)
-        self._saved_notice.setSingleShot(True)
-        self._saved_notice.setInterval(SAVED_NOTICE_MS)
-        self._saved_notice.timeout.connect(self._update_status_bar)
-        # Beside the summary, not replacing it.
-        self._busy_label = QLabel("Loading…")
-        self._busy_label.setVisible(self.session.busy)
-        self.statusBar().addPermanentWidget(self._busy_label)
-        # A network command's progress (spec §8), while it runs.
-        self._network_label = plain_label()  # a remote's text (spec §8)
-        self._network_label.setVisible(False)
-        self.statusBar().addPermanentWidget(self._network_label)
+        self.status_bar = WindowStatusBar(self.session, self.ctx.saver, self)
+        self.setStatusBar(self.status_bar)
 
     # ---- behaviour ----------------------------------------------------
-
-    def _on_network_changed(self, command: NetworkCommand | None) -> None:
-        kind = command.kind if command is not None else NetworkKind.FETCH  # hidden then
-        self._network_label.setText({NetworkKind.PULL: "Pulling…",
-                                     NetworkKind.PUSH: "Pushing…"}.get(kind, "Fetching…"))
-        self._network_label.setVisible(command is not None)
 
     def reset_layout(self) -> None:
         self.layout_host.apply(DEFAULT_LAYOUT)
@@ -266,37 +237,6 @@ class MainWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
 
-    def discard_selected(self) -> None:
-        """Discard the unstaged changes of the selected files, once confirmed."""
-        paths = self.ctx.actions.selected(FileSource.WORKTREE)
-
-        if paths and self.confirm_discard(paths):
-            self.session.discard(paths)
-
-    def discard_lines(self, diff: FileDiff, lines: frozenset[tuple[int, int]]) -> None:
-        """Discard chosen lines of a diff from the working tree, once confirmed."""
-        if lines and self.confirm_discard_lines(diff.path, len(lines)):
-            self.session.discard_lines(diff, lines)
-
-    def confirm_discard_lines(self, path: str, count: int) -> bool:
-        lines = "1 changed line" if count == 1 else f"{count:,} changed lines"
-        return self.ctx.prompts.confirm(
-            self, "Discard Lines", f"Discard {lines} of {path}?",
-            "They are removed from the file in the working tree. This can't be undone.",
-            yes="Discard")
-
-    def confirm_discard(self, paths: tuple[str, ...]) -> bool:
-        shown = "\n".join(paths[:_LISTED])
-
-        if len(paths) > _LISTED:
-            shown += f"\n… and {len(paths) - _LISTED:,} more"
-
-        files = "1 file" if len(paths) == 1 else f"{len(paths):,} files"
-        return self.ctx.prompts.confirm(
-            self, "Discard Changes", f"Discard the unstaged changes to {files}?",
-            f"{shown}\n\nThis can't be undone. Staged changes are kept, and new "
-            "(untracked) files are moved to the trash.", yes="Discard")
-
     def open_last_repo(self) -> None:
         """Reopen the last repository, quietly: if it's gone, say so in the status bar
         and keep the setting (its drive may be back next time; spec §6.3). If the user
@@ -305,9 +245,9 @@ class MainWindow(QMainWindow):
 
         if path and not self.session.open(path, report=False):
             if self.session.trust_declined:
-                self.statusBar().showMessage(f"Last repository not opened: {path}")
+                self.status_bar.showMessage(f"Last repository not opened: {path}")
             else:
-                self.statusBar().showMessage(f"Last repository not found: {path}")
+                self.status_bar.showMessage(f"Last repository not found: {path}")
 
     def choose_repo(self) -> None:
         if path := self._ask_for_repo():
@@ -398,53 +338,9 @@ class MainWindow(QMainWindow):
             self._save_last_repo()
             self.ctx.recent.touch(repo)  # every route to opening one (§6.3)
 
-        self._update_status_bar()
 
     def _show_error(self, message: str) -> None:
         self.ctx.prompts.error(self, "Git error", message)
 
     def _show_notice(self, message: str) -> None:
         self.ctx.prompts.tell(self, "RZGit", message)
-
-    def _on_saved(self, path: object, origin: object) -> None:
-        """A save from this window: say so in the status bar for a while (spec §8.3)."""
-        if isinstance(origin, QWidget) and origin.window() is self:
-            self.statusBar().showMessage(f"Saved {path}")
-            self._saved_notice.start()  # then the summary again
-
-    def _on_job_applied(self, parts: Refresh) -> None:
-        if parts & _STATUS_BAR_PARTS:  # once per job (RZG-149)
-            self._update_status_bar()
-
-    def _update_status_bar(self, _value: object = None) -> None:
-        if self._saved_notice.isActive():
-            return  # it comes back when the notice ends
-
-        s = self.session
-
-        if s.repo is None:
-            self.statusBar().showMessage("No repository open")
-            return
-
-        commits = commit_summary(len(s.history), s.history_complete, s.commit_count)
-        count = len(s.status)
-        files = "1 changed file" if count == 1 else f"{count:,} changed files"
-        self.statusBar().showMessage(
-            f"{s.repo.root}  ·  {s.head or 'detached HEAD'}  ·  {commits}  ·  {files}")
-
-
-_LISTED = 10  # files named in the discard confirmation
-# What the status bar shows: the branch, the commits loaded and counted, the changes.
-_STATUS_BAR_PARTS = Refresh.HEAD | Refresh.HISTORY | Refresh.COUNT | Refresh.STATUS
-SAVED_NOTICE_MS = 5000  # how long "Saved <path>" shows in the status bar (spec §8.3)
-
-
-def commit_summary(loaded: int, complete: bool, count: int | None) -> str:
-    """"2,421 commits" from the exact count; until it's known, "500+ commits" (spec §8)."""
-    if count is None:
-        count = loaded
-
-        if not complete:
-            return f"{count:,}+ commits"
-
-    return f"{count:,} commit" + ("" if count == 1 else "s")

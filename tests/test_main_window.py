@@ -24,7 +24,7 @@ from rzgit.ui.layout.layout_model import (
 )
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT
 from rzgit.ui.app_actions import HunkHeaders, StashOp
-from rzgit.ui.main_window import commit_summary
+from rzgit.ui.window_status_bar import commit_summary
 from rzgit.ui.theme.app_theme import DARK_CB_THEME, DARK_THEME, LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
 from rzgit.ui.vscode import VSCode
@@ -156,8 +156,8 @@ class MainWindowTests(unittest.TestCase):
         window.session.open(repo)
         wait_idle(window.session)
 
-        with mock.patch.object(window, "_update_status_bar",
-                               wraps=window._update_status_bar) as update:
+        with mock.patch.object(window.status_bar, "update_summary",
+                               wraps=window.status_bar.update_summary) as update:
             window.session.switch_branch("old")
             wait_idle(window.session)
 
@@ -165,8 +165,8 @@ class MainWindowTests(unittest.TestCase):
         self.assertIn("old", window.statusBar().currentMessage())
         git(repo, "tag", "v1")  # only the refs change: nothing the status bar shows
 
-        with mock.patch.object(window, "_update_status_bar",
-                               wraps=window._update_status_bar) as update:
+        with mock.patch.object(window.status_bar, "update_summary",
+                               wraps=window.status_bar.update_summary) as update:
             window.session.refresh()
             wait_idle(window.session)
 
@@ -258,7 +258,7 @@ class MainWindowTests(unittest.TestCase):
 
     def test_the_status_bar_shows_a_network_commands_progress_while_it_runs(self):
         window = self.start()
-        label = window._network_label
+        label = window.status_bar.network_label
         self.assertFalse(label.isVisibleTo(window))
         command = NetworkCommand(NetworkKind.FETCH)
         window.session.network_changed.emit(command)
@@ -639,14 +639,14 @@ class MainWindowTests(unittest.TestCase):
         wait_idle(window.session)
         diff = Repo(repo).diff("a.txt", DiffSource.WORKTREE)
 
-        with mock.patch.object(window, "confirm_discard_lines", return_value=False) as ask:
+        with mock.patch.object(window.discard_dialogs, "confirm_discard_lines", return_value=False) as ask:
             window.ctx.actions.request_discard_lines(diff, hunk_lines(diff, 0))
             wait_idle(window.session)
 
         ask.assert_called_once_with("a.txt", 2)
         self.assertEqual((repo / "a.txt").read_text(), "a\nB\n")  # declined
 
-        with mock.patch.object(window, "confirm_discard_lines", return_value=True):
+        with mock.patch.object(window.discard_dialogs, "confirm_discard_lines", return_value=True):
             window.ctx.actions.request_discard_lines(diff, hunk_lines(diff, 0))
             wait_idle(window.session)
 
@@ -673,7 +673,7 @@ class MainWindowTests(unittest.TestCase):
         window.ctx.selection.files = (FileSelection("a.txt", FileSource.WORKTREE),
                                       FileSelection("b.txt", FileSource.INDEX))
 
-        with mock.patch.object(window, "confirm_discard", return_value=False) as confirm, \
+        with mock.patch.object(window.discard_dialogs, "confirm_discard", return_value=False) as confirm, \
                 mock.patch.object(window.session, "discard") as discard:
             window.ctx.actions.discard.trigger()
             confirm.assert_called_once_with(("a.txt",))
@@ -686,7 +686,7 @@ class MainWindowTests(unittest.TestCase):
         window = self.start()
         prompts = window.ctx.prompts
         paths = tuple(f"f{n}.txt" for n in range(12))
-        self.assertFalse(window.confirm_discard(paths))
+        self.assertFalse(window.discard_dialogs.confirm_discard(paths))
         [box] = prompts.asked
         # A confirm: Cancel is the default, Discard destructive.
         self.assertEqual((box.kind, box.options["yes"], box.options["destructive"]),
@@ -695,11 +695,11 @@ class MainWindowTests(unittest.TestCase):
         self.assertIn("f9.txt\n… and 2 more", box.info)
         self.assertIn("trash", box.info)
         prompts.answers = [True]
-        self.assertTrue(window.confirm_discard(paths[:1]))
+        self.assertTrue(window.discard_dialogs.confirm_discard(paths[:1]))
 
     def test_the_discard_lines_confirmation_names_the_file(self):
         window = self.start()
-        self.assertFalse(window.confirm_discard_lines("a.txt", 2))
+        self.assertFalse(window.discard_dialogs.confirm_discard_lines("a.txt", 2))
         [box] = window.ctx.prompts.asked
         self.assertEqual((box.kind, box.title, box.text, box.options["yes"]),
                          ("confirm", "Discard Lines", "Discard 2 changed lines of a.txt?",
@@ -805,11 +805,11 @@ class MainWindowTests(unittest.TestCase):
         self.assertEqual(bar.currentMessage(), summary)
         path = saver.save(self.tmp / "out.patch", "x", origin=window.centralWidget())
         self.assertEqual(bar.currentMessage(), f"Saved {path}")
-        window._update_status_bar()  # a refresh meanwhile doesn't replace it
+        window.status_bar.update_summary()  # a refresh meanwhile doesn't replace it
         self.assertEqual(bar.currentMessage(), f"Saved {path}")
-        self.assertEqual(window._saved_notice.interval(), 5000)
-        window._saved_notice.stop()  # as when a single shot fires: no longer active
-        window._saved_notice.timeout.emit()  # the notice ends
+        self.assertEqual(window.status_bar.saved_notice.interval(), 5000)
+        window.status_bar.saved_notice.stop()  # as when a single shot fires: no longer active
+        window.status_bar.saved_notice.timeout.emit()  # the notice ends
         self.assertEqual(bar.currentMessage(), summary)
 
     def test_opened_repo_is_remembered(self):
@@ -828,7 +828,7 @@ class MainWindowTests(unittest.TestCase):
         repo = make_repo(self.tmp / "repo")
         commit_file(repo, "a.txt", "1", "first")
         window = self.start()
-        label = window._busy_label
+        label = window.status_bar.busy_label
         self.assertFalse(label.isVisible())
         window.session.open(repo)
         self.assertTrue(label.isVisible())

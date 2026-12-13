@@ -40,7 +40,7 @@ holds it; a rule with no test says so.
            terminal_launcher)
         → app_actions → panels/ → layout/
         → (branch_dialogs, stash_dialogs, pull_dialogs, push_dialogs, new_worktree_dialog,
-           worktree_dialogs, recent_repos_menu)
+           worktree_dialogs, discard_dialogs, recent_repos_menu, window_status_bar)
         → commit_window → main_window → app_windows
   ↑
  app.py composition root: makes the app-wide objects and AppWindows (§8.1).

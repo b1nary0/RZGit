@@ -24,7 +24,7 @@ UI_LAYERS: tuple[str | tuple[str, ...], ...] = (
      "terminal_launcher"),
     "app_actions", "panels", "layout",
     ("branch_dialogs", "stash_dialogs", "pull_dialogs", "push_dialogs", "new_worktree_dialog",
-     "worktree_dialogs", "recent_repos_menu"),
+     "worktree_dialogs", "discard_dialogs", "recent_repos_menu", "window_status_bar"),
     "commit_window", "main_window", "app_windows",
 )
 UNLISTED = -2  # a ui module with no layer: a violation
