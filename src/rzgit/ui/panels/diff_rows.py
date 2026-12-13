@@ -4,6 +4,12 @@ Plain Python, no Qt: DiffView paints rows by their kind, and these functions
 decide which rows there are, which changed rows pair up, and which of a pair's
 words changed. The whole-file view (RZG-60) also places hunk headers its own
 way and folds long unchanged stretches.
+
+**Long lines** (RZG-125): a line over ``MAX_LINE_CHARS`` shows its start and
+"… (n more characters)", so one minified line can't make the view lay out a
+megabyte. ``raw`` keeps the whole line: Copy takes it (a selection past the cut
+reaches the line's end), and staging and patches read the ``FileDiff``, never
+the rows. Find and word highlights see only what is shown.
 """
 
 from __future__ import annotations
@@ -19,6 +25,7 @@ from rzgit.core.symbol_at import symbol_at
 from rzgit.git.git_models import DiffLine, FileDiff, LineKind
 
 NO_NEWLINE = "\\ No newline at end of file"
+MAX_LINE_CHARS = 10_000  # a longer line shows its start (decided 2026-12-12)
 
 
 class RowKind(StrEnum):
@@ -256,7 +263,11 @@ def fold(rows: Sequence[DiffRow], found: Sequence[Stretch], folded: Collection[F
 
 
 def _rows(line: DiffLine, hunk: int, index: int) -> list[DiffRow]:
-    text = line.text.translate(_VISIBLE)
+    text = line.text[:MAX_LINE_CHARS].translate(_VISIBLE)
+
+    if len(line.text) > MAX_LINE_CHARS:
+        text += f"… ({len(line.text) - MAX_LINE_CHARS:,} more characters)"
+
     row = DiffRow(kind=_KINDS[line.kind], text=text, old_no=line.old_no, new_no=line.new_no,
                   hunk=hunk, line=index, raw=None if text == line.text else line.text)
     return [row, _NOTE] if line.no_newline else [row]
@@ -338,7 +349,7 @@ def copy_text(rows: Sequence[DiffRow], start: TextPos, end: TextPos) -> str:
         if row.kind is RowKind.FOLD:
             return _hidden_text(row) if start.col < end.col else ""
 
-        return _raw(row)[start.col:end.col]
+        return _raw_part(row, start.col, end.col)
 
     touched = touched_rows(rows, start, end)
     parts: list[str] = []
@@ -353,15 +364,28 @@ def copy_text(rows: Sequence[DiffRow], start: TextPos, end: TextPos) -> str:
             parts.append(_hidden_text(row) if n in touched else "")
             continue
 
-        text = _raw(row)
-        parts.append(text[start.col if n == start.row else 0:
-                          end.col if n == end.row else len(text)])
+        parts.append(_raw_part(row, start.col if n == start.row else 0,
+                               end.col if n == end.row else None))
 
     return "\n".join(parts)
 
 
 def _raw(row: DiffRow) -> str:
     return row.raw if row.raw is not None else row.text
+
+
+def _raw_part(row: DiffRow, start: int, end: int | None) -> str:
+    """What columns ``start`` to ``end`` (None: the row's end) of ``row`` copy. On a
+    line cut for display, a column past the cut is the line's end."""
+    raw = _raw(row)
+
+    if end is None:
+        end = len(raw)
+
+    if len(raw) > MAX_LINE_CHARS:
+        start, end = (col if col <= MAX_LINE_CHARS else len(raw) for col in (start, end))
+
+    return raw[start:end]
 
 
 def _hidden_text(row: DiffRow) -> str:

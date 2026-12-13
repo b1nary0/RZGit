@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import codecs
 import io
+import os
+import selectors
 import subprocess
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from pathlib import Path
@@ -73,15 +75,68 @@ def run(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str, str],
     its output, if stderr says nothing)."""
     proc = start(cwd, args, env=env, input=input is not None)
     out, err = proc.communicate(input)
+    _check(args, proc.returncode, out, err, ok_codes)
+    return out
 
-    if proc.returncode not in ok_codes:
+
+def run_limited(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str, str],
+                limit: int, ok_codes: Collection[int] = (0,)) -> bytes | None:
+    """As ``run``, or None once git's output passes ``limit`` bytes: then reading
+    stops and git is killed, so a huge output (a text file just under git's 512 MiB
+    binary threshold) never sits in memory (RZG-125). stdout and stderr are read
+    together, so git can't wait on a full stderr pipe."""
+    proc = start(cwd, args, env=env)
+    assert proc.stdout is not None and proc.stderr is not None  # start() pipes both
+    out: list[bytes] = []
+    err: list[bytes] = []
+    size = err_size = 0
+
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(proc.stdout, selectors.EVENT_READ, out)
+            selector.register(proc.stderr, selectors.EVENT_READ, err)
+
+            while selector.get_map():
+                for key, _events in selector.select():
+                    chunk = os.read(key.fd, 1 << 16)
+
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                    elif key.data is out:
+                        size += len(chunk)
+
+                        if size > limit:
+                            return None
+
+                        out.append(chunk)
+                    elif err_size < _ERR_KEPT:  # the rest is read and dropped
+                        err_size += len(chunk)
+                        err.append(chunk)
+
+        _check(args, proc.wait(), b"".join(out), b"".join(err), ok_codes)
+        return b"".join(out)
+    finally:
+        if proc.poll() is None:  # stopped at the limit
+            proc.kill()
+            proc.wait()
+
+        proc.stdout.close()
+        proc.stderr.close()
+
+
+_ERR_KEPT = 4 * MESSAGE_LIMIT  # bytes of stderr kept: more than an error shows
+
+
+def _check(args: Sequence[str], returncode: int, out: bytes, err: bytes,
+           ok_codes: Collection[int]) -> None:
+    """Raise GitError for an exit code not in ``ok_codes``, with git's error (or its
+    output, if stderr says nothing)."""
+    if returncode not in ok_codes:
         message = (display_text(decode(err), MESSAGE_LIMIT).strip()
                    # Some failures (a hook, "nothing to commit") explain themselves on stdout.
                    or display_text(decode(out), MESSAGE_LIMIT).strip()
                    or f"git {' '.join(args)} failed")
-        raise GitError(message, proc.returncode)
-
-    return out
+        raise GitError(message, returncode)
 
 
 def stream_records(proc: subprocess.Popen[bytes], size: int) -> Iterator[list[str]]:

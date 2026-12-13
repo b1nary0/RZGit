@@ -173,7 +173,8 @@ class FileDiff:
     old_path: str | None = None  # set for a rename or copy
     binary: bool = False
     too_large: bool = False  # over the size limit: not parsed, no hunks
-    line_count: int = 0  # lines of git's output; set even when too_large
+    # Lines of git's output, even when too_large; None when reading stopped at the size limit.
+    line_count: int | None = 0
     new_mode: str | None = None  # an added file's mode ("100644"), from git's header
     deleted_mode: str | None = None  # a deleted file's mode
     # git's output's digest (``output_digest``): the next read skips the parse when it's

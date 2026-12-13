@@ -4,17 +4,21 @@
 import io
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from rzgit.git import git_runner
 from rzgit.git.git_runner import (
     MESSAGE_LIMIT,
     GitError,
     decode,
     display_text,
     run,
+    run_limited,
     start,
     stream_decoder,
     stream_records,
@@ -108,6 +112,56 @@ class StartTests(unittest.TestCase):
         out = run(self.tmp, ("config", "--file", "none", "--get", "a.b"), env=ENV,
                   ok_codes=(0, 1))
         self.assertEqual(out, b"")
+
+
+class RunLimitedTests(unittest.TestCase):
+    """Reading stops at the limit and git is killed (RZG-125)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        run(self.tmp, ("init", "-q"), env=ENV)
+        big = Path(self.tmp) / "big"
+        big.write_bytes((b"x" * 99 + b"\n") * 50_000)  # 5 MB
+        self.blob = run(self.tmp, ("hash-object", "-w", "big"), env=ENV).decode().strip()
+        self.started = []
+        real = git_runner.start
+
+        def start_and_keep(*args, **kwargs):
+            proc = real(*args, **kwargs)
+            self.started.append(proc)
+            return proc
+
+        patch = mock.patch.object(git_runner, "start", start_and_keep)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_under_the_limit_the_whole_output(self):
+        args = ("cat-file", "blob", self.blob)
+        self.assertEqual(run_limited(self.tmp, args, env=ENV, limit=5_000_000),
+                         run(self.tmp, args, env=ENV))
+
+    def test_over_the_limit_none_and_git_is_killed(self):
+        out = run_limited(self.tmp, ("cat-file", "blob", self.blob), env=ENV, limit=100_000)
+        self.assertIsNone(out)
+        proc, = self.started
+        self.assertEqual(proc.returncode, -signal.SIGKILL)  # killed mid-write, and reaped
+        self.assertTrue(proc.stdout.closed and proc.stderr.closed)
+
+    def test_a_long_error_cant_stall_it(self):
+        # 200 KB of stderr fills its pipe: read only stdout, and git would wait for ever.
+        paths = [f"missing-{n}" for n in range(3000)]
+
+        with self.assertRaises(GitError) as caught:
+            run_limited(self.tmp, ("ls-files", "--error-unmatch", *paths), env=ENV, limit=1000)
+
+        self.assertEqual(caught.exception.returncode, 1)
+        self.assertTrue(str(caught.exception).startswith("error: pathspec 'missing-0'"))
+        self.assertLessEqual(len(str(caught.exception)), MESSAGE_LIMIT)
+
+    def test_ok_codes(self):
+        args = ("config", "--file", "none", "--get", "a.b")
+        self.assertEqual(run_limited(self.tmp, args, env=ENV, limit=10, ok_codes=(0, 1)), b"")
 
 
 class DecodingTests(unittest.TestCase):

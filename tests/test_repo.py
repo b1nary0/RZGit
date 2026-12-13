@@ -333,9 +333,34 @@ class RepoDiffTests(unittest.TestCase):
         diff = self.repo.diff("a.txt", DiffSource.WORKTREE, max_lines=50)
         self.assertTrue(diff.too_large)
         self.assertEqual(diff.hunks, ())
-        self.assertGreater(diff.line_count, 100)
-        self.assertTrue(self.repo.diff("a.txt", DiffSource.WORKTREE, max_bytes=100).too_large)
+        self.assertGreater(diff.line_count, 100)  # read whole: counted
+        over_size = self.repo.diff("a.txt", DiffSource.WORKTREE, max_bytes=100)
+        self.assertEqual((over_size.too_large, over_size.line_count), (True, None))  # stopped
         self.assertFalse(self.repo.diff("a.txt", DiffSource.WORKTREE, max_lines=1000).too_large)
+
+    def test_reading_stops_at_the_size_limit(self):
+        # A large text file isn't read whole before "too large" (RZG-125).
+        self.write("big.txt", "line\n" * 1_000_000)  # 5 MB, untracked
+
+        with mock.patch.object(repo_module, "run_git_limited",
+                               wraps=repo_module.run_git_limited) as limited:
+            diff = self.repo.diff("big.txt", DiffSource.UNTRACKED, max_bytes=1_000_000)
+
+        self.assertEqual((diff.too_large, diff.line_count, diff.hunks), (True, None, ()))
+        self.assertEqual(limited.call_args.kwargs["limit"], 1_000_000)
+        self.assertGreater(len(self.repo.diff("big.txt", DiffSource.UNTRACKED).hunks), 0)
+
+    def test_the_size_limit_holds_when_the_diff_is_compared(self):
+        # RZG-160 skips the parse when git's output is unchanged: the limit comes first.
+        self.write("big.txt", "line\n")
+        first = self.repo.diff("big.txt", DiffSource.UNTRACKED, max_bytes=1_000_000)
+        self.write("big.txt", "line\n" * 1_000_000)
+        again = self.repo.diff("big.txt", DiffSource.UNTRACKED, max_bytes=1_000_000,
+                               unchanged_if=first.digest)
+        self.assertEqual((again.too_large, again.line_count), (True, None))
+        third = self.repo.diff("big.txt", DiffSource.UNTRACKED, max_bytes=1_000_000,
+                               unchanged_if=again.digest)  # a stopped read has no digest
+        self.assertEqual((third.too_large, third.line_count), (True, None))
 
     def test_git_failure_raises(self):
         with self.assertRaises(GitError):

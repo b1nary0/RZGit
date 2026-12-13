@@ -441,9 +441,14 @@ runs as you type, highlights every match, and shows a count such as "1 of 4".
 - Press Esc or click **×** to close the find bar.
 
 **Large diffs.** A diff longer than the limit in the *Diff* settings shows "Large diff"
-with a **Show Anyway** button, so a huge file doesn't slow the app down by accident. When
-the whole file is too large, **Show Changes Only** turns Show Whole File off. Binary files
-show "Binary file" instead of a diff.
+with a **Show Anyway** button, so a huge file doesn't slow the app down by accident. A
+diff over 1 MB says "Large diff (over 1 MB)": RZGit stops reading it there, without
+counting its lines. When the whole file is too large, **Show Changes Only** turns Show
+Whole File off. Binary files show "Binary file" instead of a diff.
+
+**Very long lines.** A line longer than 10,000 characters, such as a minified script on
+one line, shows its first 10,000 and "… (n more characters)". Copy, staging, discarding
+and patches still use the whole line. Find searches only the part that is shown.
 
 ## Commit Details and Commit Files
 

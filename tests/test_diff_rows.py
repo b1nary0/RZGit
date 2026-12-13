@@ -2,6 +2,7 @@ import unittest
 
 from rzgit.git.git_models import DiffLine, FileDiff, Hunk, LineKind
 from rzgit.ui.panels.diff_rows import (
+    MAX_LINE_CHARS,
     NO_NEWLINE,
     WORD_MAX_LENGTH,
     DiffRow,
@@ -255,6 +256,38 @@ class WholeRowsTests(unittest.TestCase):
         self.assertEqual([n for n, r in enumerate(a) if r.kind is K.FOLD],
                          [n for n, r in enumerate(b) if r.kind is K.FOLD])
         self.assertEqual((marks_a, marks_b), ({}, {}))
+
+
+class LongLineTests(unittest.TestCase):
+    """A line over MAX_LINE_CHARS shows its start; Copy takes all of it (RZG-125)."""
+
+    LONG = "\r" + "x" * (MAX_LINE_CHARS + 14_999)  # 25,000 characters, a CR first
+    DIFF = FileDiff("f", (Hunk("@@ -1 +1,2 @@", 1, 1, (
+        DiffLine(R, 1, None, "a" * MAX_LINE_CHARS),  # at the cap: as it is
+        DiffLine(A, None, 1, LONG),
+        DiffLine(A, None, 2, "end"),
+    )),))
+
+    def test_its_start_and_how_much_more(self):
+        rows = unified_rows(self.DIFF)
+        self.assertEqual(rows[2].text,
+                         "␍" + "x" * (MAX_LINE_CHARS - 1) + "… (15,000 more characters)")
+        self.assertEqual(rows[2].raw, self.LONG)
+        self.assertEqual((rows[1].text, rows[1].raw), ("a" * MAX_LINE_CHARS, None))
+        _left, right = split_rows(self.DIFF)
+        self.assertEqual(right[1].text, rows[2].text)
+
+    def test_copy_takes_the_whole_line(self):
+        rows = unified_rows(self.DIFF)
+        shown = len(rows[2].text)
+        self.assertEqual(copy_text(rows, TextPos(2, 0), TextPos(2, shown)), self.LONG)
+        self.assertEqual(copy_text(rows, TextPos(1, 0), TextPos(3, 3)),
+                         "\n".join(["a" * MAX_LINE_CHARS, self.LONG, "end"]))
+        self.assertEqual(copy_text(rows, TextPos(2, MAX_LINE_CHARS + 3), TextPos(3, 1)), "\ne")
+        # Within the shown start: those characters.
+        self.assertEqual(copy_text(rows, TextPos(2, 0), TextPos(2, 3)), "\rxx")
+        self.assertEqual(copy_text(rows, TextPos(2, 10), TextPos(2, MAX_LINE_CHARS + 5)),
+                         self.LONG[10:])
 
 
 class CopyTextTests(unittest.TestCase):

@@ -14,6 +14,7 @@ from rzgit.ui.app_actions import HunkHeaders
 from rzgit.ui.panels import diff_panel
 from rzgit.ui.panels.diff_panel import DiffPanel
 from rzgit.ui.panels.diff_rows import (
+    MAX_LINE_CHARS,
     RowKind,
     TextPos,
     new_line_at,
@@ -205,6 +206,18 @@ class DiffPanelTests(unittest.TestCase):
         self.select(FileSelection("b.txt", FileSource.INDEX))  # nothing staged
         self.assertEqual(self.panel._message.text(), diff_panel.NO_CHANGES)
 
+    def test_a_diff_over_the_size_limit_says_so(self):
+        # Reading stopped at DIFF_MAX_BYTES, so the lines weren't counted (RZG-125).
+        (self.repo / "big.txt").write_text("line\n" * 300_000)  # 1.5 MB
+        self.session.refresh()
+        wait_idle(self.session)
+        self.select(FileSelection("big.txt", FileSource.WORKTREE))  # untracked
+        self.assertEqual(self.panel._message.text(), "Large diff (over 1 MB).")
+        self.assertFalse(self.panel._show_anyway.isHidden())
+        self.panel._show_anyway.click()
+        wait_idle(self.session)
+        self.assertEqual(self.page(), "unified")
+
     def test_large_diff_can_be_shown_anyway(self):
         self.ctx.prefs.set(diff_panel.LARGE_DIFF, 50)  # the setting (spec §8.2)
         self.select(A)
@@ -371,6 +384,20 @@ class DiffPanelHunkTests(unittest.TestCase):
         self.trigger(self.menu(view, added), "Stage Selected Lines")
         # Only "+ FIVE": the unselected "- line 5" stays, and FIVE follows it.
         self.assertIn("line 4\nline 5\nFIVE\nline 6\n", self.index("a.txt"))
+
+    def test_a_line_cut_for_display_is_staged_whole(self):
+        # The view shows its start; staging reads the FileDiff, all of it (RZG-125).
+        long = "x" * (MAX_LINE_CHARS * 3)
+        commit_file(self.repo, "long.txt", "short\n", "second")
+        (self.repo / "long.txt").write_text(long + "\n")
+        self.session.refresh()
+        wait_idle(self.session)
+        self.select("long.txt")
+        view = self.panel._unified
+        added = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.ADDED)
+        self.assertTrue(view.rows[added].text.endswith("… (20,000 more characters)"))
+        self.trigger(self.menu(view, added), "Stage Hunk")
+        self.assertEqual(self.index("long.txt"), long + "\n")
 
     def test_unstage_from_a_staged_diff(self):
         git(self.repo, "add", "a.txt")

@@ -75,6 +75,7 @@ from rzgit.git.git_runner import (  # GitError and the decoding: re-exported (RZ
     decode,
     display_text as display_text,
     run,
+    run_limited,
     start,
     stream_records,
 )
@@ -344,6 +345,13 @@ def run_git_bytes(cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,),
     """git's output exactly as written, e.g. a diff whose CRLF line ends matter.
     ``stdin_bytes`` is written to git's stdin as it is."""
     return run(cwd, args, env=_git_env(args, fsmonitor), ok_codes=ok_codes, input=stdin_bytes)
+
+
+def run_git_limited(cwd: str | Path, *args: str, limit: int, ok_codes: Collection[int] = (0,),
+                    fsmonitor: str = "false") -> bytes | None:
+    """``run_git_bytes``, or None once the output passes ``limit`` bytes (git is
+    killed then: ``git_runner.run_limited``)."""
+    return run_limited(cwd, args, env=_git_env(args, fsmonitor), limit=limit, ok_codes=ok_codes)
 
 
 def _search_record(fields: list[str]) -> tuple[Commit, str, str, str]:
@@ -980,9 +988,11 @@ class Repo:
         ``commit`` is needed for ``DiffSource.COMMIT``. ``old_path`` (a staged
         or committed rename's source) lets git show the change as a rename.
         Output over ``max_bytes`` or ``max_lines`` isn't parsed: the result
-        is ``too_large`` and has no hunks. ``context``: lines of context around
-        each change (git's default, 3, when None). The result's ``digest`` is
-        git's output's; None comes back, unparsed, when that is ``unchanged_if`` (RZG-160).
+        is ``too_large`` and has no hunks. Reading stops at ``max_bytes`` (git is
+        killed), and then ``line_count`` is None, before any comparing (RZG-125).
+        ``context``: lines of context around each change (git's default, 3, when
+        None). The result's ``digest`` is git's output's; None comes back, unparsed,
+        when that is ``unchanged_if`` (RZG-160).
         """
         paths = (old_path, path) if old_path else (path,)
         ok_codes: tuple[int, ...] = (0,)
@@ -1007,7 +1017,18 @@ class Repo:
                 raise ValueError(f"not a diff source: {source!r}")
 
         # A path means itself: a tracked "*" doesn't diff every file (RZG-126).
-        raw = self.git_bytes("--literal-pathspecs", *args, ok_codes=ok_codes)
+        args = ["--literal-pathspecs", *args]
+
+        if max_bytes is None:
+            raw = self.git_bytes(*args, ok_codes=ok_codes)
+        else:  # stop reading at the limit: no huge output in memory (RZG-125)
+            limited = run_git_limited(self.root, *args, limit=max_bytes, ok_codes=ok_codes,
+                                      fsmonitor=self.fsmonitor)
+
+            if limited is None:
+                return FileDiff(path, too_large=True, line_count=None)
+
+            raw = limited
 
         if source is DiffSource.UNTRACKED and not raw:
             # Exit code 1 also means "can't read it"; a readable file always has a header.

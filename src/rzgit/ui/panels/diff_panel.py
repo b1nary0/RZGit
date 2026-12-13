@@ -49,7 +49,7 @@ from PySide6.QtWidgets import (
 )
 
 from rzgit.core.diff_patch import Line, all_lines, can_patch, copy_patch, hunk_lines
-from rzgit.core.diff_request import DIFF_MAX_LINES, GIT_CONTEXT
+from rzgit.core.diff_request import DIFF_MAX_BYTES, DIFF_MAX_LINES, GIT_CONTEXT
 from rzgit.core.preferences import Setting, declare
 from rzgit.core.selection import FileSelection, FileSource
 from rzgit.git.git_models import FileDiff, LineKind
@@ -87,6 +87,8 @@ NOTHING_SELECTED = "Select a file to see its diff."
 NO_CHANGES = "No changes to show."
 BINARY = "Binary file: there's no text diff to show."
 UNREADABLE = "Couldn't read this diff."
+# Reading stopped at the size limit, so the lines weren't all counted (RZG-125).
+OVER_SIZE = f"Large diff (over {DIFF_MAX_BYTES / 1_000_000:g} MB)."
 LOADING = "Loading…"
 COPY_PATCH_KEYS = "Ctrl+Shift+C"  # Copy Selected Lines as Patch
 _SOURCES = MappingProxyType({FileSource.WORKTREE: "Unstaged", FileSource.INDEX: "Staged"})
@@ -425,8 +427,9 @@ class DiffPanel(Panel):
         elif diff.binary:
             self._show_message(BINARY)
         elif diff.too_large:
-            self._show_message(f"Large diff ({diff.line_count:,} lines).", show_anyway=True,
-                               changes_only=whole)
+            large = (OVER_SIZE if diff.line_count is None
+                     else f"Large diff ({diff.line_count:,} lines).")
+            self._show_message(large, show_anyway=True, changes_only=whole)
         elif not diff.hunks:
             self._show_message(NO_CHANGES)
         else:

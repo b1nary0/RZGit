@@ -540,6 +540,7 @@ The design keeps the known hot spots cheap:
 | Rebuilding on every refresh | granular signals, emitted only on change (§4.1) |
 | Large histories | a Qt model that makes nothing per row, pages from HEAD, graph rows built in idle slices, `CommitIndex` lookups (§4.1) |
 | Layout changes recreating panels | panel reuse in `LayoutHost.apply` (§6.2) |
+| Huge diffs | reading stops at `DIFF_MAX_BYTES` and git is killed (`run_limited`); a line over `MAX_LINE_CHARS` shows only its start (`diff_rows.py`) |
 | Restyling | one app-wide stylesheet (§7.3) |
 | Refresh storms from the watcher | merged changes, ignored files filtered, polling past a folder cap (§4.3) |
 
