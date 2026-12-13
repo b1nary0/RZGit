@@ -1,4 +1,12 @@
-"""Built-in layouts, and choosing the layout to start with (spec §6.1, §6.3)."""
+"""Built-in layouts, and choosing the layout to start with (spec §6.1, §6.3).
+
+Every preset shows every panel, with Controls alone in its area and ``MAIN`` in
+the Main pane: History and Diff as tabs, Commit Details below them. Staged
+Files, Commit and Commit Files sit directly below Unstaged Files, and Commit is
+the bottom panel of its column (RZG-93): only Commit Files is below it, at size
+0, since it only ever stands in for the working tree's panels. A panel's
+default area is the one it has in ``DEFAULT_LAYOUT``; panels don't declare one.
+"""
 
 from __future__ import annotations
 

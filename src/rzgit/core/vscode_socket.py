@@ -4,6 +4,13 @@ Each VS Code window's extension listens on a Unix socket named after its
 workspace (``VSCodeTarget.target``). The extension's ``socketPath`` computes the
 same path: keep the two in step (tests/test_vscode_extension.py runs both).
 One JSON line goes each way. Plain Python.
+
+The path is ``<base>/vscode-<h>.sock``: ``<base>`` is ``$XDG_RUNTIME_DIR/rzgit``
+(else ``<tmp>/rzgit-<uid>``), made ``0700`` so no other user can connect, and
+``<h>`` the first 16 hex digits of the SHA-256 of the target. RZGit sends
+``{"cmd": "definition", "symbol", "file", "line", "col"}`` (``col`` in UTF-16
+units, 1-based); the extension accepts nothing else, and no file outside its
+workspace folders.
 """
 
 from __future__ import annotations

@@ -1,4 +1,10 @@
-"""MessageBox: every message box of the app, plain text (spec §8, RZG-121)."""
+"""MessageBox: every message box of the app, plain text (spec §8, RZG-121).
+
+Rich text would load ``<img src=/dev/zero>`` (a crash), make links that open, or
+hide words in a confirmation, and QMessageBox's static calls can't be made plain.
+``exec`` frees the box afterwards (RZG-134); ``error`` shows a long error's last
+20 lines, with the whole text in Show Details.
+"""
 
 from __future__ import annotations
 

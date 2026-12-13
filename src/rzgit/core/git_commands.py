@@ -5,6 +5,62 @@ command depends on the status it reads it itself, so a stale status in the
 window can't make it act on the wrong file. No Qt objects besides QFile.
 A command that worked, but not quite as asked, returns a notice; a pull that
 found its branch diverged returns ``PullDiverged``.
+
+It reads only what a command needs, not a full status (the job's reload reads
+that anyway): Unstage reads ``status(untracked="no")`` (renames paired as on
+screen); Discard and the line commands read ``untracked_among(paths)``, not
+"missing from the index" (a file deleted since the diff was read isn't there
+either); Apply and Pop's clean check reads ``status(untracked="normal")``.
+
+**Files and lines.** Discard restores the worktree from the index, so staged
+work is kept; untracked files go to the trash, never deleted (no trash is an
+error). Lines and hunks apply a ``diff_patch`` patch with ``git apply`` on stdin:
+``--cached`` to stage, ``--cached --reverse`` to unstage, ``--reverse`` to
+discard. Unstaging lines that leave a new file empty takes it out of the index
+(untracked again, as it was). An untracked file's lines can't be discarded.
+
+**Commit and Amend** pass the message on stdin with ``--cleanup=whitespace``, not
+``strip``: the message box has no template, so a ``#`` line is the user's text.
+Hooks run as in a terminal; a failing hook is a failed command. Amend keeps the
+author, the author date and a merge's parents.
+
+**Branch names go to git exactly** (a fetched tag can share a branch's name, and
+a clone can make a branch starting with ``-``): a name git takes as a name comes
+after ``--end-of-options``; one it takes as a revision (Merge, Rebase's onto)
+goes as ``refs/heads/<name>``; a start point goes as ``refs/heads/<start>`` when
+that branch exists, else as given. Merge's message is git's usual one, from
+``fmt-merge-msg`` with the exact name (``git merge refs/heads/x`` alone would say
+"Merge branch 'refs/heads/x'"). Delete uses ``-d`` unless forced, so git refuses
+an unmerged branch and a stale ``merged`` can't lose work.
+
+**Never left mid-way.** A Merge or Rebase (Pull's too) that fails with one in
+progress is aborted, and the error says so (without git's "resolve and continue"
+hints: the app has no conflict view). Switch with ``stash`` stashes everything
+first and pops it back if the switch fails; whether a stash was made is read from
+``refs/stash`` before and after ("nothing to stash" isn't an error).
+
+**Pull** checks first and changes nothing if they fail: the current branch is
+still the one fetched; behind by 0 is done, silently. FF_ONLY is the first try;
+a diverged branch returns ``PullDiverged`` with the rebase default
+(``branch.<name>.rebase``, else ``pull.rebase``: any value but ``false`` means
+Rebase; ``pull.ff`` isn't read, so a diverged branch always asks). With
+``stash``, the changes are stashed only once the checks pass, popped back if the
+integration fails, and put back as Pop does after it worked; if that fails, the
+pull stays and a notice names the stash.
+
+**Stashes** are named by sha, not ``stash@{n}`` (which moves when a stash is
+made); the worker finds the current ref. Apply and Pop need a clean working tree,
+so there is always a state to go back to. ``git stash apply --index`` (not ``-q``,
+which hides the ``CONFLICT`` lines); if it fails, the worker rolls back
+(``reset --hard`` and a ``clean`` of only the stash's untracked files) and tries
+without ``--index``: that working is a notice (staged changes came back
+unstaged); failing too rolls back again, and the stash is kept. Pop drops only a
+stash that applied. Nothing to stash is a notice.
+
+**Worktrees** run in this window's worktree and reload BRANCHES (the list is the
+WorktreeReader's). Git's own refusals protect work: a branch checked out
+elsewhere, a non-empty folder, a worktree with changes (without ``force``), a
+locked one.
 """
 
 from __future__ import annotations

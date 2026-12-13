@@ -1,6 +1,12 @@
 """Saving files: one atomic write, and the last folder of each kind of save (spec §8.3).
 
 No widgets: ``ui/save_dialog.py`` asks where to save and says if it failed.
+
+A write goes to a temp file beside the target, synced, then ``os.replace``: a
+failure leaves the target as it was and no temp file behind. A ``str`` is written
+as UTF-8 exactly, CRs too. A symlink is followed (SaveDialog asks first); an
+existing file keeps its permissions. A remembered folder that no longer exists is
+forgotten.
 """
 
 from __future__ import annotations

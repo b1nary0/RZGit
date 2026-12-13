@@ -4,6 +4,11 @@ Packs ``assets/vscode`` into a .vsix (``build_vsix``) in a temporary folder and
 runs ``<VS Code command> --install-extension <file> --force`` in the background,
 then says whether it worked. Settings → Tools has a button for it (declared
 here), and VSCodeDefinition offers it when F12 finds no extension.
+
+The extension declares ``untrustedWorkspaces: supported`` (it only reads its own
+workspace's files and asks VS Code's providers), so it runs in Restricted Mode
+too. The ``code`` RZGit starts must use the user's VS Code profile: another
+``XDG_CONFIG_HOME`` starts a separate VS Code without the extension.
 """
 
 from __future__ import annotations

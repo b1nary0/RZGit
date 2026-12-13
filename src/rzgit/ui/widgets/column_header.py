@@ -14,7 +14,10 @@ user gives the other columns are kept, and saved per panel in
 ``ColumnPrefs``. Double-clicking a separator fits its column again; **Reset
 Column Widths** fits them all. Qt's own resizing is off (``Fixed``): this
 class does the dragging, the cursor and the fitting. Right-clicking the
-labels also shows or hides columns (the main one is always shown).
+labels also shows or hides columns (the main one is always shown); a panel
+can name columns hidden at first (``hidden_by_default``), until the user changes
+any of its columns. A column's size hint is the whole label's (and room for the
+sort arrow), so fitting never shortens a label.
 
 Sorting (RZG-43): the labels a panel's ``SortMenu`` names are clickable
 (``set_sortable``; a click emits ``sort_clicked``), and the sorted one shows

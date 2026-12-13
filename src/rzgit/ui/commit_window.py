@@ -7,6 +7,12 @@ RepoSession, which reads only what its panels ask for, its own Selection, set to
 the commit once, and its own AppActions, so choosing a file here never reaches
 the main window. The rest of its context is the main window's, its VS Code service
 too. Commit Files above Commit Details, and Diff, in a fixed layout.
+
+One per commit per main window; the layout isn't saved, the geometry is
+(``commit_window_geometry``). With no history loaded, parents are plain SHAs, so
+the commit shown never changes. When the main window's history (or stashes) no
+longer has it, the window keeps showing it (git still has the objects) and the
+title ends "(no longer in history)", by ``CommitPresence``, Selection's rule.
 """
 
 from __future__ import annotations

@@ -1,10 +1,27 @@
-"""The theme model (spec §7.1): the only place colours, fonts and metrics live."""
+"""The theme model (spec §7.1): the only place colours, fonts and metrics live.
+
+Typed, frozen fields instead of a dict: a typo fails at import, and a theme can't
+be half-changed. ``LIGHT_THEME`` and ``DARK_THEME`` each set every token; neither
+derives from the other. Each git status has its own field even where a theme gives
+two the same colour, so another theme can tell them apart. A colour is always a
+token; a size becomes a ``ThemeMetrics`` field only when it's used in more than one
+place or another theme would plausibly change it. A font kind's size of None means
+``default_point_size``.
+
+The colour-blind variants replace only the tokens that tell kinds apart
+(statuses, graph lanes, diff added and removed, line buttons, Push's count,
+warning) with one blue-and-orange palette (Okabe–Ito). The minimum contrasts and
+ΔE distances each token must keep, under simulated colour vision too, are
+``tests/test_app_theme.py``'s. The upstream counts are a blue and a violet, not
+the diff's green and red, which read as added and deleted.
+"""
 
 from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass, field
 from enum import StrEnum
+from types import MappingProxyType
 
 from PySide6.QtGui import QColor, QFont, QPalette
 
@@ -99,7 +116,7 @@ class StatusColors:
         return getattr(self, attr) if attr else None
 
 
-_STATUS_CODES = {
+_STATUS_CODES = MappingProxyType({
     "M": "modified",
     "A": "added",
     "D": "deleted",
@@ -108,7 +125,7 @@ _STATUS_CODES = {
     "T": "type_changed",
     "U": "conflict",
     "?": "untracked",
-}
+})
 
 
 @dataclass(frozen=True)

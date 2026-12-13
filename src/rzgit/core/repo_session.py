@@ -4,17 +4,81 @@ RepoSession is the single owner of "the open repository". It pushes each kind
 of data to whoever listens through its own signal, emitted only when the value
 changes. Git runs on one worker thread, one job at a time; signals are emitted
 on the main thread.
+
+**Opening and closing.** A failed ``open()`` leaves the current repository open.
+A successful one forgets the stored values first, so every signal fires for the
+new repository even when its data equals the old one's, ``repo_changed`` first.
+``close()`` sends ``repo_changed(None)``, then empty data. Both drop the commands
+that haven't run (they were for the repository that was open), cancel a network
+command and stop a search.
+
+**A job** merges the refreshes asked for while it waits, runs its commands, then
+loads its parts and emits them in ``_PARTS`` order. It stops at the first part
+that fails and sends one error: parts already loaded keep their new values, the
+rest their old ones. Results of a repository closed or replaced meanwhile are
+dropped (``_generation``).
+
+**Parts:**
+- HEAD is two values read in one process: ``head_changed`` and
+  ``head_sha_changed`` each fire only for their own change (a commit fires only the
+  sha; a switch between two branches at one commit only the name). The job keeps
+  the sha, so HISTORY and COUNT don't resolve HEAD again.
+- History loads in pages of ``HISTORY_PAGE``, asking git for one commit more than
+  it keeps, to know whether it reached the end. **Paging relies on HEAD:** while
+  HEAD is the newest loaded commit, a refresh runs no ``git log`` and a page
+  continues where the last ended; when HEAD moved, the job reloads, so ``--skip``
+  never repeats or misses commits. A reload keeps everything down to the oldest
+  commit loaded before (or as many whole pages, if it is gone), so scrolling and
+  the selection survive new commits. A page's tuple starts with the very same
+  objects as before, so a listener can tell it's an append. ``history_index`` is
+  brought up to date just before ``history_changed``.
+- The commit count never runs in the same job as HISTORY (the first page isn't
+  delayed by the walk), and is counted once per HEAD: the job carries the sha of
+  the last count. ``refresh(recount=True)`` drops it, and the ``--merged`` key:
+  replace refs and shallow grafts change both without moving HEAD.
+- REFS load with every job that loads BRANCHES or HISTORY, so whatever moves a ref
+  reads them again. They don't come from ``git log``'s ``%D``: History runs no
+  ``git log`` while HEAD hasn't moved, so a new tag would never show.
+- LAST_COMMIT isn't in ``Refresh.ALL``: only Amend's ``refresh(LAST_COMMIT)``
+  reads it, never the watcher.
+- Worktrees aren't a part: each window's WorktreeReader reads them (§4.4).
+
+**Asked-for targets** (the diff, a commit's files, its details): a request makes
+the target current, queues it on the same worker (so it is never read between two
+parts of a refresh), and its result is emitted after the job's parts, only when it
+differs. A newer request, ``open()`` and ``close()`` make older results stale;
+``None`` clears the target. The diff is read again by every job that loads
+STATUS (a worktree or index target); a commit's files never change, so they
+aren't; its details are read again when a job's REFS or HEAD came out different
+(``%D`` names both). A target whose job failed before it is queued again by
+itself. A selection asks for a commit's files and details one after the other,
+so those requests start their job from a zero-delay timer and share it (one
+``git show``).
+
+**Commands** go on the same worker as loads, so they never overlap and run in
+the order asked for. Each adds the parts it changes to its job, which loads them
+after the commands (and the diff target with them). A failing command sends its
+error and the job skips the commands after it, but still loads its parts, so the
+window shows what really happened. ``command_finished(command, ok)`` goes out for
+each, after the parts, the error and any notice: the object is the one the method
+returned, so a panel tells its own command by identity. ``commands_in_flight``
+holds them until then; the watcher uses it to tell the app's own changes.
+
+**Network commands** run on the NetworkWorker: Fetch and Push refresh BRANCHES
+when they end, ok or not (the upstream counts); Pull's fetch, when it ends ok,
+queues the PULL command here (a local upstream skips the fetch).
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping, Sequence
 import dataclasses
-import logging
-import re
-from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Flag, auto
+import logging
 from pathlib import Path
+import re
+from types import MappingProxyType
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -77,7 +141,7 @@ _RESET = Refresh.ALL | Refresh.LAST_COMMIT
 # The order parts load and emit in (spec §4.1), and their value with no repo.
 _PARTS = (Refresh.HEAD, Refresh.BRANCHES, Refresh.REFS, Refresh.HISTORY, Refresh.STATUS, Refresh.STASHES,
           Refresh.COUNT, Refresh.REMOTES, Refresh.WORKSPACE_FILES, Refresh.LAST_COMMIT)
-_EMPTY: dict[Refresh, object] = {
+_EMPTY: Mapping[Refresh, object] = MappingProxyType({
     Refresh.HEAD: (None, None),  # (branch, sha): two values, two signals (spec §4.1)
     Refresh.BRANCHES: (),
     Refresh.REFS: (),
@@ -88,7 +152,7 @@ _EMPTY: dict[Refresh, object] = {
     Refresh.REMOTES: Remotes(),
     Refresh.WORKSPACE_FILES: (),
     Refresh.LAST_COMMIT: None,
-}
+})
 
 
 class RepoSession(QObject):
@@ -113,10 +177,10 @@ class RepoSession(QObject):
     workspace_files_changed = Signal(object)  # tuple[str, ...]: tracked *.code-workspace files
     # Network commands, on a worker of their own (spec §4.1).
     network_changed = Signal(object)  # NetworkCommand | None: the one running
-    network_progress = Signal(str)  # its latest progress line
+    network_progress_changed = Signal(str)  # its latest progress line
     network_finished = Signal(object, bool)  # NetworkCommand, whether it ran without error
     pull_diverged = Signal(object, object)  # GitCommand (the PULL), PullDiverged
-    history_matches = Signal(object)  # HistoryMatches: History's filter, as it's found (RZG-88)
+    history_matches_changed = Signal(object)  # HistoryMatches: History's filter, as it's found (RZG-88)
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -193,11 +257,11 @@ class RepoSession(QObject):
         self._network = NetworkWorker(self)
         self._network_generation = 0  # the repo generation the running one is for
         self._network.started.connect(self.network_changed)
-        self._network.progress.connect(lambda _command, line: self.network_progress.emit(line))
+        self._network.progress_changed.connect(lambda _command, line: self.network_progress_changed.emit(line))
         self._network.finished.connect(self._on_network_done)
         # History's filter (spec §4.1, "History search"): a worker of its own, too.
         self._search = HistorySearch(self)
-        self._search.matches.connect(self.history_matches)
+        self._search.matches_found.connect(self.history_matches_changed)
         self._search.error_occurred.connect(self.error_occurred)
 
     # ---- latest values --------------------------------------------------
@@ -577,7 +641,7 @@ class RepoSession(QObject):
                        sha_prefix: str | None = None) -> int:
         """Search every commit from HEAD for History's filter, in the background
         (spec §4.1, "History search"): the commits every one of ``patterns`` finds
-        something in; the search's id. The matches come as ``history_matches``. A new
+        something in; the search's id. The matches come as ``history_matches_changed``. A new
         search stops the last one; with neither patterns nor a prefix (or no repo),
         none is started."""
         if self._repo is None:

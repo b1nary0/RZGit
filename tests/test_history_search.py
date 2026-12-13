@@ -128,11 +128,11 @@ class SessionSearchTests(unittest.TestCase):
         self.addCleanup(self.session.shutdown)
         self.session.open(self.path)
         wait_idle(self.session)
-        self.rec = SignalRecorder(self.session, "history_matches", "error_occurred")
+        self.rec = SignalRecorder(self.session, "history_matches_changed", "error_occurred")
 
     def done(self) -> HistoryMatches:
-        wait_for(lambda: any(m.done for m in self.rec.values("history_matches")))
-        return self.rec.values("history_matches")[-1]
+        wait_for(lambda: any(m.done for m in self.rec.values("history_matches_changed")))
+        return self.rec.values("history_matches_changed")[-1]
 
     def test_finds_every_match_newest_first(self):
         search_id = self.session.search_history([re.compile("odd")])
@@ -174,7 +174,7 @@ class SessionSearchTests(unittest.TestCase):
         second = self.session.search_history([re.compile("even")])
         result = self.done()
         self.assertEqual(result.search_id, second)
-        self.assertNotIn(first, [m.search_id for m in self.rec.values("history_matches")])
+        self.assertNotIn(first, [m.search_id for m in self.rec.values("history_matches_changed")])
         self.assertEqual([c.subject for c in result.commits], ["even 6", "even 4", "even 2"])
 
     def test_a_late_result_of_a_stopped_search_is_dropped(self):
@@ -196,7 +196,7 @@ class SessionSearchTests(unittest.TestCase):
             release.set()
             self.done()
 
-        self.assertNotIn(old, [m.search_id for m in self.rec.values("history_matches")])
+        self.assertNotIn(old, [m.search_id for m in self.rec.values("history_matches_changed")])
         self.assertEqual(self.rec.values("error_occurred"), [])
 
     def test_a_search_that_raises_ends_with_an_error_and_its_matches(self):
@@ -220,14 +220,14 @@ class SessionSearchTests(unittest.TestCase):
         self.session.search_history([re.compile("odd")])  # no repo: nothing starts
         QThread.msleep(200)
         self.app.processEvents()
-        self.assertEqual(self.rec.values("history_matches"), [])
+        self.assertEqual(self.rec.values("history_matches_changed"), [])
 
     def test_batches_append_the_same_objects(self):
         with mock.patch("rzgit.core.history_search.BATCH_INTERVAL", 0):
             self.session.search_history([re.compile(".")])
             self.done()
 
-        emits = self.rec.values("history_matches")
+        emits = self.rec.values("history_matches_changed")
         self.assertGreater(len(emits), 1)
 
         for before, after in itertools.pairwise(emits):

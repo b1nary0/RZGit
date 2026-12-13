@@ -6,6 +6,9 @@ layout is stored as a JSON string so its format is ours, not a QVariant tree.
 It holds options, settings and general app state (preferences, layout and theme
 customisation, the last and the recent repositories, window geometry). State a feature
 explicitly preserves as its own result, such as the commit drafts, is in files of its own.
+One AppSettings is shared by every window; panels don't get it, only small objects
+that hold their part (``ColumnPrefs``, ``SortPrefs``, ``CommitDrafts``, ``FileSaver``).
+QSettings is ``~/.config/RZGit/RZGit.conf`` (app.py names organisation and app).
 """
 
 from __future__ import annotations

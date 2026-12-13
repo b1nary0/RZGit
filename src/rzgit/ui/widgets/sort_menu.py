@@ -6,7 +6,15 @@ groupings. The panel puts ``header_actions()`` in its header actions and
 renders with ``apply`` (or ``grouped``) whenever ``order_changed`` is emitted.
 The order is read from ``SortPrefs`` when the menu is made and saved there on
 each change. ``attach`` makes a ``ColumnHeader``'s labels choose the options
-of their columns.
+of their columns: a click picks that option, a click on the current one flips
+Reversed (relative to the option's default direction).
+
+Through a re-sort the panel keeps the selection on the same items (by identity:
+the file, the stash's sha, the worktree's path, the branch's name) and scrolls to
+the current row. A panel that builds its list later makes its menu in
+``_setup``, so the menu is there while it is collapsed. Choosing a sort keeps the
+grouping, and the other way round. History doesn't sort or group: its paging and
+graph need commit order.
 """
 
 from __future__ import annotations

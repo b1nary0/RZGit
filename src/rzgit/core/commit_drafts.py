@@ -9,6 +9,12 @@ read goes to the file and every write replaces only that file, atomically.
 One CommitDrafts is shared by every window, and a second app process can
 run beside it: none of them can overwrite another repository's draft, or
 put back an older copy of one.
+
+A file is named by the SHA-1 of its key, the root's ``canonical_path`` (so every
+path to one repository finds one draft), and holds ``{"root", "text"}``. One that
+can't be read or names another root reads as no draft. A draft whose folder is
+gone is kept: it may be on a drive not mounted now. Without a folder (tests) drafts
+are kept in memory.
 """
 
 from __future__ import annotations

@@ -8,11 +8,12 @@ way and folds long unchanged stretches.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from enum import StrEnum
+import re
+from types import MappingProxyType
 
 from rzgit.core.symbol_at import symbol_at
 from rzgit.git.git_models import DiffLine, FileDiff, LineKind
@@ -51,8 +52,8 @@ class DiffRow:
 
 _FILLER = DiffRow(RowKind.FILLER)
 _NOTE = DiffRow(RowKind.NOTE, NO_NEWLINE)
-_KINDS = {LineKind.CONTEXT: RowKind.CONTEXT, LineKind.ADDED: RowKind.ADDED,
-          LineKind.REMOVED: RowKind.REMOVED}
+_KINDS = MappingProxyType({LineKind.CONTEXT: RowKind.CONTEXT, LineKind.ADDED: RowKind.ADDED,
+          LineKind.REMOVED: RowKind.REMOVED})
 # A text view starts a new row at these; show them as symbols instead, so rows
 # and lines stay one to one (a CRLF line end shows as "␍").
 _VISIBLE = str.maketrans({"\r": "␍", " ": "␤", " ": "¶"})

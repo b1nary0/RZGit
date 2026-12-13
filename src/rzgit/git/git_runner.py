@@ -3,7 +3,18 @@ runner" and "Output decoding", RZG-135).
 
 Every git process starts in ``start()``; no other module calls ``subprocess``.
 The caller passes the environment (``repo._git_env`` or ``repo.network_env``):
-the runner knows how to start git, not what is safe for a repository.
+the runner knows how to start git, not what is safe for a repository. stdin is
+closed unless a command passes input, so nothing can wait on a prompt.
+
+**Decoding:** a cloned repository can hold any bytes in a file name, ref name,
+author or message. Text that goes back to git (paths, ref names) keeps a byte
+that isn't UTF-8 as a lone surrogate (``decode``); text only read goes through
+``display_text``, as U+FFFD, cut at ``NAME_LIMIT`` (subjects, authors, emails) or
+``MESSAGE_LIMIT`` (a full message), so one crafted commit can't make History
+paint millions of characters. Ref names and paths are never cut. Diff content
+keeps its own ``replace`` decoding. PySide drops a lone surrogate when a str
+becomes a QString, so the UI keeps such text in a Qt role as an ``ExactText``,
+and a signal carrying one is typed ``object``.
 """
 
 from __future__ import annotations

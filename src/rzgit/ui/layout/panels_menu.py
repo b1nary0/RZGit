@@ -1,4 +1,10 @@
-"""View → Panels: show and hide each panel (spec §6.6)."""
+"""View → Panels: show and hide each panel (spec §6.6).
+
+The last panel that can be hidden can't be; an ``always_shown`` panel's entry is
+checked and disabled. A hidden panel is deleted, and made again when shown. It
+comes back at its anchor (where the user had it), the default place being only
+the fallback.
+"""
 
 from __future__ import annotations
 

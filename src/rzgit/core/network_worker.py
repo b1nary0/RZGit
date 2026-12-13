@@ -5,21 +5,48 @@ diffs and history keep loading meanwhile. One command runs at a time. Git
 runs in a session of its own, so it has no terminal to prompt on, and
 cancelling kills its whole process group (git and the ssh or https helper it
 started). Signals are emitted on the main thread.
+
+**No clash with the session's worker:** a network command writes only
+remote-tracking refs, ``FETCH_HEAD``, objects and (Push's ``-u``) the branch's
+upstream config, never the working tree or the index; git retries a locked
+``packed-refs`` itself.
+
+**Fetch** is every remote with ``--prune``; Pull's fetch is the upstream's remote
+only. **Push** pushes the current branch, never forced and with no tags: to its
+upstream with an explicit refspec (``refs/heads/X:<branch.X.merge>``), so
+``push.default`` and ``pushRemote`` don't change where it goes; or with ``-u`` to
+a chosen remote, which sets the upstream. A rejected push (fetch first,
+non-fast-forward) says "Pull first, then push" before git's output.
+
+**Progress:** a segment ending in ``\r`` is git's progress line, overwritten in
+place; the latest is sent at most every 100 ms. **Cancel** sends SIGTERM to the
+process group: git's own cleanup removes its lock files, and a cancelled command
+reports nothing. **Errors** are the output without progress lines, the last 200
+lines, each cut at 1,000 characters, in one pass, so a remote that streams for
+ever costs neither memory nor time. Anything failing before git starts, a bug
+included, is an error too, so Fetch, Pull and Push are never left blocked.
+
+**Authentication** works as in a terminal for an SSH agent and HTTPS credential
+helpers. No prompt can hang: there's no terminal and ``GIT_TERMINAL_PROMPT=0``.
+A desktop askpass answers if set (``SSH_ASKPASS``, with
+``SSH_ASKPASS_REQUIRE=prefer`` unless set); otherwise an error that shows a prompt
+starts with "RZGit can't ask for credentials: …".
 """
 
 from __future__ import annotations
 
+from collections import deque
+from collections.abc import Callable
 import contextlib
+from dataclasses import dataclass
+from enum import StrEnum
 import os
 import re
 import signal
 import subprocess
 import threading
 import time
-from collections import deque
-from collections.abc import Callable
-from dataclasses import dataclass
-from enum import StrEnum
+from types import MappingProxyType
 
 from PySide6.QtCore import QObject, Signal
 
@@ -48,9 +75,9 @@ class NetworkKind(StrEnum):
     PUSH = "push"  # the current branch: to its upstream, or to a remote it then tracks
 
 
-_ARGS = {
+_ARGS = MappingProxyType({
     NetworkKind.FETCH: ("fetch", "--all", "--prune", "--progress"),
-}
+})
 
 
 @dataclass(frozen=True, eq=False)
@@ -101,7 +128,7 @@ class NetworkResult:
 
 class NetworkWorker(QObject):
     started = Signal(object)  # NetworkCommand
-    progress = Signal(object, str)  # NetworkCommand, its latest progress line
+    progress_changed = Signal(object, str)  # NetworkCommand, its latest progress line
     finished = Signal(object)  # NetworkResult
 
     def __init__(self, parent: QObject | None = None):
@@ -127,7 +154,7 @@ class NetworkWorker(QObject):
             lambda emit: _run(repo, command, process, emit), self._on_done,
             failed=lambda exc: self._on_done(NetworkResult(command, ok=False,
                                                              error=error_text(exc))),
-            item=lambda line: self.progress.emit(command, line))
+            item=lambda line: self.progress_changed.emit(command, line))
         return True
 
     def cancel(self) -> None:

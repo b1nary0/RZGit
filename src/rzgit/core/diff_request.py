@@ -4,6 +4,23 @@ RepoSession keeps the diff target and queues it; this module is the worker
 side: it picks the git source, applies the size limit and cuts git's hunks
 back into the hunks it makes at 3 lines of context, for the whole file and
 for wider context alike. No Qt objects.
+
+**Why the hunks stay git's at 3 lines:** changes up to 6 lines apart share one
+hunk, so Stage Hunk acts on the same changes at any context (``--unified=N``) and
+in the whole file (``--unified=WHOLE_CONTEXT``, every line in one hunk). Where
+wider context makes git merge two hunks, ``split_hunks`` parts them again in the
+middle of the run between them (the larger half above), so each unchanged line
+shows once and no hunk takes another's changes.
+
+**Size limit:** over ``DIFF_MAX_BYTES`` or ``DIFF_MAX_LINES`` the diff comes back as
+``FileDiff(too_large=True)``, unparsed, unless the request is ``full`` (the
+session keeps ``full``, ``whole`` and ``context`` across refreshes; each is part of
+what makes a result differ, so toggling always emits).
+
+**The source:** a worktree file the status calls untracked is diffed against
+nothing; a staged rename passes its old path, so git shows a rename; a commit
+file's diff (``--diff-merges=first-parent``) finds its rename's old path in the
+commit's files; a stash's untracked file is diffed from its third parent.
 """
 
 from __future__ import annotations

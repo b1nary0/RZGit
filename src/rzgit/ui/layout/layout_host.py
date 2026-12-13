@@ -1,4 +1,28 @@
-"""Builds the window's areas and panes from a layout state (spec §6.2)."""
+"""Builds the window's areas and panes from a layout state (spec §6.2).
+
+``apply`` reuses panel instances by id (re-parented, so lists, scrolls and
+selections survive), makes missing ones through the registry and deletes the
+rest; frames and containers are rebuilt. Each area sets its surface on its
+frames and panels. Panes can't be dragged to nothing: with 1 px dividers a
+collapsed pane is hard to find. An empty Sidebar or Main pane keeps
+``EMPTY_AREA_MIN``, so it stays a drop target.
+
+**Collapsed panels:** in a split a collapsed panel's space goes to the pane
+before it and comes back from that pane at the size it had (so Staged Files
+takes its height from Unstaged Files, never from Branches), and ``state()``
+reports it at that size. Changes of one moment are batched per splitter: when
+panes collapse and others show at once (a swap), the freed space goes to the
+ones shown, in proportion, and the rest keep theirs, so Commit Files lands
+exactly where the working tree's panels were. A stand-in has no size of its
+own, and ``state()`` reads a swap as swapped back.
+
+**Dragging:** a drag starts from a header or tab; the drop is applied after
+``QDrag.exec`` returns, never inside it, because ``apply`` deletes the header
+or tab bar the drag started from. Along its bar a tab reorders live; leaving
+the bar first puts it back (a synthetic release ends Qt's move), so one gesture
+reorders or moves, never both. Tab moves belong to each tab group, not to
+AppActions. A fixed host (a commit window) adds no panel and allows no drag.
+"""
 
 from __future__ import annotations
 
@@ -44,18 +68,18 @@ from rzgit.ui.widgets.context_menu import show_menu
 
 _KNOWN_IDS = frozenset(t.panel_id for t in PANEL_TYPES)
 _ALWAYS_SHOWN = tuple(t.panel_id for t in PANEL_TYPES if t.always_shown)
-_QT_ORIENTATION = {
+_QT_ORIENTATION = MappingProxyType({
     Orientation.HORIZONTAL: Qt.Orientation.Horizontal,
     Orientation.VERTICAL: Qt.Orientation.Vertical,
-}
+})
 PANEL_MIME = "application/x-rzgit-panel"  # a dragged panel's id (§6.2)
 _DRAG_EVENTS = frozenset({QEvent.Type.DragEnter, QEvent.Type.DragMove,
                           QEvent.Type.DragLeave, QEvent.Type.Drop})
 # An empty area never shrinks below this, so it stays a drop target (spec §6.2).
 EMPTY_AREA_MIN = 48
 # Each area's background (spec §6.1, §7.2): its panels take it, wherever they came from.
-AREA_SURFACES = {Area.CONTROLS: Surface.CHROME, Area.SIDEBAR: Surface.SIDEBAR,
-                 Area.MAIN: Surface.CONTENT}
+AREA_SURFACES = MappingProxyType({Area.CONTROLS: Surface.CHROME, Area.SIDEBAR: Surface.SIDEBAR,
+                 Area.MAIN: Surface.CONTENT})
 
 
 class AreaPane(QWidget):

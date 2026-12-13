@@ -1,4 +1,23 @@
-"""The Panel base class and the context every panel receives (spec §5.1)."""
+"""The Panel base class and the context every panel receives (spec §5.1).
+
+``Panel.__init__`` is a template method: it stores ``ctx``, sets the content
+surface (until the layout places the panel), calls ``_setup()`` (the panel builds
+its widgets and renders the current state), applies the theme, and connects
+``theme_changed``. Panels never override ``__init__`` (``__init_subclass__``
+raises), and declare the attributes ``_setup`` makes in the class body.
+
+What a panel asks of the layout, which it never sees:
+- ``set_header(text)``: its header or tab label; kept, so a frame built later
+  shows the latest one. Normal case (SectionHeader shows it in capitals).
+- ``set_header_actions(actions)``: its commands for the panel as a whole, shown
+  as the header's **⋯** menu in a split and the tab's menu in a tab group. The
+  panel owns them and their enabled state; Sort By goes last.
+- ``set_collapsed(True)``: "nothing to show now": its space goes to its
+  neighbours, but it stays in the tree, checked in View → Panels, with its saved
+  size. Hiding is the user's choice (§6.6) and wins over it.
+- ``request_activation()``: raise its tab, only in answer to the user (the Diff
+  panel when another file is selected), never on a refresh.
+"""
 
 from __future__ import annotations
 

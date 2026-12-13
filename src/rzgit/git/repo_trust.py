@@ -11,9 +11,11 @@ else is a risk, so a key this list doesn't know is shown rather than missed.
 
 from __future__ import annotations
 
-import os
+from collections.abc import Mapping
 from dataclasses import dataclass
+import os
 from pathlib import Path
+from types import MappingProxyType
 
 from rzgit.git.repo import GitError, canonical_path, list_worktrees, run_git
 
@@ -58,7 +60,7 @@ ALLOWED = frozenset({
 
 # Keys under a named subsection (``section.<name>.key``): the keys allowed for any
 # name, "*" for every key.
-ALLOWED_PATTERNS: dict[str, frozenset[str]] = {
+ALLOWED_PATTERNS: Mapping[str, frozenset[str]] = MappingProxyType({
     "branch": frozenset({"*"}),  # remote, merge, rebase, description, an editor's own
     "remote": frozenset({
         "url", "pushurl", "fetch", "push", "prune", "prunetags", "tagopt", "mirror",
@@ -68,7 +70,7 @@ ALLOWED_PATTERNS: dict[str, frozenset[str]] = {
     "submodule": frozenset({"url", "path", "branch", "active", "shallow",
                             "fetchrecursesubmodules", "ignore"}),
     "lfs": frozenset({"access", "locksverify"}),
-}
+})
 
 # Sections whose every key runs nothing.
 ALLOWED_SECTIONS = frozenset({"color", "advice", "gui", "extensions"})

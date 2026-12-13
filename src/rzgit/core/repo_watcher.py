@@ -3,18 +3,57 @@
 RepoWatcher watches the git dir, its refs and the working tree's folders git
 doesn't ignore, and turns what changed into one ``session.refresh(parts)``
 per burst. Changes the app's own commands make are left to them. QtCore only.
+
+**Why inotify, not QFileSystemWatcher:** on a folder that misses files changed in
+place (VS Code saves that way) and doesn't say which file changed, so ignored
+files couldn't be told apart. Without inotify nothing is watched, and only the
+focus refresh works.
+
+**What is watched:** the git dir and common dir (a linked worktree works), every
+folder under ``refs/``, and the working tree's folders holding a file git lists
+(cached or untracked, plus untracked folders, so an empty new folder is seen).
+Ignored folders aren't. A new name is checked with ``git check-ignore`` first,
+so an ignored file causes no refresh; names found ignored are remembered (a swap
+file written again and again costs nothing) until a ``.gitignore``, ``index`` or
+``config`` change, another repository, or 10,000 of them. Folders are kept as a
+parent → children index, so an ``rm -rf`` costs each folder O(1). The reflog
+needn't be watched: every stash change rewrites ``refs/stash``.
+
+**What a change reloads** (``_REF_NAMESPACES`` and the rules beside it): the index → STATUS; HEAD and
+local refs → the ref parts; remote refs → BRANCHES and REFS; replace refs and
+``shallow`` → the ref parts with ``recount`` (they change the count and
+``--merged`` without moving HEAD); ``config`` → BRANCHES and REMOTES; a working
+tree name git doesn't ignore → STATUS; locks, objects and logs → nothing.
+
+**Merged:** changes are collected until ``delay_ms`` pass without one, at most
+``max_delay_ms`` after the first, so a checkout or a build is one refresh.
+
+**Not the app's own:** while ``session.commands_in_flight`` isn't empty, changes in
+``.git`` and to the paths of an in-flight Discard are theirs and dropped; events
+already waiting are read on ``command_finished``, so late ones are dropped too.
+While a network command runs, remote refs and tags are dropped (the session
+refreshes BRANCHES when it ends), but local refs still count.
+
+**The cap:** past ``max_folders`` (or out of inotify watches) only ``.git`` is
+watched, and STATUS is polled every ``poll_ms`` while the window is active.
+**Focus:** becoming active after being inactive refreshes everything, catching
+whatever was missed (not at startup: ``open()`` just loaded it). An overflowed
+event queue rebuilds the watch set and refreshes everything. A background task
+that raises is treated as a git error: everything is refreshed, and the watcher
+never stays busy.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 import errno
 import logging
 import os
-import time
-from collections.abc import Callable, Iterator
-from typing import TypeVar
-from dataclasses import dataclass
 from pathlib import Path
+import time
+from types import MappingProxyType
+from typing import TypeVar
 
 from PySide6.QtCore import QObject, QTimer
 
@@ -33,13 +72,13 @@ REF_PARTS = Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY | Refresh.STASHES 
 _REF_FILES = frozenset({"HEAD", "packed-refs"})  # in the git dir or the common dir
 # What a change under refs/ reloads, by its namespace (spec §4.3, RZG-154). One not
 # listed may move what HEAD reaches, so it reloads all of REF_PARTS.
-_REF_NAMESPACES = {
+_REF_NAMESPACES = MappingProxyType({
     "heads": REF_PARTS,
     "remotes": Refresh.BRANCHES | Refresh.REFS,  # upstream counts, remote labels
     "tags": Refresh.REFS,
     "stash": Refresh.STASHES,
     "prefetch": Refresh(0),  # git maintenance's copies of the remotes: never shown
-}
+})
 # Change what HEAD reaches without moving it: the count and --merged are walked again.
 _RECOUNT_REFS = frozenset({"replace"})
 # Written by a fetch or a push, whose own refresh covers them when it ends (§4.1).

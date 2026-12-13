@@ -32,7 +32,11 @@ class HistoryOrder(StrEnum):
 @dataclass(frozen=True)
 class Stash(Commit):
     """A stash (spec §4.1). A Commit, so ``selection.commit`` can hold one; it never
-    equals a Commit of the same sha (dataclass equality compares the class)."""
+    equals a Commit of the same sha (dataclass equality compares the class). Its
+    parents are its base commit first (History labels it there), then its index,
+    then its untracked part if it has one; its files are its tracked changes against
+    the base, then that part's files (``index`` "?"). ``branch`` is the one it was
+    made on ("(no branch)" when detached)."""
 
     index: int  # its place in the list: stash@{index}
     branch: str  # the branch it was made on; "(no branch)" when HEAD was detached

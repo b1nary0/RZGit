@@ -6,6 +6,18 @@ request goes to that window's extension (``core/vscode_socket.py``), which looks
 the symbol up with VS Code's language support. Without the extension, the file
 opens at the symbol instead, and the first time a box offers to install it.
 The window's ``VSCode`` makes it, with its VSCodeLauncher. It runs no git.
+
+The position sent is the line in the working-tree file, else the nearest line
+within 20 that has the symbol as a whole word (the file may have moved on since
+the diff's commit); not found, no column, so the extension searches by name. The
+extension always goes to one definition, never a list of a declaration and its
+definition: the definition provider less the declaration provider (and less
+headers when something else is left), else the workspace symbols of that name,
+each resolved the same way; different symbols get a pick list. Both retry about
+5 s while a language server starts. The socket is tried every 250 ms for up to
+10 s (a window that is opening). On KDE Wayland KWin won't raise the window
+without an activation token and only marks it as wanting attention; that is
+accepted (decided 2026-11-18).
 """
 
 from __future__ import annotations

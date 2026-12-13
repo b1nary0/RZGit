@@ -23,7 +23,7 @@ from rzgit.core.repo_session import RepoSession
 from rzgit.git.repo import network_env
 from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle
 
-NETWORK_SIGNALS = ("network_changed", "network_progress", "network_finished", "error_occurred")
+NETWORK_SIGNALS = ("network_changed", "network_progress_changed", "network_finished", "error_occurred")
 
 
 def wait_network(session: RepoSession, timeout: float = 10.0) -> None:
@@ -237,7 +237,7 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(self.rec.values("network_finished"), [command])
         self.assertEqual(finished, [True])
         self.assertEqual(self.rec.values("error_occurred"), [])
-        progress = self.rec.values("network_progress")
+        progress = self.rec.values("network_progress_changed")
         self.assertTrue(progress and all(p == p.strip() for p in progress), progress)
         self.assertFalse(any(p.startswith("remote:") for p in progress), progress)
         main = next(b for b in self.session.branches if b.name == "main")

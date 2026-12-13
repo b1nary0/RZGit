@@ -5,6 +5,15 @@ Reading the whole history takes a second or more on a big repository, so it
 doesn't run on the session's worker: loads and diffs go on meanwhile. One
 search runs at a time; a new one stops the last, whose results are then
 dropped. Results are emitted on the main thread.
+
+A commit matches when every pattern finds something in its whole message, its
+author's name or email, or its refs (``%D``), or when its SHA starts with the
+prefix. The patterns are compiled by the UI (core never imports ui) and matched
+in Python, so case, whole-word and regex mean what they mean in the diff's find.
+Matches go out at most every 100 ms and once at the end, each list starting with
+the very same objects as the last (History appends), up to ``MAX_MATCHES``. The
+commits are whole, parents included, so the filter doesn't depend on which pages
+History loaded. A git error ends the search with what was found.
 """
 
 from __future__ import annotations
@@ -68,7 +77,7 @@ class _SearchEnd:
 
 
 class HistorySearch(QObject):
-    matches = Signal(object)  # HistoryMatches
+    matches_found = Signal(object)  # HistoryMatches
     error_occurred = Signal(str)
 
     def __init__(self, parent: QObject | None = None):
@@ -108,7 +117,7 @@ class HistorySearch(QObject):
 
     def _on_found(self, result: HistoryMatches) -> None:
         self._sent = result
-        self.matches.emit(result)
+        self.matches_found.emit(result)
 
     def _on_end(self, end: _SearchEnd) -> None:
         self._token = None

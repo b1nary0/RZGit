@@ -4,6 +4,26 @@ Each main window has one, for its Worktrees panel. It follows the window's
 session, but only reads, on a worker thread of its own, so it can't clash
 with any session. While a panel is attached it watches the worktrees' git
 dirs (not their files) and reads again what a change affects. QtCore only.
+
+**Only while it is used:** detached (no Worktrees panel), it reads and watches
+nothing and forgets its list, so a hidden panel costs nothing.
+
+**Listing** runs in the common dir, so it works even when this window's worktree
+is gone; a bare main repository's entry is left out. A job lists, emits the list
+if it changed, then reads each worktree's state one at a time (one ``git status``
+each) and emits each that changed, so a slow worktree doesn't hold the others
+back. A missing worktree's state isn't read.
+
+**What it watches,** rebuilt after each listing: the common dir's ``HEAD``,
+``index`` and ``packed-refs``, ``worktrees/`` and each linked worktree's git dir,
+and every folder under ``refs/``. A linked git dir's change reads the list and that
+worktree's state; the common ``HEAD`` or ``index`` the main one's; refs or
+``worktrees/`` every state. Merged as the watcher's changes are.
+
+**Not live:** unstaged edits change no git dir, and neither does a folder deleted
+outside git; both show on the next activation. After a worktree command,
+WorktreeDialogs calls ``refresh()``, so this window's list follows even without
+inotify. A job that raises reports it as the listing's error and still ends.
 """
 
 from __future__ import annotations

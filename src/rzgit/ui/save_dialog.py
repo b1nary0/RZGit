@@ -2,6 +2,13 @@
 
 Every save in the app goes through ``SaveDialog.ask_and_save``; the writing and the
 folders it remembers are ``FileSaver``'s (``core/file_saver.py``).
+
+It starts in the kind's last folder, else home: **never the repository**, where a
+clone could ship a link named like the suggested file (RZG-123). A chosen name
+that is a symlink, existing or dangling, asks again, naming where it leads
+(Cancel the default): a dangling link gets no overwrite prompt from the file
+dialog, and an existing one's doesn't say it's a link. Only the chosen name is
+checked, not the folders on its path. Callers do nothing more after it returns.
 """
 
 from __future__ import annotations

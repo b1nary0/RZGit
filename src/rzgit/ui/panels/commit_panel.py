@@ -1,8 +1,17 @@
 """Write a commit: summary, description and the Commit button (spec §5.4).
 
 The panel sits below Files and collapses while nothing is staged, unless one
-of its fields has focus. The message is the open repository's draft
-(``ctx.drafts``).
+of its fields has focus (checked after the event loop turns, so moving between
+the fields doesn't count) or Amend is on. The message is the open repository's
+draft (``ctx.drafts``): ``summary``, plus a blank line and the description.
+
+The button says what's needed ("Stage Files to Commit", "Type a Message to
+Commit", "Committing…", "Commit 3 Files"); only the last is enabled. After the
+commit succeeds both fields are cleared, unless the user changed them since; on
+failure they are kept. Amend puts the last commit's message in the fields and
+leaves the draft alone until it's turned off. The summary's hint counts to 50,
+warning past 72; nothing is enforced. The widgets are built the first time
+something is staged, which keeps them out of startup.
 """
 
 from __future__ import annotations

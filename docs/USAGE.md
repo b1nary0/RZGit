@@ -452,7 +452,10 @@ When you select a commit in History (1), two more panels appear.
 **Commit Details** (2), at the bottom of the main pane, shows the commit's summary and
 message, and a **Details** section with its **SHA**, **Parents**, **Refs**, **Author** and,
 when it differs, **Committer**. The **Copy** button beside the SHA copies the full hash.
-A parent that is loaded in History is a link: click it to select that commit. You can
+The message is rejoined into paragraphs that fit the panel: lines the author wrapped by
+hand are joined, while lists, indented lines and trailers such as `Co-Authored-By:` keep
+their own lines. For a stash, **Based on** takes the place of Parents: the commit the stash
+was made on. A parent that is loaded in History is a link: click it to select that commit. You can
 select any text with the mouse and copy it with Ctrl+C. Right-click the summary or the
 message for **Copy Selection**, **Copy Message (Git Format)**, which copies the message
 with git's own line breaks, and **Select All**. Right-click a parent for **Copy SHA**.

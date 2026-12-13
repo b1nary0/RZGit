@@ -1,9 +1,36 @@
 """The diff of the selected file, unified or side by side, its changes or the
-whole file (spec §5.4)."""
+whole file (spec §5.4).
+
+A whole added or deleted file shows unified even with Side by Side on
+(``whole_file``): one half would be empty. For a worktree or index diff, hunk
+headers link Stage or Unstage Hunk and changed lines have line buttons; the menu
+adds the selected lines (the line selection, else the lines the text selection
+touches, else the clicked line), Discard for a tracked file's unstaged diff,
+Copy and Save as Patch, Open with VS Code at ``new_line_at`` (the shown diff's
+new side) and Go to Definition (also F12). A staged rename or unreadable text
+disables staging and patches, saying why.
+
+**Keeping the place:** a new diff of the same file keeps the scroll position and
+the selections; another file starts at the top and raises the tab (a refresh
+never does). A new context count keeps the hunk at the top at the same height
+(found by its index: the hunks are the same at any count). Show Whole File's
+toggle keeps the selected lines, else the top line. The session's latest diff is
+shown at once only when it was read as the panel wants it now (same file,
+``whole`` and ``context``); otherwise "Loading…" after 150 ms.
+
+**Find** searches the shown rows (context, changed, a fold's hidden lines), live
+100 ms after typing. Not a regex: all rows joined as one text, which is faster; a
+regex row by row, so ``^`` and ``$`` are a row's ends. It stops at ``MAX_MATCHES``
+(Python's ``re`` takes about 50 ms per 100,000 matches); the diff size limit caps
+the rest, under 40 ms at the limit. The current match is outlined around its
+whole word, so it doesn't rest on colour alone. Another file closes the bar
+unless Keep is on.
+"""
 
 from __future__ import annotations
 
 from pathlib import PurePosixPath
+from types import MappingProxyType
 
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon, QKeySequence, QShortcut
@@ -62,7 +89,7 @@ BINARY = "Binary file: there's no text diff to show."
 UNREADABLE = "Couldn't read this diff."
 LOADING = "Loading…"
 COPY_PATCH_KEYS = "Ctrl+Shift+C"  # Copy Selected Lines as Patch
-_SOURCES = {FileSource.WORKTREE: "Unstaged", FileSource.INDEX: "Staged"}
+_SOURCES = MappingProxyType({FileSource.WORKTREE: "Unstaged", FileSource.INDEX: "Staged"})
 
 # The Diff page of the Settings window (spec §8.2).
 FOLD_MIN = declare(Setting(

@@ -7,7 +7,31 @@ branch graph (RZG-58), with each commit's ref label over its dot (RZG-77, RZG-86
 as wide as the widest row in view. Double-click, Enter or the right-click menu
 opens a commit in a window of its own, through ``actions`` (RZG-84). Ctrl+F filters
 it down to the commits that match a query, searched in every commit by the session
-(RZG-88)."""
+(RZG-88).
+
+**Why a table styled as a tree:** a ``QTreeView`` keeps a layout entry per row and
+redoes them all on each insert or reset (a page cost 63 ms with 20k rows loaded,
+232 ms with 100k); a table with fixed row heights costs 13–24 ms at any depth.
+
+**Updates:** an appended page inserts rows; any other change resets the model, and
+the panel re-selects the same commit and keeps the same commit at the top (or
+stays at the top, so new commits show). History writes ``selection`` on a refresh
+only when the selected commit is gone. While scrolled down, commits arriving
+above the newest one shown are counted on the Back to top pill ("↑ N new
+commits") until the view is back at the top.
+
+**The filter:** each word is a pattern (all must match, any order), or with regex
+the whole text is one; one word of 4–40 hex digits is a SHA prefix too. A commit
+selected when the search starts stays selected if it matches, else the first
+match is selected once the search is done. While filtered, Uncommitted changes,
+the graph's lines, Back to top and paging are off; closing brings back the whole
+History on ``selection.commit``, paging until it is loaded.
+
+**Column widths** are fitted from font metrics over the first page (asking the
+model for every cell costs 45 ms for 500 commits). The graph column fits every
+loaded commit (``CommitGraph.widest`` and the labelled rows), so it doesn't move
+while scrolling; while a reset's rows are still built it only grows.
+"""
 
 from __future__ import annotations
 
@@ -174,7 +198,7 @@ class HistoryPanel(Panel):
         session.status_changed.connect(self._show_uncommitted)
         session.repo_changed.connect(self._show_uncommitted)
         session.repo_changed.connect(lambda _repo: self.find_bar.close_bar())
-        session.history_matches.connect(self._on_matches)
+        session.history_matches_changed.connect(self._on_matches)
 
         for signal in (session.refs_changed, session.stashes_changed, session.head_changed,
                        session.head_sha_changed):

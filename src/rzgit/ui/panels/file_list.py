@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from types import MappingProxyType
 from typing import Any
 
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, QRect, Qt, Signal
@@ -52,7 +53,7 @@ from rzgit.ui.widgets.grouped_tree import GroupedTree, heading_key
 from rzgit.ui.widgets.plain_text import plain_tip
 from rzgit.ui.widgets.sort_menu import SortMenu
 
-STATUS_LABELS = {
+STATUS_LABELS = MappingProxyType({
     "M": "Modified",
     "A": "Added",
     "D": "Deleted",
@@ -61,10 +62,10 @@ STATUS_LABELS = {
     "U": "Conflict",
     "T": "Type changed",
     "?": "Untracked",
-}
+})
 # The status column's letter; the label is the tooltip. Untracked is U, as in
 # VS Code, so a conflict is "!".
-STATUS_LETTERS = {"M": "M", "A": "A", "D": "D", "R": "R", "C": "C", "U": "!", "T": "T", "?": "U"}
+STATUS_LETTERS = MappingProxyType({"M": "M", "A": "A", "D": "D", "R": "R", "C": "C", "U": "!", "T": "T", "?": "U"})
 
 COLUMNS = ("Name", "Status")  # the column labels (spec §5.2)
 _STATUS_COLUMN = 1
@@ -76,7 +77,7 @@ Row = tuple[FileStatus, str]  # a file row: its status and code (see rows())
 
 
 # Group By Status (RZG-53): a heading per status, in this order.
-STATUS_GROUPS = {
+STATUS_GROUPS = MappingProxyType({
     "U": "Conflicted",
     "M": "Modified",
     "T": "Type changed",
@@ -85,7 +86,7 @@ STATUS_GROUPS = {
     "R": "Renamed",
     "C": "Copied",
     "?": "Untracked",
-}
+})
 
 
 def _status_letter(row: Row) -> str:

@@ -5,6 +5,23 @@ stage, in reverse to unstage or discard. Which unselected lines become context
 depends on the direction, so the patch always describes what to change and
 nothing else. Copy as Patch (``copy_patch``) puts a forwards patch on the
 clipboard, with git's usual context.
+
+**Where a chosen line lands:** in a changed block (git writes its removed lines,
+then its added ones) the k-th removed line pairs with the k-th added one, and the
+patch writes them together. So choosing ``b → B`` in ``b, c → B, C`` gives
+``B, c``, and an added line chosen alone lands right after its partner. Hunk
+headers are recounted; CRs and "No newline at end of file" are kept exactly.
+
+**Safe by refusal:** git checks the patch's context against the file, so if the
+file changed since the diff was read nothing applies and the reload brings the
+new diff. A diff with text git couldn't read as UTF-8 (shown as U+FFFD) is
+refused before git runs: writing it back would change the file.
+
+Copy as Patch is the same whatever the view shows (the whole file, more context
+lines): each hunk's context is trimmed to ``COPY_CONTEXT``, splitting a hunk where
+a run of context is longer than twice that. Staging's patches don't trim. It runs
+on the UI thread, so it takes time in proportion to the diff's lines: lines are
+grouped by hunk once, and split pieces are numbered from running counts.
 """
 
 from __future__ import annotations

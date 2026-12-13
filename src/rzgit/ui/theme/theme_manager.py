@@ -1,13 +1,24 @@
 """Holds the current AppTheme and applies it to the application (spec §7.3).
 
 ThemeManager is the only code that calls QApplication.setStyle, setPalette,
-setFont, setStyleSheet or QStyleHints.setColorScheme.
+setFont, setStyleSheet or QStyleHints.setColorScheme. One stylesheet for the
+whole app: per-widget sheets are slow to apply and scatter the rules.
+
+SYSTEM mode follows the desktop's colour scheme while it stays the mode; starting
+in a mode applies the right theme first, so a window never shows light first.
+**Fonts:** Qt fills the desktop's per-class fonts (item views, menus, buttons, …)
+in lazily and again whenever the application font or a stylesheet is set, so the
+lists would be the desktop's size at startup and the theme's after a switch.
+So every apply sets the application font and then an explicit font for every
+per-class key, after the stylesheet, and again when the desktop's fonts change.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from enum import StrEnum
+from types import MappingProxyType
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QFont
@@ -20,7 +31,7 @@ from rzgit.ui.theme.app_theme import (DARK_THEME, LIGHT_THEME, AppTheme, FontKin
 # The per-class font keys Qt's platform themes fill in (QApplication.font(className)),
 # by the kind of text each is. Each gets an explicit font, so the desktop's sizes for
 # them never show (spec §7.3, RZG-39).
-QT_FONT_CLASSES: dict[FontKind, tuple[str, ...]] = {
+QT_FONT_CLASSES: Mapping[FontKind, tuple[str, ...]] = MappingProxyType({
     FontKind.UI: ("QLabel", "QPushButton", "QCheckBox", "QRadioButton", "QToolButton",
                   "QComboBox", "QComboLineEdit", "QLineEdit", "QTextEdit", "QPlainTextEdit",
                   "QGroupBox", "QMessageBox", "QDockWidgetTitle", "QMdiSubWindowTitleBar",
@@ -31,7 +42,7 @@ QT_FONT_CLASSES: dict[FontKind, tuple[str, ...]] = {
     FontKind.COLUMN_HEADER: ("QHeaderView",),
     FontKind.TAB: ("QTabBar",),
     FontKind.TOOLTIP: ("QTipLabel",),
-}
+})
 
 
 # The monospaced font every mono_font() gives (the diff, SHAs), over the theme's (spec §8.2).

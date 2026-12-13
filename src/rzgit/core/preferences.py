@@ -3,6 +3,13 @@
 A module that uses a setting declares it at import, ``declare(Setting(...))``, and
 reads its value from the app's one ``Preferences``, which panels get as
 ``PanelContext.prefs``. Values are saved through ``AppSettings``, under ``prefs/``.
+
+A panel adds a setting without touching the window; a key declared twice is an
+error. A stored value is checked as it is read (its type, its range, its choices);
+anything else reads as the default, logged once. The default is stored as no
+value. Every window follows ``changed``, so a change shows everywhere at once and
+nothing needs a restart. The View menu's toggles aren't settings: they are per
+window while it's open.
 """
 
 from __future__ import annotations

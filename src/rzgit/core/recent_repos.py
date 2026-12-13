@@ -2,6 +2,12 @@
 
 One record for the app: File → Recent Repositories lists its main repositories, and
 the Worktrees panel's recently-used sort reads each worktree's time.
+
+An entry is a worktree root, its main root and when it was opened. A main
+repository's time is its newest worktree's, so opening a linked worktree moves
+its repository to the top; only the worktrees of the ``LIMIT`` newest main
+repositories are kept. A folder that no longer exists is kept (its drive may be
+back), and the menu shows it as missing.
 """
 
 from __future__ import annotations

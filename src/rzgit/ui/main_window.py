@@ -1,3 +1,19 @@
+"""A main window: one repository, its layout and its dialogs (spec §6.3, §8, §8.1).
+
+It builds its layout with ``restore_layout`` and then opens History's tab group on
+History when that group is on the Main pane (RZG-55), so a window closed with Diff
+in front doesn't open on an empty Diff; other groups keep their saved tab, and a
+layout applied later shows as saved. On close it saves the layout (with
+``layout_preset`` when the layout is a preset's shape, tab order included) and its
+geometry; with several windows the last closed wins.
+
+The last repository is always a main repository (``Repo.main_root``), set on open
+and on becoming the active window. At startup it is reopened quietly: if it is
+gone, or the user didn't trust it, the status bar says so and the setting is kept
+(the drive may be back). Every ``repo_changed`` and every activation touches
+``RecentRepos``, so every route to a repository counts.
+"""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -97,7 +113,7 @@ class MainWindow(QMainWindow):
         session.notice_occurred.connect(self._show_notice)
         session.busy_changed.connect(self._busy_label.setVisible)
         session.network_changed.connect(self._on_network_changed)
-        session.network_progress.connect(self._network_label.setText)
+        session.network_progress_changed.connect(self._network_label.setText)
         ctx.saver.saved.connect(self._on_saved)  # spec §8.3
 
     # ---- construction -------------------------------------------------

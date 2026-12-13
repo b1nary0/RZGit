@@ -22,8 +22,9 @@ status still arrive meanwhile, and show when the filter goes.
 
 from __future__ import annotations
 
-import re
 from datetime import datetime
+import re
+from types import MappingProxyType
 
 from PySide6.QtCore import (QAbstractTableModel, QDate, QDateTime, QLocale, QModelIndex,
                             QPersistentModelIndex, Qt, QTime)
@@ -51,7 +52,7 @@ DATE_FORMAT = declare(Setting(
     choices=((ISO, "2026-11-17 14:05"), (ISO_SECONDS, "2026-11-17 14:05:09"),
              (LOCALE, "The locale's short format")),
     help="How the History panel's Date column shows a commit's date."))
-_STRFTIME = {ISO: "%Y-%m-%d %H:%M", ISO_SECONDS: "%Y-%m-%d %H:%M:%S"}
+_STRFTIME = MappingProxyType({ISO: "%Y-%m-%d %H:%M", ISO_SECONDS: "%Y-%m-%d %H:%M:%S"})
 
 
 def format_date(date: datetime, date_format: str) -> str:
@@ -62,8 +63,8 @@ def format_date(date: datetime, date_format: str) -> str:
         return QLocale().toString(when, QLocale.FormatType.ShortFormat)
 
     return date.strftime(_STRFTIME.get(date_format, _STRFTIME[ISO]))
-_STYLE_ROLES = [Qt.ItemDataRole.ForegroundRole, Qt.ItemDataRole.FontRole,
-                Qt.ItemDataRole.BackgroundRole]
+_STYLE_ROLES = (Qt.ItemDataRole.ForegroundRole, Qt.ItemDataRole.FontRole,
+                Qt.ItemDataRole.BackgroundRole)
 
 
 class HistoryModel(QAbstractTableModel):

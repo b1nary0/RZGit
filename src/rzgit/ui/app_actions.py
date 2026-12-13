@@ -2,6 +2,15 @@
 
 Menus, the Controls panel, context menus and panels all show these same
 objects, so text, icon, shortcut and enabled state are set in one place.
+
+The view toggles (Side by Side Diff, Show Files as Tree, Show Whole File, Hunk
+Headers, Topological Order, theme and colour-blind) are set by MainWindow from
+AppSettings before the panels are built and saved on close, so panels never touch
+settings; panels follow ``toggled``. Edit holds only Settings… for now: Copy,
+Select All and Find stay the panels' own shortcuts, since window-level actions on
+the same keys would clash with them. Each action is enabled only when it has
+something to act on; Fetch, Pull and Push turn into Cancel while a network
+command runs.
 """
 
 from __future__ import annotations

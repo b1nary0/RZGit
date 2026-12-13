@@ -1,4 +1,6 @@
-"""The import rules of spec §2, checked on the source with ``ast`` (no imports run)."""
+"""The rules of spec §2, §3, §5, §6, §7 and §11 that can be read from the source,
+checked with ``ast`` (no imports run). Each checker is a function, and each has a
+test that feeds it a small source breaking its rule, so every rule is shown to fire."""
 
 from __future__ import annotations
 
@@ -470,6 +472,286 @@ class GitRunnerRuleTests(unittest.TestCase):
                                            "x = subprocess.DEVNULL"), [])
         self.assertEqual(processes_started("from subprocess import run"),
                          ["1: from subprocess import …"])
+
+
+# ---- §11: signal names ------------------------------------------------------
+
+_PAST_TENSE = {"done", "found", "read"}  # irregular past tenses, beside every "…ed"
+
+
+def badly_named_signals(source: str) -> list[str]:
+    """The signals of ``source``'s public classes whose name doesn't say an event
+    happened (spec §11): its last word is a past tense (``…_changed``,
+    ``…_requested``, ``…_clicked``, ``finished``, ``matches_found``, …) or it is
+    ``idle``. A private class (a worker's relay) names its signals as it likes.
+    Line: name."""
+    found = []
+
+    for cls in ast.walk(ast.parse(source)):
+        if not isinstance(cls, ast.ClassDef) or cls.name.startswith("_"):
+            continue
+
+        for node in cls.body:
+            if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+                    and isinstance(node.value.func, ast.Name) and node.value.func.id == "Signal"):
+                continue
+
+            for target in node.targets:
+                name = target.id if isinstance(target, ast.Name) else ""
+                last = name.rsplit("_", 1)[-1]
+
+                if not (last.endswith("ed") or last in _PAST_TENSE or name == "idle"):
+                    found.append(f"{node.lineno}: {cls.name}.{name}")
+
+    return found
+
+
+class SignalNameTests(unittest.TestCase):
+    def test_every_signal_names_an_event(self):
+        offenders = {
+            str(path.relative_to(SRC)): bad
+            for path in sorted(SRC.rglob("*.py"))
+            if (bad := badly_named_signals(path.read_text()))
+        }
+        self.assertEqual(offenders, {})
+
+    def test_the_rule_fires(self):
+        source = ("class Search(QObject):\n"
+                  "    matches = Signal(object)\n"
+                  "    progress = Signal(str)\n"
+                  "    matches_found = Signal(object)\n"
+                  "    changed = Signal()\n"
+                  "    open_requested = Signal(str)\n"
+                  "    done = Signal()\n"
+                  "    idle = Signal()\n"
+                  "class _Relay(QObject):\n"
+                  "    item = Signal(object)\n")
+        self.assertEqual(badly_named_signals(source),
+                         ["2: Search.matches", "3: Search.progress"])
+
+
+# ---- §11: module-level state ------------------------------------------------
+
+# The module-level state the app has, each for its reason (spec §11).
+MODULE_STATE = {
+    "core/preferences.py:_DECLARED": "the settings registry, filled by declare() at import",
+    "ui/settings_window.py:_BUTTONS": "the page button registry, filled at import",
+    "ui/panels/find_bar.py:_options": "the find toggles, shared while the app runs; "
+                                      "RZG-140 moves them into PanelContext",
+    "git/repo.py:_safe_directories": "the trusted folders of other users (safe.directory), "
+                                     "which TrustGate hands over for every git process",
+    "core/commit_index.py:_sha": "a function (attrgetter), not state",
+}
+_MUTABLE_CALLS = {"list", "dict", "set", "defaultdict", "OrderedDict", "deque", "Counter",
+                  "bytearray"}
+_MUTABLE_VALUES = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
+
+
+def module_state(source: str) -> list[str]:
+    """The module-level names of ``source`` that may hold state (spec §11): one
+    bound to a mutable container (a list, dict or set, written or called), or a
+    lowercase name, which says it varies. Constants are UPPER_CASE and immutable
+    (tuples, frozensets, ``MappingProxyType``); type aliases are PascalCase;
+    ``log`` and dunders are allowed. Line: name."""
+    found = []
+
+    for node in ast.parse(source).body:
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
+            continue
+
+        value = node.value
+        mutable = isinstance(value, _MUTABLE_VALUES) or (
+            isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+            and value.func.id in _MUTABLE_CALLS)
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+
+        for target in targets:
+            if not isinstance(target, ast.Name):
+                continue
+
+            name = target.id
+            lowercase = (name.lstrip("_")[:1].islower() and name != "log"
+                         and not name.startswith("__"))
+
+            if mutable or lowercase:
+                found.append(f"{node.lineno}: {name}")
+
+    return found
+
+
+class ModuleStateTests(unittest.TestCase):
+    def test_module_state_is_only_the_allowed(self):
+        found = {
+            f"{path.relative_to(SRC)}:{line.split(': ')[1]}"
+            for path in sorted(SRC.rglob("*.py"))
+            for line in module_state(path.read_text())
+        }
+        self.assertEqual(found, set(MODULE_STATE))
+
+    def test_the_rule_fires(self):
+        source = ("TABLE = {'a': 1}\n"
+                  "ROWS: list[int] = []\n"
+                  "cache = None\n"
+                  "seen = set()\n"
+                  "FROZEN = MappingProxyType({'a': 1})\n"
+                  "NAMES = ('a', 'b')\n"
+                  "Value = int | str\n"
+                  "log = logging.getLogger(__name__)\n"
+                  "__version__ = '1'\n")
+        self.assertEqual(module_state(source), ["1: TABLE", "2: ROWS", "3: cache", "4: seen"])
+
+
+# ---- names only one module may use ------------------------------------------
+
+
+def names_used(source: str, names: set[str]) -> list[str]:
+    """Where ``source``'s code (not its text) names one of ``names``: a name, an
+    attribute or an import. Line: name."""
+    found = []
+
+    for node in ast.walk(ast.parse(source)):
+        name = (node.id if isinstance(node, ast.Name)
+                else node.attr if isinstance(node, ast.Attribute) else None)
+
+        if name in names:
+            found.append(f"{node.lineno}: {name}")
+        elif isinstance(node, ast.ImportFrom):
+            found += [f"{node.lineno}: {a.name}" for a in node.names if a.name in names]
+
+    return sorted(found, key=lambda line: int(line.split(":")[0]))
+
+
+def _users(names: set[str]) -> set[str]:
+    return {str(path.relative_to(SRC)) for path in sorted(SRC.rglob("*.py"))
+            if names_used(path.read_text(), names)}
+
+
+class OwnerRuleTests(unittest.TestCase):
+    def test_only_the_theme_manager_sets_a_stylesheet(self):
+        # spec §7.3: one stylesheet for the whole app, applied by ThemeManager
+        self.assertEqual(_users({"setStyleSheet"}), {"ui/theme/theme_manager.py"})
+
+    def test_only_app_settings_uses_qsettings(self):
+        # spec §6.3: AppSettings is the only code that touches QSettings
+        self.assertEqual(_users({"QSettings"}), {"core/app_settings.py"})
+
+    def test_the_rule_fires(self):
+        source = ('"""QSettings, in text."""\n'
+                  "from PySide6.QtCore import QSettings\n"
+                  "s = QSettings()\n"
+                  "w.setStyleSheet('')\n")
+        self.assertEqual(names_used(source, {"QSettings", "setStyleSheet"}),
+                         ["2: QSettings", "3: QSettings", "4: setStyleSheet"])
+
+
+# ---- §3: packages -----------------------------------------------------------
+
+
+def package_init_problems(source: str, top: bool = False) -> list[str]:
+    """What an ``__init__.py`` holds besides a docstring (spec §3: no registries or
+    re-exports hidden in packages); the top package may set ``__version__``."""
+    found = []
+
+    for index, node in enumerate(ast.parse(source).body):
+        docstring = (index == 0 and isinstance(node, ast.Expr)
+                     and isinstance(node.value, ast.Constant)
+                     and isinstance(node.value.value, str))
+        version = (top and isinstance(node, ast.Assign) and len(node.targets) == 1
+                   and isinstance(node.targets[0], ast.Name)
+                   and node.targets[0].id == "__version__")
+
+        if not (docstring or version):
+            found.append(f"{node.lineno}: {ast.unparse(node)[:40]}")
+
+    return found
+
+
+class PackageTests(unittest.TestCase):
+    def test_package_files_hold_only_a_docstring(self):
+        offenders = {
+            str(path.relative_to(SRC)): bad
+            for path in sorted(SRC.rglob("__init__.py"))
+            if (bad := package_init_problems(path.read_text(), top=path.parent == SRC))
+        }
+        self.assertEqual(offenders, {})
+
+    def test_the_rule_fires(self):
+        self.assertEqual(package_init_problems('"""Doc."""\nfrom .a import B\n__version__ = "1"'),
+                         ["2: from .a import B", "3: __version__ = '1'"])
+        self.assertEqual(package_init_problems('"""Doc."""\n__version__ = "1"', top=True), [])
+
+
+# ---- §5.3: the registry -----------------------------------------------------
+
+PANELS = SRC / "ui" / "panels"
+
+
+def panel_classes(source: str) -> set[str]:
+    """The classes ``source`` defines with ``Panel`` as a base."""
+    return {node.name for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.ClassDef)
+            and any(isinstance(base, ast.Name) and base.id == "Panel" for base in node.bases)}
+
+
+def registered_panels(source: str) -> set[str]:
+    """The names in ``source``'s ``PANEL_TYPES`` tuple."""
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.AnnAssign):
+            target = node.target
+        elif isinstance(node, ast.Assign):
+            target = node.targets[0]
+        else:
+            continue
+
+        if isinstance(target, ast.Name) and target.id == "PANEL_TYPES":
+            assert isinstance(node.value, ast.Tuple)
+            return {e.id for e in node.value.elts if isinstance(e, ast.Name)}
+
+    return set()
+
+
+class RegistryTests(unittest.TestCase):
+    def test_every_panel_is_registered(self):
+        defined = set().union(*(panel_classes(p.read_text()) for p in PANELS.glob("*.py")))
+        registered = registered_panels((PANELS / "panel_registry.py").read_text())
+        self.assertEqual(defined, registered)
+        self.assertGreater(len(defined), 10)  # the walk found them
+
+    def test_the_rule_fires(self):
+        self.assertEqual(panel_classes("class A(Panel): pass\nclass B(QWidget): pass"), {"A"})
+        self.assertEqual(registered_panels("PANEL_TYPES: tuple = (A, B)"), {"A", "B"})
+
+
+# ---- citations --------------------------------------------------------------
+
+ROOT = SRC.parent.parent
+_CITATION = re.compile(r"§(\d+(?:\.\d+)?)")
+_HEADING = re.compile(r"^#{2,3} (\d+(?:\.\d+)?)[. ]", re.M)
+
+
+def missing_sections(text: str, doc: str) -> list[str]:
+    """The ``§n`` and ``§n.m`` cited in ``text`` that ``doc`` has no heading for."""
+    return sorted(set(_CITATION.findall(text)) - set(_HEADING.findall(doc)))
+
+
+class CitationTests(unittest.TestCase):
+    def test_every_cited_section_exists(self):
+        doc = DOC.read_text()
+        offenders = {
+            str(path.relative_to(ROOT)): missing
+            for root in (SRC, ROOT / "tests", ROOT / "docs")
+            for path in sorted(root.rglob("*"))
+            if path.suffix in (".py", ".md") and path != DOC
+            and (missing := missing_sections(path.read_text(), doc))
+        }
+        self.assertEqual(offenders, {})
+        self.assertIn("4.1", _HEADING.findall(doc))  # the headings are read
+
+    def test_the_rule_fires(self):
+        doc = "## 4. State\n\n### 4.1 RepoSession\n\n## 11. Conventions\n"
+        # written as \u00a7, so this file itself cites nothing missing
+        self.assertEqual(missing_sections("spec \u00a74.1, \u00a74, \u00a711 and \u00a74.9, \u00a712", doc),
+                         ["12", "4.9"])
 
 
 if __name__ == "__main__":

@@ -3,6 +3,25 @@
 No Qt here: ``LayoutHost`` turns a state into widgets. An edit returns a new
 state or tree. The window has three areas (Controls, Sidebar, Main pane), each
 holding a free tree of splits and tab groups.
+
+Every state holds all three areas; one whose panels all left it is None, never
+gone, so the Main pane stays when its last panel leaves. The arrangement (the
+Sidebar left, right or below the Main pane) is the preset's; the user moves
+panels, not areas. Controls holds only the Controls panel and is never a drop
+target.
+
+**Loading never crashes:** ``from_dict`` raises ``LayoutError`` on a structural
+error (version, node type, fields) and drops sizes that don't fit, so the
+splitter shares space evenly; ``normalize`` drops unknown or duplicate ids, empty
+containers and one-child splits (a one-tab group stays: its label still means
+something), keeping ``current`` on the same panel. A panel in two areas keeps
+its first place. Any version but the current one is a ``LayoutError``.
+
+**Moving:** ``drop_zone`` is the nearest edge within the outer quarter, else the
+centre (a tab); ``move_panel`` removes the panel (its neighbours take back its
+space) and inserts it beside the target with half its space. Dropping on itself
+returns the same tree (``is``), which callers read as "not a target". A tab's
+``current`` follows the panel, not the index.
 """
 
 from __future__ import annotations
@@ -438,12 +457,12 @@ def drop_zone(x: float, y: float) -> DropZone:
     return zone if distances[zone] < EDGE else DropZone.CENTER
 
 
-_ZONE_SPLITS = {
+_ZONE_SPLITS = MappingProxyType({
     DropZone.LEFT: (Orientation.HORIZONTAL, True),
     DropZone.RIGHT: (Orientation.HORIZONTAL, False),
     DropZone.TOP: (Orientation.VERTICAL, True),
     DropZone.BOTTOM: (Orientation.VERTICAL, False),
-}
+})
 
 
 def zone_anchor(target: str, zone: DropZone) -> Anchor:

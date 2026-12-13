@@ -4,6 +4,26 @@ Panels talk to each other through Selection instead of holding references to
 one another: History sets the commit, and whatever shows a commit listens.
 Selected files follow the status (§4.2), so the Unstaged and Staged panels
 need not know each other.
+
+**One publish per user action:** a file list calls ``select()`` once per mouse or
+key event, after it. On a click Qt moves the current row before the selection,
+and publishing in between would send a state that was never true.
+
+**Selected files follow the status.** Selection hears ``status_changed`` before any
+panel (it is made first). Each selected row stays if the new status has it;
+else moves to its follow target (``follow(paths, source)``, which Stage and
+Unstage call; the target waits for a status that has the row, and ``select()``
+cancels it); else moves to the same path in the other source (staged or
+unstaged outside the app); else is dropped.
+
+**The selected commit** is None for the Uncommitted changes row, where it starts.
+Selecting another commit keeps only the rows that belong to it (the panels of
+the others are collapsed, so nothing acts on rows the user can't see). A selected
+stash follows ``stashes_changed``: it is replaced by the stash with the same sha
+(its ``stash@{n}`` may have moved), or cleared if it's gone. A selected commit that
+leaves the history (amend, reset, rebase) is cleared; one selected in History's
+filter, older than the loaded pages, stays until it has been loaded once. That
+rule is ``CommitPresence``, which a commit window's title uses too.
 """
 
 from __future__ import annotations

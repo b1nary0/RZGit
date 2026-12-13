@@ -10,6 +10,7 @@ the view. Clicks elsewhere select lines, through the view.
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, Signal
@@ -26,7 +27,7 @@ PADDING = 6  # px either side of a number column
 _BUTTON_MARGIN = 4  # px either side of a line button
 _BUTTON_PADDING = 5  # px between a line button's edge and its label
 # Painted here, not part of the text, so copied text is code only.
-MARKS = {RowKind.ADDED: "+", RowKind.REMOVED: "−"}  # − is as wide as + in most fonts
+MARKS = MappingProxyType({RowKind.ADDED: "+", RowKind.REMOVED: "−"})  # − is as wide as + in most fonts
 FOLD_MARK = "▾"  # on the first row of a stretch that can be folded
 FOLDED_MARK = "▸"  # on a fold row
 

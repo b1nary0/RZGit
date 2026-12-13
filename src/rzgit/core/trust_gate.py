@@ -6,6 +6,14 @@ it is trusted silently; otherwise the user is asked (the UI's ``ask``). Trusted
 repositories are kept by canonical common dir, so every worktree of one is trusted.
 git's refusal of a folder another user owns goes through the same question.
 No widgets: ``ui/trust_dialog.py`` asks.
+
+Every route that opens a repository goes through it: ``RepoSession.open`` with its
+``trust_gate`` (set by AppWindows for each window's session), and
+``AppWindows.open`` and ``MainWindow.open_repo``, which read the folder first to find
+a window. So the command line, the last repository, Open, Recent and the Worktrees
+panel all ask. A session without a gate (tests, a commit window, whose repository
+is open already) opens as before. Restricted mode (open, but run nothing) isn't
+offered.
 """
 
 from __future__ import annotations

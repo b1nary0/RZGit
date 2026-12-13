@@ -5,7 +5,9 @@ A reader declares its fields once, each name with its git placeholder; the
 ``--format`` argument and the parse come from the same declaration. Fields are
 joined by ``%x00`` in ``-z`` output: a NUL can't be in a field (git cuts a message
 at one), so a message holding any other byte, ``\\x1e`` and ``\\x1f`` included, is
-just text. Plain Python.
+just text. Free text (``%B``, ``%s``, ``%gs``) is at most one field, the last.
+``commit_fields()`` reads what every commit-like record shares (sha, parents,
+author, date), unpacked into ``Commit`` or ``Stash``. Plain Python.
 """
 
 from __future__ import annotations

@@ -1,7 +1,38 @@
 """Thin wrapper around the git command-line tool.
 
 Using the CLI (rather than libgit2) means the user's existing config,
-credential helpers, SSH keys and hooks all behave exactly as in a terminal.
+credential helpers and SSH keys behave exactly as in a terminal, and so do hooks
+on what the user does.
+
+**A repository's own config runs nothing on reads** (spec §4.1). A downloaded
+folder's ``.git/config`` can name commands git runs on ``status``, ``log`` or
+``diff``, so every process (``_git_env``) carries command-scope overrides, added
+after any the environment has, which beat the local config and its includes:
+``core.fsmonitor`` (a command only from the user's own config, see
+``fsmonitor_value``), ``log.showSignature=false`` (so ``gpg.program`` never runs),
+``safe.bareRepository=explicit`` (a bare folder inside a clone can't be opened),
+``core.hooksPath=/dev/null`` unless the command writes (``runs_hooks``: a worktree
+``git diff`` refreshes the index and would run ``post-index-change``), and
+``safe.directory`` for each folder of another user the user trusted. Diffs pass
+``--no-textconv``, trusted or not: Stage Selected Lines builds patches from the
+diff, and a textconv's output can't be applied back. The app's own repository
+variables (``GIT_DIR``, …) are dropped, so RZGit started from a hook acts on the
+repository it opened. git 2.31 is the first with ``GIT_CONFIG_COUNT``, so an
+older git is refused (``check_git_version``) rather than ignoring the overrides.
+What overrides can't name (filters, hooks on writes, network keys) is
+``repo_trust``'s.
+
+**Reads write nothing:** ``GIT_OPTIONAL_LOCKS=0``, so ``git status`` doesn't
+refresh ``.git/index`` (the watcher would see it and refresh for ever). Paths go
+to commands with ``--literal-pathspecs`` (``_literal``), so ``:x`` or ``*.c``
+means itself.
+
+**Names:** branches are read as full refnames and stripped here (``_short``), so
+``Branch.name`` is exact even when a tag shares it. Records (``log``, ``search_log``,
+``stash list``) use ``-z`` with NUL between fields: git cuts a message at a NUL, so
+any other byte is just text. Remotes are the ``remote.<name>.*`` sections of
+``git config`` (the pre-2007 ``.git/remotes`` files aren't read). A commit's files
+compare a merge with its first parent and the first commit with nothing.
 """
 
 from __future__ import annotations
@@ -51,7 +82,9 @@ from rzgit.git.log_format import LogFormat, commit_fields
 
 def canonical_path(path: str | Path) -> Path:
     """The one path the app stores and compares for a folder: ``~`` expanded and
-    symlinks resolved (spec §6.3). The folder doesn't have to exist."""
+    symlinks resolved (spec §6.3). The folder doesn't have to exist. No case
+    folding: git's top level has the case stored on disk, and folding would be
+    wrong on a case-sensitive volume."""
     return Path(path).expanduser().resolve()
 
 
