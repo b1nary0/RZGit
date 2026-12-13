@@ -174,9 +174,9 @@ class CommitWindowTests(unittest.TestCase):
         window = self.open(self.second)
         self.assertIs(window.ctx.vscode, self.main.ctx.vscode)
         started = self.vscode_found()
-        files = window.layout_host.panels["commit_files"]._list
-        files._tree.setCurrentItem(files._tree.topLevelItem(0))  # b.txt
-        menu = files._menu()
+        files = window.layout_host.panels["commit_files"].file_list
+        files.tree.setCurrentItem(files.tree.topLevelItem(0))  # b.txt
+        menu = files.selection_menu()
         self.addCleanup(menu.deleteLater)
         entry = menu.actions()[-1]
         self.assertTrue(entry.isEnabled(), entry.toolTip())

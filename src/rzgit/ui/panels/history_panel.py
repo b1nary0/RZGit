@@ -491,6 +491,33 @@ class HistoryPanel(Panel):
         if commit is not None:
             show_menu(self.menu_for(commit), self._view.viewport(), pos)
 
+    # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------
+
+    @property
+    def item_view(self) -> _HistoryView:
+        """The commit table."""
+        return self._view
+
+    @property
+    def model(self) -> HistoryModel:
+        """The rows: Uncommitted changes (row 0, when there are any), then the commits."""
+        return self._model
+
+    @property
+    def graph_painter(self) -> GraphPainter:
+        """What draws the Graph column's lanes and dots."""
+        return self._graph
+
+    @property
+    def ref_painter(self) -> RefLabelPainter:
+        """What draws the ref labels in the Graph column."""
+        return self._refs
+
+    @property
+    def graph_width(self) -> int:
+        """The width the Graph column was last fitted to; -1 before the first fit."""
+        return self._graph_width
+
     def menu_for(self, commit: Commit) -> QMenu:
         """The right-click menu of ``commit``'s row."""
         menu = QMenu(self)

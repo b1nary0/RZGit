@@ -376,7 +376,7 @@ class MainWindowTests(unittest.TestCase):
         main_height = sum(main.sizes())
         details_height = main.sizes()
         history = panels["history"]
-        history._view.setCurrentIndex(history._model.index(2, 0))  # "first"
+        history.item_view.setCurrentIndex(history.model.index(2, 0))  # "first"
         wait_idle(window.session)
         self.app.processEvents()
         first = window.ctx.selection.commit
@@ -400,25 +400,25 @@ class MainWindowTests(unittest.TestCase):
         shown = main.sizes()
 
         for _ in range(3):  # back and forth, with no drift
-            history._view.setCurrentIndex(history._model.index(0, 0))
+            history.item_view.setCurrentIndex(history.model.index(0, 0))
             self.app.processEvents()
             self.assertEqual(main.sizes()[1], 0)
-            history._view.setCurrentIndex(history._model.index(2, 0))
+            history.item_view.setCurrentIndex(history.model.index(2, 0))
             wait_idle(window.session)
             self.app.processEvents()
             self.assertLessEqual(abs(main.sizes()[0] - shown[0]), 1)  # the divider
             self.assertEqual(main.sizes()[1], 220)
 
-        self.assertEqual(panels["commit_details"]._summary.text(), "first")
+        self.assertEqual(panels["commit_details"].summary_label.text(), "first")
         self.assertFalse(panels["files"].isVisible())
         self.assertEqual(sidebar.sizes()[0], branches_height)
-        tree = panels["commit_files"]._list._tree
+        tree = panels["commit_files"].file_list.tree
         tree.setCurrentItem(tree.topLevelItem(0))
         wait_idle(window.session)
         self.assertEqual(window.session.diff_file,
                          FileSelection("a.txt", FileSource.COMMIT, first.sha))
         self.assertEqual([l.text for h in window.session.diff.hunks for l in h.lines], ["1"])
-        history._view.setCurrentIndex(history._model.index(0, 0))  # back to Uncommitted
+        history.item_view.setCurrentIndex(history.model.index(0, 0))  # back to Uncommitted
         self.app.processEvents()
         self.assertTrue(panels["commit_files"].collapsed)
         self.assertTrue(panels["commit_details"].collapsed)
@@ -443,29 +443,29 @@ class MainWindowTests(unittest.TestCase):
         wait_idle(window.session)
         panels = window.layout_host.panels
         stashes, history = panels["stash"], panels["history"]
-        stashes._tree.setCurrentItem(stashes._tree.topLevelItem(0))
+        stashes.item_view.setCurrentItem(stashes.item_view.topLevelItem(0))
         wait_idle(window.session)
         self.app.processEvents()
         [stash] = window.session.stashes
         self.assertEqual(window.ctx.selection.commit, stash)
-        self.assertFalse(history._view.currentIndex().isValid())
+        self.assertFalse(history.item_view.currentIndex().isValid())
         self.assertTrue(panels["files"].collapsed)
         self.assertEqual(panels["commit_files"].header, "Files in stash@{0} (2)")
         details = panels["commit_details"]
-        self.assertEqual(details._parents_name.text(), "Based on")
-        self.assertEqual([lbl.property("sha") for lbl in details._parents],
+        self.assertEqual(details.parents_title, "Based on")
+        self.assertEqual([lbl.property("sha") for lbl in details.parent_links],
                          [window.session.history[0].sha])
         (repo / "other.txt").write_text("x")  # the status changes: History stays as it is
         window.session.refresh()
         wait_idle(window.session)
         self.assertEqual(window.ctx.selection.commit, stash)
-        self.assertFalse(history._view.currentIndex().isValid())
-        history._view.setCurrentIndex(history._model.index(1, 0))  # "second"
+        self.assertFalse(history.item_view.currentIndex().isValid())
+        history.item_view.setCurrentIndex(history.model.index(1, 0))  # "second"
         self.assertEqual(window.ctx.selection.commit.subject, "second")
-        self.assertEqual(stashes._tree.selectedItems(), [])
+        self.assertEqual(stashes.item_view.selectedItems(), [])
         self.assertEqual(panels["commit_files"].header, "Files in "
                          f"{window.session.history[0].short_sha}")
-        self.assertEqual(details._parents_name.text(), "Parents")
+        self.assertEqual(details.parents_title, "Parents")
 
     def test_a_popped_stash_goes_back_to_uncommitted_changes_with_a_notice(self):
         repo = make_repo(self.tmp / "repo")
@@ -481,7 +481,7 @@ class MainWindowTests(unittest.TestCase):
         window.session.refresh()
         wait_idle(window.session)
         stashes = window.layout_host.panels["stash"]
-        stashes._tree.setCurrentItem(stashes._tree.topLevelItem(0))
+        stashes.item_view.setCurrentItem(stashes.item_view.topLevelItem(0))
 
         with mock.patch("rzgit.ui.main_window.MessageBox.information") as info:
             window.ctx.actions.request_stash(StashOp.POP, window.session.stashes[0])
@@ -491,7 +491,7 @@ class MainWindowTests(unittest.TestCase):
         self.assertIn("unstaged", info.call_args.args[2])
         self.assertIsNone(window.ctx.selection.commit)
         history = window.layout_host.panels["history"]
-        self.assertEqual(history._view.currentIndex().row(), 0)  # Uncommitted changes
+        self.assertEqual(history.item_view.currentIndex().row(), 0)  # Uncommitted changes
         self.assertEqual(window.session.stashes, ())
 
     def test_a_layout_saved_while_a_commit_is_selected_is_the_working_tree_s(self):
@@ -503,7 +503,7 @@ class MainWindowTests(unittest.TestCase):
         sidebar = window.layout_host.panels["branches"].parentWidget().parentWidget()
         working = sidebar.sizes()
         history = window.layout_host.panels["history"]
-        history._view.setCurrentIndex(history._model.index(1, 0))
+        history.item_view.setCurrentIndex(history.model.index(1, 0))
         wait_idle(window.session)
         self.app.processEvents()
         self.assertTrue(window.layout_host.panels["files"].collapsed)
@@ -616,7 +616,7 @@ class MainWindowTests(unittest.TestCase):
         again = self.start()
         self.assertTrue(again.ctx.actions.side_by_side_diff.isChecked())
         diff = again.layout_host.panels["diff"]
-        self.assertIs(diff._stack.currentWidget(), diff._message_page)  # no file yet
+        self.assertEqual(diff.shown_views, ())  # no file yet
 
     def test_file_tree_is_remembered(self):
         window = self.start()

@@ -28,6 +28,11 @@ class CommitFilesPanel(Panel):
     _list: FileList | None
     sort: SortMenu  # made now: the header menu has it while the list isn't built
 
+    @property
+    def file_list(self) -> FileList | None:
+        """The list; None until a commit is first selected. A read (spec §5.2)."""
+        return self._list
+
     def _setup(self) -> None:
         self._list = None
         self.sort = SortMenu(self.panel_id, SORTS, self.ctx.sorts, self)

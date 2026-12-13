@@ -39,7 +39,7 @@ class HistoryPanelTests(unittest.TestCase):
         self.ctx = make_panel_context(self)
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
-        self.view, self.model = self.panel._view, self.panel._model
+        self.view, self.model = self.panel.item_view, self.panel.model
         self.rec = SignalRecorder(self.ctx.selection, "commit_changed")
 
     def open(self, path=None):
@@ -84,7 +84,7 @@ class HistoryPanelTests(unittest.TestCase):
 
     def test_columns_are_labelled_by_a_column_header(self):
         """RZG-41: History's labels get the shared look."""
-        header = self.panel._view.horizontalHeader()
+        header = self.panel.item_view.horizontalHeader()
         self.assertIsInstance(header, ColumnHeader)
         self.assertEqual([header.label(c) for c in range(header.count())],
                          ["Graph", "Subject", "Author", "Date", "Commit"])  # no Refs (RZG-86)
@@ -92,12 +92,12 @@ class HistoryPanelTests(unittest.TestCase):
 
     def test_a_hidden_column_stays_hidden_through_a_reload(self):
         self.open()
-        self.panel._view.horizontalHeader().set_column_shown("Author", False)
+        self.panel.item_view.horizontalHeader().set_column_shown("Author", False)
         commit_file(self.repo, "b.txt", "2", "third")
         self.ctx.session.refresh()
         wait_idle(self.ctx.session)
         self.assertEqual(self.subjects()[1], "third")
-        self.assertTrue(self.panel._view.isColumnHidden(AUTHOR_COLUMN))
+        self.assertTrue(self.panel.item_view.isColumnHidden(AUTHOR_COLUMN))
 
     def show(self):
         self.panel.resize(900, 300)
@@ -130,7 +130,7 @@ class HistoryPanelTests(unittest.TestCase):
         self.addCleanup(panel.deleteLater)
         self.ctx.session.open(self.repo)
         wait_idle(self.ctx.session)
-        self.assertEqual(panel._view.horizontalHeader().sectionSize(DATE_COLUMN), 222)
+        self.assertEqual(panel.item_view.horizontalHeader().sectionSize(DATE_COLUMN), 222)
 
     def test_uncommitted_changes_is_row_0_selected_by_default(self):
         self.open()
@@ -309,7 +309,7 @@ class DateFormatTests(unittest.TestCase):
         self.addCleanup(panel.deleteLater)
         ctx.session.open(repo)
         wait_idle(ctx.session)
-        model = panel._model
+        model = panel.model
         text = lambda: model.data(model.index(1, DATE_COLUMN))
         self.assertRegex(text(), r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$")
         changed = SignalRecorder(model, "dataChanged")
@@ -340,7 +340,7 @@ class HistoryPanelPagingTests(unittest.TestCase):
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
-        self.view, self.model = self.panel._view, self.panel._model
+        self.view, self.model = self.panel.item_view, self.panel.model
         self.panel.resize(400, 66)  # two rows: a page of three overflows it
         self.panel.show()
         self.ctx.session.open(self.repo)
@@ -458,7 +458,7 @@ class HistoryStripesAndPinnedRowTests(unittest.TestCase):
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
-        self.view, self.model = self.panel._view, self.panel._model
+        self.view, self.model = self.panel.item_view, self.panel.model
         self.pinned = self.view.pinned
         self.panel.resize(500, 140)  # a few rows: the twelve commits overflow it
         self.panel.show()
@@ -587,7 +587,7 @@ class HistoryGraphTests(unittest.TestCase):
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
-        self.view, self.model = self.panel._view, self.panel._model
+        self.view, self.model = self.panel.item_view, self.panel.model
         self.header = self.view.horizontalHeader()
         self.panel.resize(600, 300)
         self.panel.show()
@@ -601,7 +601,7 @@ class HistoryGraphTests(unittest.TestCase):
         """The pixel at the middle of ``row``'s dot."""
         rect = self.view.visualRect(self.model.index(row, GRAPH_COLUMN))
         lane = self.model.graph_row(row).lane if self.model.graph_row(row) else 0
-        x = int(rect.left() + self.panel._graph.node_x(lane))
+        x = int(rect.left() + self.panel.graph_painter.node_x(lane))
         return self.view.viewport().grab().toImage().pixelColor(x, rect.center().y())
 
     def test_the_graph_is_the_first_column_and_its_rows_follow_the_commits(self):
@@ -613,7 +613,7 @@ class HistoryGraphTests(unittest.TestCase):
         self.assertEqual([self.model.graph_row(r).lane for r in range(1, 6)], [0, 1, 0, 1, 0])
 
     def test_the_column_fits_the_widest_loaded_commit(self):
-        graph, refs = self.panel._graph, self.panel._refs
+        graph, refs = self.panel.graph_painter, self.panel.ref_painter
         rows = [(self.model.ref_labels(r), graph.lane_x(self.model.graph_row(r).lane))
                 for r in (1, 2)]  # main and side: the only labels
         inset = math.ceil(max(refs.left_reach(labels) - x for labels, x in rows))
@@ -650,9 +650,10 @@ class HistoryGraphTests(unittest.TestCase):
             return image.pixelColor(rect.right() - 1, rect.top() + 2).name()
 
         self.assertEqual(background(), colors.content_bg)
-        self.view._set_hover_row(3)
+        y = QPointF(5, rect.center().y())
+        self.view.viewportEvent(QHoverEvent(QEvent.Type.HoverMove, y, y, QPointF(-1, -1)))
         self.assertEqual(background(), colors.content_hover)
-        self.view._set_hover_row(-1)
+        self.view.viewportEvent(QHoverEvent(QEvent.Type.HoverLeave, QPointF(-1, -1), QPointF(-1, -1), y))
         self.view.setCurrentIndex(self.model.index(3, SUBJECT_COLUMN))
         self.assertEqual(background(), colors.content_selection)
 
@@ -696,7 +697,7 @@ class HistoryGraphPagingTests(unittest.TestCase):
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
-        self.model = self.panel._model
+        self.model = self.panel.model
 
     def test_a_page_continues_the_lanes_and_keeps_the_rows_drawn(self):
         session = self.ctx.session
@@ -733,7 +734,7 @@ class HistoryBackToTopTests(unittest.TestCase):
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
-        self.view, self.model = self.panel._view, self.panel._model
+        self.view, self.model = self.panel.item_view, self.panel.model
         self.button = self.view.back_to_top
         self.panel.resize(500, 160)
         self.panel.show()
@@ -874,7 +875,7 @@ class HistoryRefLabelTests(unittest.TestCase):
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
-        self.view, self.model = self.panel._view, self.panel._model
+        self.view, self.model = self.panel.item_view, self.panel.model
         self.header = self.view.horizontalHeader()
         self.panel.resize(700, 300)
         self.panel.show()
@@ -899,7 +900,7 @@ class HistoryRefLabelTests(unittest.TestCase):
 
     def node_x(self, row):
         rect = self.view.visualRect(self.model.index(row, GRAPH_COLUMN))
-        return rect, self.panel._graph.node_x(self.model.graph_row(row).lane)
+        return rect, self.panel.graph_painter.node_x(self.model.graph_row(row).lane)
 
     def test_a_commit_updates_the_labels_once(self):
         # RZG-149: refs, HEAD's name and its sha all change, in one job_applied.
@@ -976,7 +977,7 @@ class HistoryRefLabelTests(unittest.TestCase):
         self.assertTrue(self.header.isSectionHidden(GRAPH_COLUMN))
 
     def test_every_label_is_centred_on_its_dot_and_the_lanes_make_room(self):
-        refs, graph = self.panel._refs, self.panel._graph
+        refs, graph = self.panel.ref_painter, self.panel.graph_painter
         self.assertGreater(graph.inset, 0)
 
         for row in (1, 2):  # main in lane 0, side in lane 1
@@ -990,7 +991,7 @@ class HistoryRefLabelTests(unittest.TestCase):
         self.assertEqual(dot.name(), self.dot_colour(3))  # unlabelled rows move with them
 
     def test_the_room_follows_the_labels_in_view(self):
-        graph = self.panel._graph
+        graph = self.panel.graph_painter
         before = graph.inset  # for main, in lane 0
         git(self.repo, "branch", "-m", "main", "a-much-longer-branch-name")
         self.refresh()
@@ -1004,7 +1005,7 @@ class HistoryRefLabelTests(unittest.TestCase):
         rect, centre = self.node_x(2)  # side, in lane 1
         lanes = self.theme.graph.lanes
         colour = lanes[self.model.graph_row(2).color % len(lanes)]
-        pills = self.panel._refs.layout(self.model.ref_labels(2), rect.width(), centre)
+        pills = self.panel.ref_painter.layout(self.model.ref_labels(2), rect.width(), centre)
         self.assertEqual(len(pills), 1)
         self.assertLessEqual(abs(pills[0].x + pills[0].width / 2 - centre), 1)  # centred
         image = self.image()
@@ -1017,9 +1018,9 @@ class HistoryRefLabelTests(unittest.TestCase):
         self.refresh()
         self.assertEqual(self.texts(3), ["covering"])  # m1, in lane 0; side's line passes by
         rect, centre = self.node_x(3)
-        refs = self.panel._refs
+        refs = self.panel.ref_painter
         pill = refs.layout(self.model.ref_labels(3), rect.width(), centre)[0]
-        lane1 = int(rect.left() + self.panel._graph.node_x(1))
+        lane1 = int(rect.left() + self.panel.graph_painter.node_x(1))
         self.assertLess(rect.left() + pill.x + 2, lane1)
         self.assertGreater(rect.left() + pill.x + pill.width - 2, lane1)  # the pill covers it
         line = QColor(self.theme.graph.lanes[self.model.graph_row(4).color
@@ -1038,7 +1039,7 @@ class HistoryRefLabelTests(unittest.TestCase):
     def test_rows_without_labels_look_as_before(self):
         rect = self.view.visualRect(self.model.index(3, GRAPH_COLUMN))
         image = self.image()
-        x = int(rect.left() + self.panel._graph.node_x(self.model.graph_row(3).lane))
+        x = int(rect.left() + self.panel.graph_painter.node_x(self.model.graph_row(3).lane))
         self.assertEqual(image.pixelColor(x, rect.center().y()).name(), self.dot_colour(3))
 
 
@@ -1068,7 +1069,7 @@ class HistoryGraphFitTests(unittest.TestCase):
 
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
-        self.view, self.model = self.panel._view, self.panel._model
+        self.view, self.model = self.panel.item_view, self.panel.model
         self.header = self.view.horizontalHeader()
         self.panel.resize(600, 90)
         self.panel.show()
@@ -1091,7 +1092,7 @@ class HistoryGraphFitTests(unittest.TestCase):
     def needed(self):
         """The width the root commit's label and its +N need, worked out here."""
         row = self.model.row_of(self.root)
-        refs, graph = self.panel._refs, self.panel._graph
+        refs, graph = self.panel.ref_painter, self.panel.graph_painter
         return refs.needed_width(self.model.ref_labels(row),
                                  graph.inset + graph.lane_x(self.model.graph_row(row).lane))
 
@@ -1114,14 +1115,14 @@ class HistoryGraphFitTests(unittest.TestCase):
     def test_scrolling_never_changes_the_width_or_the_lanes(self):
         self.branch(self.LONG, self.root)
         self.open_panel()
-        width, inset = self.width(), self.panel._graph.inset
+        width, inset = self.width(), self.panel.graph_painter.inset
         bar = self.view.verticalScrollBar()
         self.assertGreater(bar.maximum(), 0)
 
         for value in (bar.maximum(), 0, bar.maximum() // 2):
             bar.setValue(value)
             self.app.processEvents()
-            self.assertEqual((self.width(), self.panel._graph.inset), (width, inset), value)
+            self.assertEqual((self.width(), self.panel.graph_painter.inset), (width, inset), value)
 
     def test_a_longer_label_refits_and_deleting_it_shrinks_the_column(self):
         self.open_panel()
@@ -1219,7 +1220,7 @@ class HistoryGraphFitTests(unittest.TestCase):
     def test_a_reset_builds_its_rows_in_slices_keeping_the_width_until_done(self):
         self.open_panel()
         self.assertTrue(self.model.graph.complete)
-        wide = self.panel._graph_width
+        wide = self.panel.graph_width
         by_subject = {c.subject: c for c in self.model.commits}
         narrow = (by_subject["m1"], by_subject["a"])  # new rows: one lane, no labels
         patch = mock.patch("rzgit.ui.panels.history_panel._GRAPH_SLICE", 1)
@@ -1227,7 +1228,7 @@ class HistoryGraphFitTests(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.panel._render(narrow)
         self.assertEqual(self.model.graph.rows_built, 1)
-        self.assertEqual(self.panel._graph_width, wide)  # kept while rows are missing
+        self.assertEqual(self.panel.graph_width, wide)  # kept while rows are missing
 
         for _ in range(10):
             if self.model.graph.complete:
@@ -1236,7 +1237,7 @@ class HistoryGraphFitTests(unittest.TestCase):
             self.app.processEvents()
 
         self.assertTrue(self.model.graph.complete)
-        self.assertLess(self.panel._graph_width, wide)  # then fitted exactly
+        self.assertLess(self.panel.graph_width, wide)  # then fitted exactly
 
     def test_lanes_out_of_view_set_the_width_where_they_reach_further(self):
         repo = make_repo(Path(self._tmp.name) / "wide")
@@ -1262,5 +1263,5 @@ class HistoryGraphFitTests(unittest.TestCase):
         wide = next(r for r in range(1, self.model.rowCount())
                     if self.model.graph_row(r).width == lanes)
         self.assertFalse(self.in_view(wide))
-        graph = self.panel._graph
+        graph = self.panel.graph_painter
         self.assertEqual(self.width(), graph.inset + graph.width(lanes))

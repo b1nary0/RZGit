@@ -60,9 +60,9 @@ class ControlsPanelTests(unittest.TestCase):
 
     def menu(self):
         """The branch menu as it is when opened: (text, checked, enabled) per action."""
-        self.panel._menu.aboutToShow.emit()
+        self.panel.branch_menu.aboutToShow.emit()
         return [(a.text(), a.isChecked(), a.isEnabled())
-                for a in self.panel._menu.actions() if not a.isSeparator()]
+                for a in self.panel.branch_menu.actions() if not a.isSeparator()]
 
     def requests(self):
         seen = []
@@ -70,20 +70,20 @@ class ControlsPanelTests(unittest.TestCase):
         return seen
 
     def action(self, text):
-        self.panel._menu.aboutToShow.emit()
-        return next(a for a in self.panel._menu.actions() if a.text() == text)
+        self.panel.branch_menu.aboutToShow.emit()
+        return next(a for a in self.panel.branch_menu.actions() if a.text() == text)
 
     # ---- the label --------------------------------------------------------
 
     def test_branch_button_is_an_instant_menu_at_the_right_end(self):
-        button = self.panel._branch
+        button = self.panel.branch_button
         self.assertIs(self.panel.findChildren(QToolButton)[-1], button)
         self.assertEqual(button.popupMode(), QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.assertIs(button.menu(), self.panel._menu)
+        self.assertIs(button.menu(), self.panel.branch_menu)
         self.assertEqual(button.property("role"), "branch-button")
 
     def test_label_names_the_branch_and_is_disabled_without_repo(self):
-        button = self.panel._branch
+        button = self.panel.branch_button
         self.assertEqual(button.text(), "No repository")
         self.assertFalse(button.isEnabled())
         self.open()
@@ -95,31 +95,31 @@ class ControlsPanelTests(unittest.TestCase):
         self.open()
         git(self.repo, "switch", "-q", "feature")
         self.refresh()
-        self.assertEqual(self.panel._branch.text(), "feature")
+        self.assertEqual(self.panel.branch_button.text(), "feature")
 
     def test_label_of_a_detached_head_names_its_commit(self):
         commit_file(self.repo, "b.txt", "1", "second")
         git(self.repo, "checkout", "-q", "--detach")
         self.open()
         sha = git(self.repo, "rev-parse", "HEAD").strip()
-        self.assertEqual(self.panel._branch.text(), f"detached at {sha[:8]}")
+        self.assertEqual(self.panel.branch_button.text(), f"detached at {sha[:8]}")
         git(self.repo, "checkout", "-q", "--detach", "HEAD~1")  # HEAD stays detached
         self.ctx.session.refresh(Refresh.HEAD)  # only HEAD: its sha alone moves the label
         wait_idle(self.ctx.session)
         sha = git(self.repo, "rev-parse", "HEAD").strip()
-        self.assertEqual(self.panel._branch.text(), f"detached at {sha[:8]}")
+        self.assertEqual(self.panel.branch_button.text(), f"detached at {sha[:8]}")
 
     def test_label_of_a_fresh_repo(self):
         fresh = make_repo(Path(self._tmp.name) / "fresh")
         self.ctx.session.open(fresh)
         wait_idle(self.ctx.session)
-        self.assertEqual(self.panel._branch.text(), "main (no commits)")
+        self.assertEqual(self.panel.branch_button.text(), "main (no commits)")
 
     def test_a_long_name_is_cut_short_with_the_full_name_in_the_tooltip(self):
         name = "feature/" + "a-very-long-branch-name-" * 6 + "end"
         git(self.repo, "switch", "-q", "-c", name)
         self.open()
-        button = self.panel._branch
+        button = self.panel.branch_button
         self.assertNotEqual(button.text(), name)
         self.assertIn("…", button.text())
         self.assertTrue(button.text().endswith("end"))  # cut in the middle
@@ -130,7 +130,7 @@ class ControlsPanelTests(unittest.TestCase):
         name = "feature/a-rather-long-branch-name-end"
         git(self.repo, "switch", "-q", "-c", name)
         self.open()
-        button = self.panel._branch
+        button = self.panel.branch_button
         self.assertEqual(button.text(), name)
         self.assertLess(button.minimumSizeHint().width(), button.sizeHint().width())
         self.assertLessEqual(self.panel.minimumSizeHint().width(),
@@ -152,7 +152,7 @@ class ControlsPanelTests(unittest.TestCase):
     def test_ampersand_in_a_name_is_not_a_shortcut_mark(self):
         git(self.repo, "switch", "-q", "-c", "this&that")
         self.open()
-        self.assertEqual(self.panel._branch.text(), "this&&that")
+        self.assertEqual(self.panel.branch_button.text(), "this&&that")
         self.assertIn(("this&&that", True, False), self.menu())
 
     # ---- the menu ---------------------------------------------------------
@@ -162,7 +162,7 @@ class ControlsPanelTests(unittest.TestCase):
         self.open()
         self.assertEqual(self.menu(), [("feature", False, True), ("main", True, False),
                                        ("New Branch…", False, True)])
-        self.assertIsNone(self.panel._filter)  # few branches: no filter box
+        self.assertIsNone(self.panel.filter_box)  # few branches: no filter box
 
     def test_menu_follows_branches_made_elsewhere(self):
         self.open()
@@ -205,10 +205,10 @@ class ControlsPanelTests(unittest.TestCase):
 
         self.open()  # FILTER_AT + 1 branches, with main
         self.menu()
-        box = self.panel._filter
+        box = self.panel.filter_box
         self.assertIsInstance(box, QLineEdit)
         box.setText("TOPIC-1")  # ignores case
-        shown = [a.text() for a in self.panel._branch_actions if a.isVisible()]
+        shown = [a.text() for a in self.panel.branch_actions if a.isVisible()]
         self.assertEqual(shown, [f"topic-{i}" for i in range(10, FILTER_AT)])
         seen = self.requests()
         box.returnPressed.emit()  # five left: Enter does nothing
@@ -223,7 +223,7 @@ class ControlsPanelTests(unittest.TestCase):
 
         self.open()  # FILTER_AT branches, with main
         self.menu()
-        self.assertIsNone(self.panel._filter)
+        self.assertIsNone(self.panel.filter_box)
 
 
 def _colours(widget: QWidget, left: int = 0, right: int | None = None) -> set[tuple[int, int, int]]:

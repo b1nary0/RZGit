@@ -119,7 +119,7 @@ class WorktreesPanelTests(unittest.TestCase):
         self.opened = []
         self.ctx.actions.open_worktree_requested.connect(self.opened.append)
         self.settle()
-        self.tree = self.panel._tree  # built once there were worktrees to choose from
+        self.tree = self.panel.item_view  # built once there were worktrees to choose from
 
     def settle(self):
         self.reader.refresh()
@@ -146,7 +146,7 @@ class WorktreesPanelTests(unittest.TestCase):
             ["loose", f"detached at {head[:8]}", "clean · locked", "", f"{p}/loose"],
         ])
         self.assertEqual(self.panel.header, "Worktrees (4)")
-        self.assertFalse(self.panel._placeholder.isVisibleTo(self.panel))
+        self.assertFalse(self.panel.placeholder.isVisibleTo(self.panel))
 
     def test_columns_are_labelled_and_secondary_text_is_muted(self):
         self.assertIsInstance(self.tree.header(), ColumnHeader)
@@ -218,7 +218,7 @@ class WorktreesPanelTests(unittest.TestCase):
 
         self.assertTrue(panel.list_built)
         self.assertFalse(panel.collapsed)
-        self.assertEqual(panel._tree.topLevelItemCount(), 2)
+        self.assertEqual(panel.item_view.topLevelItemCount(), 2)
 
     def test_collapsed_while_there_is_only_one_worktree(self):
         self.assertFalse(self.panel.collapsed)
@@ -325,7 +325,7 @@ class WorktreesPanelTests(unittest.TestCase):
         names = lambda: [r[0] for r in self.rows()]
         self.assertEqual(names(), ["feature", "main", "gone", "loose"])  # git's order
         self.item("loose").setSelected(True)
-        labels = self.panel._labels
+        labels = self.panel.labels
         click_column_label(labels, NAME)
         self.assertEqual(names(), ["feature", "main", "gone", "loose"])
         self.assertEqual(labels.sort_indicator, ("Name", False))
@@ -347,7 +347,7 @@ class WorktreesPanelTests(unittest.TestCase):
         self.assertFalse(labels.is_sortable(SYNC))
 
     def names(self, panel=None):
-        tree = (panel or self.panel)._tree
+        tree = (panel or self.panel).item_view
         return [tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())]
 
     def use(self, recent, name):
@@ -411,12 +411,12 @@ class WorktreesPanelTests(unittest.TestCase):
         panel = WorktreesPanel(dataclasses.replace(self.ctx, session=session, worktrees=reader))
         self.addCleanup(panel.deleteLater)
         reader.refresh()
-        wait_until(lambda: not reader.busy and panel._tree is not None, what="the worktree list")
+        wait_until(lambda: not reader.busy and panel.item_view is not None, what="the worktree list")
 
         panel.sort.choose("name")
         panel.sort.set_reversed(True)
         self.assertEqual(self.names(panel), ["main", "loose", "gone", "feature"])
-        self.assertTrue(panel._tree.topLevelItem(0).font(0).bold())
+        self.assertTrue(panel.item_view.topLevelItem(0).font(0).bold())
 
     def test_the_pinned_row_selects_opens_and_has_its_menu(self):
         """RZG-99: the pinned row works as any other."""
@@ -429,7 +429,7 @@ class WorktreesPanelTests(unittest.TestCase):
         rect = self.tree.visualItemRect(pinned)
 
         with mock.patch.object(self.panel, "menu_for") as menu_for:
-            self.panel._show_menu(rect.center())
+            self.tree.customContextMenuRequested.emit(rect.center())
 
         self.assertEqual(menu_for.call_args.args[0].path, str(self.tmp / "feature"))
 
@@ -474,8 +474,8 @@ class WorktreesPanelTests(unittest.TestCase):
         panel = WorktreesPanel(make_panel_context(self))  # a window before its first
         self.addCleanup(panel.deleteLater)
         self.addCleanup(panel.ctx.session.shutdown)
-        self.assertEqual(panel._placeholder.text(), NO_WORKTREES)
-        self.assertTrue(panel._placeholder.isVisibleTo(panel))
+        self.assertEqual(panel.placeholder.text(), NO_WORKTREES)
+        self.assertTrue(panel.placeholder.isVisibleTo(panel))
         self.assertEqual(panel.header, "Worktrees")
         self.assertTrue(panel.collapsed)
 
@@ -483,5 +483,5 @@ class WorktreesPanelTests(unittest.TestCase):
         shutil.rmtree(self.main / ".git")
         self.settle()
         self.assertEqual(self.rows(), [])
-        self.assertIn("Can't list worktrees", self.panel._placeholder.text())
+        self.assertIn("Can't list worktrees", self.panel.placeholder.text())
         self.assertFalse(self.panel.collapsed)  # it says why

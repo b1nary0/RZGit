@@ -59,8 +59,8 @@ class FilesPanelTests(unittest.TestCase):
 
     def tree(self, source):
         panel = self.unstaged if source is W else self.staged
-        self.assertIsNotNone(panel._list)  # Staged Files builds it when something is staged
-        return panel._list._tree
+        self.assertIsNotNone(panel.file_list)  # Staged Files builds it when something is staged
+        return panel.file_list.tree
 
     def shown(self, source):
         """[(path, status), ...] of a panel."""
@@ -123,7 +123,7 @@ class FilesPanelTests(unittest.TestCase):
 
     def test_empty_state(self):
         self.assertEqual(self.shown(W), [])
-        self.assertIsNone(self.staged._list)  # built when something is first staged
+        self.assertIsNone(self.staged.file_list)  # built when something is first staged
         self.assertEqual((self.unstaged.header, self.staged.header),
                          ("Unstaged Files", "Staged Files"))
         self.assertTrue(self.staged.collapsed)
@@ -131,7 +131,7 @@ class FilesPanelTests(unittest.TestCase):
 
     def test_columns_are_labelled_name_and_status(self):
         """RZG-41: on a ColumnHeader, keyed by the panel's id."""
-        tree = self.unstaged._list._tree
+        tree = self.unstaged.file_list.tree
         header = tree.header()
         self.assertIsInstance(header, ColumnHeader)
         self.assertFalse(tree.isHeaderHidden())
@@ -142,7 +142,7 @@ class FilesPanelTests(unittest.TestCase):
         self.ctx.columns.set_hidden("files", "Status", True)
         panel = FilesPanel(self.ctx)
         self.addCleanup(panel.deleteLater)
-        self.assertTrue(panel._list._tree.isColumnHidden(1))
+        self.assertTrue(panel.file_list.tree.isColumnHidden(1))
 
     def test_the_columns_fill_the_panel_and_a_dragged_status_width_stays(self):
         """RZG-40: Name and Status always fill the width; the separator between them
@@ -152,7 +152,7 @@ class FilesPanelTests(unittest.TestCase):
         self.unstaged.resize(250, 300)
         self.unstaged.show()
         QTest.qWaitForWindowExposed(self.unstaged)
-        tree = self.unstaged._list._tree
+        tree = self.unstaged.file_list.tree
         header = tree.header()
         self.assertEqual(header.sectionSize(0) + header.sectionSize(1), header.width())
         name, status = header.sectionSize(0), header.sectionSize(1)
@@ -397,7 +397,7 @@ class FilesPanelTests(unittest.TestCase):
         self.select(W, "a.txt")
 
         with mock.patch.object(self.session, "stage") as stage:
-            self.unstaged._list._move(self.tree(W).selectedItems())
+            self.unstaged.file_list.move_rows(self.tree(W).selectedItems())
 
         stage.assert_called_once_with(("a.txt",))
 
@@ -410,7 +410,7 @@ class FilesPanelTests(unittest.TestCase):
         for panel, want in ((self.unstaged, [actions.stage, actions.discard, actions.stage_all]),
                             (self.staged, [actions.unstage, actions.unstage_all])):
             with self.subTest(panel.title):
-                menu = panel._list._menu()
+                menu = panel.file_list.selection_menu()
                 self.addCleanup(menu.deleteLater)
                 found = [a for a in menu.actions() if not a.isSeparator()]
                 self.assertEqual(found[:-1], want)
@@ -519,7 +519,7 @@ class FilesPanelTests(unittest.TestCase):
             "src/app/ui/panel.py", "src/app/ui/theme.py", "src/app/core.py"))
 
     def vscode_entry(self, source):
-        menu = (self.unstaged if source is W else self.staged)._list._menu()
+        menu = (self.unstaged if source is W else self.staged).file_list.selection_menu()
         self.addCleanup(menu.deleteLater)
         self.assertTrue(menu.toolTipsVisible())
         return menu.actions()[-1]
@@ -577,7 +577,7 @@ class FilesPanelTests(unittest.TestCase):
         self.open()
 
         with mock.patch.object(self.session, "stage") as stage:
-            self.unstaged._list._move([self.folder("docs", W)])
+            self.unstaged.file_list.move_rows([self.folder("docs", W)])
 
         stage.assert_called_once_with(("docs/a.md",))
 
@@ -629,7 +629,7 @@ class FilesPanelTests(unittest.TestCase):
         self.make_sortable_changes()
         self.open()
         self.select(W, "a.txt")
-        labels = self.unstaged._list.labels
+        labels = self.unstaged.file_list.labels
         click_column_label(labels, 1)
         self.assertEqual(self.unstaged.sort.order.key, "status")
         self.assertEqual(labels.sort_indicator, ("Status", False))
@@ -640,7 +640,7 @@ class FilesPanelTests(unittest.TestCase):
         self.assertEqual(self.nested(W)[-2:], ["old.txt", "a.txt"])
 
     def test_staged_files_has_its_menu_before_its_list_and_the_list_uses_it(self):
-        self.assertIsNone(self.staged._list)
+        self.assertIsNone(self.staged.file_list)
         self.assertEqual(self.staged.header_actions, tuple(self.staged.sort.header_actions()))
         self.staged.sort.set_reversed(True)
 
@@ -759,7 +759,7 @@ class FilesPanelTests(unittest.TestCase):
 
         with mock.patch.object(self.session, "stage") as stage:
             self.tree(W).itemDoubleClicked.emit(self.heading("Modified"), 0)
-            self.unstaged._list._move([self.heading("Deleted")])  # Enter: its files
+            self.unstaged.file_list.move_rows([self.heading("Deleted")])  # Enter: its files
 
         stage.assert_called_once_with(("old.txt",))
 

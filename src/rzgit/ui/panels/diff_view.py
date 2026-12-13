@@ -224,6 +224,16 @@ class DiffView(QPlainTextEdit):
     def find_current(self) -> tuple[int, int, int] | None:
         return self._find_current
 
+    @property
+    def hunk_link(self) -> str:
+        """The link text on every hunk header ("" for none)."""
+        return self._link
+
+    @property
+    def hunk_tooltip(self) -> str:
+        """The hunk headers' tooltip when they have no link, saying why."""
+        return self._hunk_tooltip
+
     def set_hunk_link(self, text: str, tooltip: str = "") -> None:
         """Show ``text`` as a link on every hunk header ("" for none), or with
         none, ``tooltip`` on the headers to say why."""

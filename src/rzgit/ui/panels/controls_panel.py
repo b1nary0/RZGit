@@ -41,6 +41,28 @@ class ControlsPanel(Panel):
     _filter: QLineEdit | None
     _branch_actions: list[QAction]
 
+    # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------
+
+    @property
+    def branch_button(self) -> QToolButton:
+        """The current branch, its menu switching branches."""
+        return self._branch
+
+    @property
+    def branch_menu(self) -> QMenu:
+        """The branch button's menu, filled as it opens."""
+        return self._menu
+
+    @property
+    def filter_box(self) -> QLineEdit | None:
+        """The menu's filter box; None with few branches."""
+        return self._filter
+
+    @property
+    def branch_actions(self) -> tuple[QAction, ...]:
+        """The menu's branch entries, filtered ones hidden."""
+        return tuple(self._branch_actions)
+
     def _setup(self) -> None:
         layout = QHBoxLayout(self)
         # The old toolbar's metrics, so the window looks the same: a 39 px bar.

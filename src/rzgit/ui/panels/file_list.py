@@ -247,7 +247,7 @@ class FileList(QWidget):
         for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             shortcut = QShortcut(QKeySequence(key), self._tree)
             shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
-            shortcut.activated.connect(lambda: self._move(self._tree.selectedItems()))
+            shortcut.activated.connect(lambda: self.move_rows(self._tree.selectedItems()))
 
         session = self.ctx.session
 
@@ -269,6 +269,12 @@ class FileList(QWidget):
             return session.commit_files or ()
 
         return session.status
+
+    @property
+    def tree(self) -> _GuidedTree:
+        """The rows: files, under headings and (in a tree layout) folders.
+        A read for tests, screenshots and scripting (spec §5.2)."""
+        return self._tree
 
     def render(self, *_args: object) -> None:
         theme = self._rendered_theme = self.ctx.theme.current
@@ -439,8 +445,9 @@ class FileList(QWidget):
             finally:
                 self._choosing = False
 
-    def _move(self, items: list[QTreeWidgetItem]) -> None:
-        """Stage the rows (unstage, in Staged Files): they move to the other panel."""
+    def move_rows(self, items: list[QTreeWidgetItem]) -> None:
+        """Stage the rows (unstage, in Staged Files): they move to the other panel,
+        as on a double-click or Enter. A folder or heading moves the files under it."""
         if self.source is FileSource.COMMIT:  # a commit's files go nowhere
             return
 
@@ -450,7 +457,7 @@ class FileList(QWidget):
 
     def _on_double_click(self, item: QTreeWidgetItem, _column: int) -> None:
         if self._file(item) is not None:  # a folder or a heading folds, as usual
-            self._move([item])
+            self.move_rows([item])
 
     def _set_collapsed(self, item: QTreeWidgetItem, collapsed: bool) -> None:
         """The user folded or unfolded a folder: remembered by its path, under
@@ -486,9 +493,9 @@ class FileList(QWidget):
         self._tree.clear_folded()
 
     def _show_menu(self, pos: QPoint) -> None:
-        show_menu(self._menu(), self._tree.viewport(), pos)
+        show_menu(self.selection_menu(), self._tree.viewport(), pos)
 
-    def _menu(self) -> QMenu:
+    def selection_menu(self) -> QMenu:
         """The context menu: the panel's staging actions (spec §8), then Open with
         VS Code on the selected file rows (RZG-96). Separators at an end don't show."""
         menu = QMenu(self)

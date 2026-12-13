@@ -447,7 +447,7 @@ def shot_history(app: App) -> None:
     history = app.panel("history")
     history.request_activation()
     p = picture(app)
-    view = history._view
+    view = history.item_view
     model = view.model()
     p.outline(pane(history))
     p.badge(1, item_rect(app, view, view.visualRect(model.index(0, 1))), "inside-right")
@@ -511,9 +511,9 @@ def shot_files(app: App) -> None:
     """Unstaged Files with its context menu."""
     files = app.panel("files")
     app.select_file("README.md", FileSource.WORKTREE)
-    tree = files._list._tree
+    tree = files.file_list.tree
     item = tree.currentItem() or tree.topLevelItem(0)
-    context_shot(app, "files", files._list._menu(),
+    context_shot(app, "files", files.file_list.selection_menu(),
                  item_rect(app, tree, tree.visualItemRect(item)), "files")
 
 
@@ -530,8 +530,8 @@ def shot_diff(app: App) -> None:
     p = picture(app)
     area = pane(diff)
     p.outline(area)
-    path = p.rect_of(diff._path)
-    text = diff._path.fontMetrics().horizontalAdvance(diff._path.text())
+    path = p.rect_of(diff.path_label)
+    text = diff.path_label.fontMetrics().horizontalAdvance(diff.path_label.text())
     p.badge(1, QRect(path.left(), path.top(), text, path.height()), "right")
     toggles = {b.defaultAction(): b for b in diff.findChildren(QToolButton)}
     actions = app.window.ctx.actions
@@ -582,7 +582,7 @@ def shot_commit_window(app: App) -> None:
 
 def shot_branches(app: App) -> None:
     branches = app.panel("branches")
-    lst = branches._list
+    lst = branches.item_view
     item = next(i for i in lst.rows() if i.text(0).startswith("feature/usage-guide"))
     lst.setCurrentItem(item)
     context_shot(app, "branches", branches.menu_for("feature/usage-guide"),
@@ -591,7 +591,7 @@ def shot_branches(app: App) -> None:
 
 def shot_stashes(app: App) -> None:
     stash = app.panel("stash")
-    tree = stash._tree
+    tree = stash.item_view
     item = tree.topLevelItem(0)
     tree.setCurrentItem(item)
     app.settle()
@@ -603,7 +603,7 @@ def shot_stashes(app: App) -> None:
 def shot_worktrees(app: App) -> None:
     worktrees = app.panel("worktrees")
     grow(app, "worktrees", 40)
-    tree = worktrees._tree
+    tree = worktrees.item_view
     item = tree.topLevelItem(1)
     tree.setCurrentItem(item)
     context_shot(app, "worktrees", worktrees.menu_for(worktrees.ctx.worktrees.worktrees[1]),

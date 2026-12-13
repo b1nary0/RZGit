@@ -156,6 +156,23 @@ class WorktreesPanel(Panel):
     prune_action: QAction
     sort: SortMenu
 
+    # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------
+
+    @property
+    def item_view(self) -> QTreeWidget | None:
+        """The worktrees; None until there are any to choose from."""
+        return self._tree
+
+    @property
+    def labels(self) -> ColumnHeader | None:
+        """The column labels; None with the list."""
+        return self._labels
+
+    @property
+    def placeholder(self) -> QLabel:
+        """Shown in place of the list: none, or why they can't be listed."""
+        return self._placeholder
+
     def _setup(self) -> None:
         self._tree = self._labels = None
         self._placeholder = QLabel(NO_WORKTREES)

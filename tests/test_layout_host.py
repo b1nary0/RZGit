@@ -189,12 +189,12 @@ class LayoutHostTests(unittest.TestCase):
         apply_to(self.host, DEFAULT_LAYOUT)
         self.show()
         history = self.host.panels["history"]
-        history._view.setCurrentIndex(history._model.index(2, SUBJECT_COLUMN))  # row 0: Uncommitted
+        history.item_view.setCurrentIndex(history.model.index(2, SUBJECT_COLUMN))  # row 0: Uncommitted
 
         apply_to(self.host, TabsNode((PanelNode("files"), PanelNode("history")), current=1))
         flush_deletes()
         self.app.processEvents()
-        self.assertEqual(history._view.currentIndex().data(), "first")
+        self.assertEqual(history.item_view.currentIndex().data(), "first")
         self.assertEqual(self.ctx.selection.commit.subject, "first")
         self.assertTrue(history.isVisible())
         self.assertFalse(self.host.panels["files"].isVisible())  # the other tab
@@ -533,7 +533,7 @@ class LayoutHostTests(unittest.TestCase):
         self.assertEqual(panels["history"].property("surface"), "sidebar")
         self.assertEqual(panels["history"].parentWidget().property("surface"), "sidebar")
         # The stylesheet follows: a list inside takes the sidebar's colours.
-        view = panels["history"]._view
+        view = panels["history"].item_view
         self.assertEqual(view.palette().color(view.backgroundRole()).name(),
                          self.ctx.theme.current.colors.sidebar_bg)
 

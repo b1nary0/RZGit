@@ -63,6 +63,13 @@ class BranchesPanel(Panel):
     _list: GroupedTree
     sort: SortMenu
 
+    # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------
+
+    @property
+    def item_view(self) -> GroupedTree:
+        """The branches, under headings (and, grouped by prefix, folders)."""
+        return self._list
+
     def _setup(self) -> None:
         self.sort = SortMenu(self.panel_id, SORTS, self.ctx.sorts, self)
         self.sort.order_changed.connect(self._on_sorted)

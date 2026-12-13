@@ -80,42 +80,42 @@ class DiffPanelTests(unittest.TestCase):
 
     def page(self, panel=None):
         panel = panel or self.panel
-        return {panel._message_page: "message", panel._unified: "unified",
-                panel._split: "split"}[panel._stack.currentWidget()]
+        return ("message", "unified", "split")[len(panel.shown_views)]
 
     def test_views_are_built_when_first_needed(self):
-        self.assertEqual(self.panel._stack.count(), 1)  # just the message
+        self.assertIsNone(self.panel.unified_view)  # just the message
         self.select(A)
-        self.assertEqual(self.panel._stack.count(), 2)
-        self.assertIsNone(self.panel._split)
+        self.assertIsNotNone(self.panel.unified_view)
+        self.assertIsNone(self.panel.side_views)
 
     def test_empty_state(self):
-        self.assertEqual(self.page(), "message")
-        self.assertEqual(self.panel._message.text(), diff_panel.NOTHING_SELECTED)
+        self.assertEqual(self.panel.shown_views, ())  # the message
+        self.assertEqual(self.panel.message, diff_panel.NOTHING_SELECTED)
 
     def test_selecting_a_file_shows_its_diff(self):
         self.select(A)
         self.assertEqual(self.page(), "unified")
-        rows = self.panel._unified.rows
+        self.assertEqual(self.panel.message, "")  # no message while a diff shows
+        rows = self.panel.unified_view.rows
         self.assertEqual(rows[0].kind, RowKind.HUNK)
         self.assertIn(RowKind.REMOVED, {r.kind for r in rows})
-        self.assertIn("a.txt", self.panel._path.text())
-        self.assertEqual(self.panel._unified.toPlainText().count("\n") + 1, len(rows))
+        self.assertIn("a.txt", self.panel.path_label.text())
+        self.assertEqual(self.panel.unified_view.toPlainText().count("\n") + 1, len(rows))
         self.select(None)
-        self.assertEqual(self.panel._message.text(), diff_panel.NOTHING_SELECTED)
+        self.assertEqual(self.panel.message, diff_panel.NOTHING_SELECTED)
 
     def test_side_by_side_follows_the_action(self):
         self.select(A)
         self.ctx.actions.side_by_side_diff.setChecked(True)
         self.assertEqual(self.page(), "split")
-        self.assertEqual(len(self.panel._left.rows), len(self.panel._right.rows))
-        self.panel._right.verticalScrollBar().setValue(5)
-        self.assertEqual(self.panel._left.verticalScrollBar().value(), 5)  # they scroll together
+        self.assertEqual(len(self.panel.side_views[0].rows), len(self.panel.side_views[1].rows))
+        self.panel.side_views[1].verticalScrollBar().setValue(5)
+        self.assertEqual(self.panel.side_views[0].verticalScrollBar().value(), 5)  # they scroll together
         self.ctx.actions.side_by_side_diff.setChecked(False)
         self.assertEqual(self.page(), "unified")
 
     def hint(self):
-        return "" if self.panel._hint.isHidden() else self.panel._hint.text()
+        return self.panel.hint
 
     def test_a_whole_added_or_deleted_file_shows_unified_with_a_hint(self):
         """RZG-61 (spec §5.4): side by side, one half would be empty."""
@@ -159,15 +159,15 @@ class DiffPanelTests(unittest.TestCase):
 
     def test_both_views_highlight_changed_words(self):
         self.select(A)
-        view = self.panel._unified
+        view = self.panel.unified_view
         first_removed = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.REMOVED)
         first_added = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.ADDED)
         self.assertEqual(view.word_spans_of(first_removed), ((0, 4),))  # "line" → "LINE"
         self.assertEqual(view.word_spans_of(first_added), ((0, 4),))
         self.ctx.actions.side_by_side_diff.setChecked(True)
-        n = next(n for n, r in enumerate(self.panel._left.rows) if r.kind is RowKind.REMOVED)
-        self.assertEqual(self.panel._left.word_spans_of(n), ((0, 4),))
-        self.assertEqual(self.panel._right.word_spans_of(n), ((0, 4),))
+        n = next(n for n, r in enumerate(self.panel.side_views[0].rows) if r.kind is RowKind.REMOVED)
+        self.assertEqual(self.panel.side_views[0].word_spans_of(n), ((0, 4),))
+        self.assertEqual(self.panel.side_views[1].word_spans_of(n), ((0, 4),))
 
     def test_a_panel_built_late_starts_in_the_saved_view_and_shows_the_diff(self):
         self.select(A)
@@ -178,7 +178,7 @@ class DiffPanelTests(unittest.TestCase):
     def test_an_update_keeps_the_scroll_position(self):
         self.select(A)
         self.panel.show()
-        bar = self.panel._unified.verticalScrollBar()
+        bar = self.panel.unified_view.verticalScrollBar()
         bar.setValue(40)
         (self.repo / "a.txt").write_text("".join(f"Line {n}\n" for n in range(300)))
         self.session.refresh()
@@ -202,9 +202,9 @@ class DiffPanelTests(unittest.TestCase):
         self.session.refresh()
         wait_idle(self.session)
         self.select(FileSelection("c.bin", FileSource.WORKTREE))
-        self.assertEqual(self.panel._message.text(), diff_panel.BINARY)
+        self.assertEqual(self.panel.message, diff_panel.BINARY)
         self.select(FileSelection("b.txt", FileSource.INDEX))  # nothing staged
-        self.assertEqual(self.panel._message.text(), diff_panel.NO_CHANGES)
+        self.assertEqual(self.panel.message, diff_panel.NO_CHANGES)
 
     def test_a_diff_over_the_size_limit_says_so(self):
         # Reading stopped at DIFF_MAX_BYTES, so the lines weren't counted (RZG-125).
@@ -212,19 +212,19 @@ class DiffPanelTests(unittest.TestCase):
         self.session.refresh()
         wait_idle(self.session)
         self.select(FileSelection("big.txt", FileSource.WORKTREE))  # untracked
-        self.assertEqual(self.panel._message.text(), "Large diff (over 1 MB).")
-        self.assertFalse(self.panel._show_anyway.isHidden())
-        self.panel._show_anyway.click()
+        self.assertEqual(self.panel.message, "Large diff (over 1 MB).")
+        self.assertFalse(self.panel.show_anyway_button.isHidden())
+        self.panel.show_anyway_button.click()
         wait_idle(self.session)
         self.assertEqual(self.page(), "unified")
 
     def test_large_diff_can_be_shown_anyway(self):
         self.ctx.prefs.set(diff_panel.LARGE_DIFF, 50)  # the setting (spec §8.2)
         self.select(A)
-        self.assertEqual(self.page(), "message")
-        self.assertIn("Large diff", self.panel._message.text())
-        self.assertFalse(self.panel._show_anyway.isHidden())
-        self.panel._show_anyway.click()
+        self.assertEqual(self.panel.shown_views, ())  # the message
+        self.assertIn("Large diff", self.panel.message)
+        self.assertFalse(self.panel.show_anyway_button.isHidden())
+        self.panel.show_anyway_button.click()
         wait_idle(self.session)
         self.assertEqual(self.page(), "unified")
 
@@ -232,19 +232,21 @@ class DiffPanelTests(unittest.TestCase):
         with mock.patch.object(diff_panel, "LOADING_DELAY_MS", 0):
             panel = self.make_panel()
 
-        self.ctx.selection.file = B
+        with mock.patch.object(self.session, "request_diff"):  # a slow worker: no answer yet
+            self.ctx.selection.file = B
+            QTest.qWait(20)  # the delay passes
 
-        wait_idle(self.session)  # the timer fires before the worker is done… or not
-
-        QCoreApplication.processEvents()
+        self.assertEqual(panel.message, diff_panel.LOADING)
+        self.ctx.selection.file = None
+        self.select(B)  # asked again, and answered
         self.assertEqual(self.page(panel), "unified")  # the result replaces it
-        panel._loading.timeout.emit()  # as if the worker were slow
-        self.assertEqual(panel._message.text(), diff_panel.LOADING)
 
     def test_theme_colours_rows(self):
         self.select(A)
-        view = self.panel._unified
-        self.assertEqual(view._backgrounds[RowKind.ADDED].name(), LIGHT_THEME.colors.diff_added_bg)
+        view = self.panel.unified_view
+        added = next(n for n, row in enumerate(view.rows) if row.kind is RowKind.ADDED)
+        self.assertEqual(view.background(added, view.rows[added]).name(),
+                         LIGHT_THEME.colors.diff_added_bg)
         self.assertEqual(view.font().family(), LIGHT_THEME.mono_font().family())
         self.assertGreater(view.gutter_width(), 0)
         self.panel.show()
@@ -352,8 +354,8 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_the_hunk_link_stages_one_hunk_and_keeps_the_scroll(self):
         self.select("a.txt")
-        view = self.panel._unified
-        self.assertEqual(view._link, "Stage Hunk")
+        view = self.panel.unified_view
+        self.assertEqual(view.hunk_link, "Stage Hunk")
         bar = view.verticalScrollBar()
         self.assertGreater(bar.maximum(), 20)
         bar.setValue(20)  # scrolled into the first hunk, which doesn't change
@@ -370,7 +372,7 @@ class DiffPanelHunkTests(unittest.TestCase):
     def test_the_menu_of_a_tracked_files_unstaged_diff(self):
         record_vscode(self, self.ctx.vscode, problem=NO_COMMAND, definition_problem=NO_COMMAND)
         self.select("a.txt")
-        menu = self.menu(self.panel._unified, 4)  # a changed line of the first hunk
+        menu = self.menu(self.panel.unified_view, 4)  # a changed line of the first hunk
         self.assertEqual(self.entries(menu), [
             ("Stage Hunk", True), ("Stage Selected Lines", True),
             ("Discard Hunk…", True), ("Discard Selected Lines…", True), ("Copy", False),
@@ -379,7 +381,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_stage_the_clicked_line_only(self):
         self.select("a.txt")
-        view = self.panel._unified
+        view = self.panel.unified_view
         added = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.ADDED)
         self.trigger(self.menu(view, added), "Stage Selected Lines")
         # Only "+ FIVE": the unselected "- line 5" stays, and FIVE follows it.
@@ -393,7 +395,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         self.session.refresh()
         wait_idle(self.session)
         self.select("long.txt")
-        view = self.panel._unified
+        view = self.panel.unified_view
         added = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.ADDED)
         self.assertTrue(view.rows[added].text.endswith("… (20,000 more characters)"))
         self.trigger(self.menu(view, added), "Stage Hunk")
@@ -403,8 +405,8 @@ class DiffPanelHunkTests(unittest.TestCase):
         git(self.repo, "add", "a.txt")
         self.session.refresh()
         self.select("a.txt", FileSource.INDEX)
-        view = self.panel._unified
-        self.assertEqual(view._link, "Unstage Hunk")
+        view = self.panel.unified_view
+        self.assertEqual(view.hunk_link, "Unstage Hunk")
         menu = self.menu(view, 4)
         self.assertEqual([t for t, _ in self.entries(menu)],
                          ["Unstage Hunk", "Unstage Selected Lines", "Copy", *PATCH_ENTRIES, VSCODE,
@@ -415,7 +417,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_an_untracked_file_can_be_staged_in_part_but_not_discarded(self):
         self.select("new.txt")
-        view = self.panel._unified
+        view = self.panel.unified_view
         menu = self.menu(view, 1)
         self.assertEqual([t for t, _ in self.entries(menu)],
                          ["Stage Hunk", "Stage Selected Lines", "Copy", *PATCH_ENTRIES, VSCODE,
@@ -426,7 +428,7 @@ class DiffPanelHunkTests(unittest.TestCase):
     def test_discard_goes_through_the_window(self):
         self.select("a.txt")
         asked = SignalRecorder(self.ctx.actions, "discard_lines_requested")
-        self.trigger(self.menu(self.panel._unified, 4), "Discard Hunk…")
+        self.trigger(self.menu(self.panel.unified_view, 4), "Discard Hunk…")
         self.assertEqual(len(asked.args()), 1)
         diff, lines = asked.args()[0]
         self.assertEqual(diff.path, "a.txt")
@@ -440,9 +442,9 @@ class DiffPanelHunkTests(unittest.TestCase):
         git(self.repo, "add", "moved.txt")
         self.session.refresh()
         self.select("moved.txt", FileSource.INDEX)
-        view = self.panel._unified
-        self.assertEqual(view._link, "")
-        self.assertIn("renamed", view._hunk_tooltip)
+        view = self.panel.unified_view
+        self.assertEqual(view.hunk_link, "")
+        self.assertIn("renamed", view.hunk_tooltip)
         entries = self.entries(self.menu(view, 1))
         self.assertEqual([e for e in entries if e[0].startswith("Unstage")],
                          [("Unstage Hunk", False), ("Unstage Selected Lines", False)])
@@ -453,8 +455,8 @@ class DiffPanelHunkTests(unittest.TestCase):
         sha = git(self.repo, "rev-parse", "HEAD").strip()
         self.ctx.selection.file = FileSelection("a.txt", FileSource.COMMIT, sha)
         wait_idle(self.session)
-        view = self.panel._unified
-        self.assertEqual(view._link, "")
+        view = self.panel.unified_view
+        self.assertEqual(view.hunk_link, "")
         self.assertEqual(self.entries(self.menu(view, 1)),
                          [("Copy", False), *((text, True) for text in PATCH_ENTRIES),
                           (VSCODE, False), (DEFINITION, False)])
@@ -462,7 +464,7 @@ class DiffPanelHunkTests(unittest.TestCase):
     def test_open_with_vs_code_opens_the_shown_file_at_the_line_under_the_pointer(self):
         self.select("a.txt")
         asked, _ = record_vscode(self, self.ctx.vscode)
-        view = self.panel._unified
+        view = self.panel.unified_view
         n = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.ADDED)
         menu = self.menu(view, n)
         self.assertEqual(self.entries(menu)[-2], (VSCODE, True))
@@ -478,7 +480,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         # RZG-75: below Open with VS Code, for the word under the pointer (x=30: "line").
         self.select("a.txt")
         _, asked = record_vscode(self, self.ctx.vscode)
-        view = self.panel._unified
+        view = self.panel.unified_view
         n = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.REMOVED)
         menu = self.menu(view, n)
         self.assertEqual(self.entries(menu)[-1], (DEFINITION, True))
@@ -489,7 +491,7 @@ class DiffPanelHunkTests(unittest.TestCase):
     def test_go_to_definition_is_disabled_off_a_symbol(self):
         self.select("a.txt")
         record_vscode(self, self.ctx.vscode)
-        view = self.panel._unified
+        view = self.panel.unified_view
         self.assertEqual(view.rows[0].kind, RowKind.HUNK)
         menu = self.menu(view, 0)  # a hunk header isn't code
         action = next(a for a in menu.actions() if a.text() == DEFINITION)
@@ -499,7 +501,7 @@ class DiffPanelHunkTests(unittest.TestCase):
     def test_f12_asks_for_the_symbol_at_the_text_cursor(self):
         self.select("a.txt")
         _, asked = record_vscode(self, self.ctx.vscode)
-        view = self.panel._unified
+        view = self.panel.unified_view
         n = next(n for n, r in enumerate(view.rows) if r.text == "LINE 7")
         self.cursor_at(view, n, 6)  # on "7": digits alone aren't a symbol
         view.setFocus()
@@ -512,7 +514,7 @@ class DiffPanelHunkTests(unittest.TestCase):
     def test_f12_does_nothing_when_vs_code_isnt_found(self):
         self.select("a.txt")
         _, asked = record_vscode(self, self.ctx.vscode, definition_problem=NO_COMMAND)
-        view = self.panel._unified
+        view = self.panel.unified_view
         self.cursor_at(view, 1, 1)
         self.assertFalse(self.panel.go_to_definition())
         self.assertEqual(asked, [])
@@ -533,7 +535,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_a_line_button_stages_that_line(self):
         self.select("a.txt")
-        view = self.panel._unified
+        view = self.panel.unified_view
         self.assertEqual(view.gutter.label, "Stage")
         removed = next(n for n, r in enumerate(view.rows) if r.text == "line 190")
         self.click_button(view, removed)
@@ -545,7 +547,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         git(self.repo, "add", "a.txt")
         self.session.refresh()
         self.select("a.txt", FileSource.INDEX)
-        view = self.panel._unified
+        view = self.panel.unified_view
         self.assertEqual(view.gutter.label, "Unstage")
         added = next(n for n, r in enumerate(view.rows) if r.text == "NINETY")
         self.click_button(view, added)
@@ -554,19 +556,19 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_staging_then_unstaging_a_new_files_line_leaves_it_untracked(self):
         self.select("new.txt")
-        view = self.panel._unified
+        view = self.panel.unified_view
         self.click_button(view, next(n for n, r in enumerate(view.rows) if r.text == "one"))
         codes = {f.path: f.index + f.worktree for f in self.session.status}
         self.assertEqual(codes["new.txt"], "AM")
         self.select("new.txt", FileSource.INDEX)
-        view = self.panel._unified
+        view = self.panel.unified_view
         self.click_button(view, next(n for n, r in enumerate(view.rows) if r.text == "one"))
         codes = {f.path: f.index + f.worktree for f in self.session.status}
         self.assertEqual(codes["new.txt"], "??")  # not left staged as an empty file
 
     def test_a_selected_lines_button_stages_the_whole_selection(self):
         self.select("a.txt")
-        view = self.panel._unified
+        view = self.panel.unified_view
         chosen = [n for n, r in enumerate(view.rows) if r.text in ("FIVE", "NINETY")]
         view.selection.set_rows(chosen)
         self.click_button(view, chosen[1])
@@ -578,7 +580,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_the_menu_uses_the_line_selection_and_copies_it(self):
         self.select("a.txt")
-        view = self.panel._unified
+        view = self.panel.unified_view
         chosen = [n for n, r in enumerate(view.rows) if r.text in ("line 5", "FIVE")]
         view.selection.set_rows(chosen)
         menu = self.menu(view, chosen[0])
@@ -590,7 +592,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_the_menu_uses_a_text_selection_when_no_line_is_selected(self):
         self.select("a.txt")
-        view = self.panel._unified
+        view = self.panel.unified_view
         removed = next(n for n, r in enumerate(view.rows) if r.text == "line 5")
         # From inside "line 4" (context) to inside "- line 5".
         view.select_text(TextPos(removed - 1, 2), TextPos(removed, 2))
@@ -606,7 +608,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_copy_hunk_selected_lines_and_file_as_patch(self):
         self.select("a.txt")
-        view, diff = self.panel._unified, self.session.diff
+        view, diff = self.panel.unified_view, self.session.diff
         chosen = [n for n, r in enumerate(view.rows) if r.text in ("line 5", "FIVE")]
         view.selection.set_rows(chosen)
         menu = self.menu(view, len(view.rows) - 2)  # the selection, in the second hunk
@@ -627,13 +629,13 @@ class DiffPanelHunkTests(unittest.TestCase):
         self.ctx.selection.file = FileSelection("a.txt", FileSource.COMMIT, sha)
         wait_idle(self.session)
         QCoreApplication.processEvents()
-        self.trigger_patch(self.menu(self.panel._unified, 1), "Copy as Patch", "File")
+        self.trigger_patch(self.menu(self.panel.unified_view, 1), "Copy as Patch", "File")
         patch = QApplication.clipboard().text()
         self.assertTrue(patch.startswith("diff --git a/a.txt b/a.txt\nnew file mode 100644\n"))
 
     def test_ctrl_shift_c_copies_the_focused_views_selected_lines(self):
         self.select("a.txt")
-        view = self.panel._unified
+        view = self.panel.unified_view
         view.setFocus()
         QApplication.clipboard().setText("before")
         QTest.keyClick(view, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier
@@ -653,7 +655,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         git(self.repo, "add", "moved.txt")
         self.session.refresh()
         self.select("moved.txt", FileSource.INDEX)
-        menu = self.menu(self.panel._unified, 1)
+        menu = self.menu(self.panel.unified_view, 1)
         actions = [a for a in menu.actions() if a.text() in PATCH_ENTRIES]
         self.assertEqual(len(actions), 2)
 
@@ -672,7 +674,7 @@ class DiffPanelHunkTests(unittest.TestCase):
             asked.append((title, suggested, filters))
             return str(answer)
         self.ctx.saver.ask_path = ask_path
-        view = self.panel._unified
+        view = self.panel.unified_view
         self.trigger_patch(self.menu(view, len(view.rows) - 2), "Save as Patch", entry)
         return asked
 
@@ -732,13 +734,13 @@ class DiffPanelHunkTests(unittest.TestCase):
         sha = git(self.repo, "rev-parse", "HEAD").strip()
         self.ctx.selection.file = FileSelection("a.txt", FileSource.COMMIT, sha)
         wait_idle(self.session)
-        self.assertFalse(self.panel._unified.gutter.buttons)
+        self.assertFalse(self.panel.unified_view.gutter.buttons)
 
     def test_side_by_side_links_both_sides(self):
         self.ctx.actions.side_by_side_diff.setChecked(True)
         self.select("a.txt")
-        left, right = self.panel._left, self.panel._right
-        self.assertEqual((left._link, right._link), ("Stage Hunk", "Stage Hunk"))
+        left, right = self.panel.side_views[0], self.panel.side_views[1]
+        self.assertEqual((left.hunk_link, right.hunk_link), ("Stage Hunk", "Stage Hunk"))
         self.assertTrue(left.gutter.buttons and right.gutter.buttons)
         right.hunk_clicked.emit(0)
         wait_idle(self.session)
@@ -788,16 +790,16 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.settle()
 
     def view(self):
-        return self.panel._unified
+        return self.panel.unified_view
 
     def kinds(self, view=None):
         return [r.kind for r in (view or self.view()).rows]
 
     def test_it_shows_every_line_and_off_shows_the_hunks_again(self):
         hunks_rows = self.view().rows
-        self.assertTrue(self.panel._headers.isHidden())
+        self.assertTrue(self.panel.headers_button.isHidden())
         self.whole()
-        self.assertFalse(self.panel._headers.isHidden())
+        self.assertFalse(self.panel.headers_button.isHidden())
         self.assertTrue(self.session.diff_whole)
         rows = self.view().rows
         self.assertEqual([r.new_no for r in rows if r.new_no], list(range(1, 101)))
@@ -805,9 +807,9 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         headers = [n for n, r in enumerate(rows) if r.kind is RowKind.HUNK]
         self.assertEqual([rows[n].text for n in headers], ["", ""])
         self.assertEqual([rows[n + 1].text for n in headers], ["line 30", "line 70"])
-        self.assertEqual(self.view()._link, "Stage Hunk")
+        self.assertEqual(self.view().hunk_link, "Stage Hunk")
         self.whole(False)
-        self.assertTrue(self.panel._headers.isHidden())
+        self.assertTrue(self.panel.headers_button.isHidden())
         self.assertEqual(self.view().rows, hunks_rows)
 
     def test_hunk_headers_full_slim_and_off(self):
@@ -822,7 +824,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
                          [h.header for h in self.session.diff.hunks])
         self.assertEqual(header_texts[HunkHeaders.SLIM], ["", ""])
         self.assertEqual(header_texts[HunkHeaders.OFF], [])
-        self.assertEqual([a.text() for a in self.panel._headers.menu().actions()],
+        self.assertEqual([a.text() for a in self.panel.headers_button.menu().actions()],
                          ["&Full", "&Slim", "&Off"])
 
     def test_stage_hunk_stages_one_change_of_the_whole_file(self):
@@ -928,7 +930,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.actions.hunk_headers[HunkHeaders.FULL].setChecked(True)
         self.assertEqual(len(self.fold_rows()), 3)
         self.actions.side_by_side_diff.setChecked(True)
-        left, right = self.panel._left, self.panel._right
+        left, right = self.panel.side_views[0], self.panel.side_views[1]
         self.assertEqual(len(self.fold_rows(left)), 3)
         self.assertEqual([n for n, r in enumerate(left.rows) if r.kind is RowKind.FOLD],
                          [n for n, r in enumerate(right.rows) if r.kind is RowKind.FOLD])
@@ -971,7 +973,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.assertEqual(len(self.fold_rows()), 3)
         self.panel.unfold_all()
         self.actions.side_by_side_diff.setChecked(True)  # not a new diff: stays unfolded
-        self.assertEqual(self.fold_rows(self.panel._left), [])
+        self.assertEqual(self.fold_rows(self.panel.side_views[0]), [])
         self.actions.side_by_side_diff.setChecked(False)
         self.whole(False)
         self.whole()  # a new diff
@@ -984,18 +986,18 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.ctx.prefs.set(diff_panel.TAB_SPACES, 8)
         self.assertEqual(view.tabStopDistance(), space * 8)
         self.actions.side_by_side_diff.setChecked(True)  # a view made later has it too
-        self.assertEqual(self.panel._left.tabStopDistance(), space * 8)
+        self.assertEqual(self.panel.side_views[0].tabStopDistance(), space * 8)
 
     def test_a_new_large_diff_limit_reads_the_diff_again(self):
         self.whole()  # 100 lines
-        self.assertIs(self.panel._stack.currentWidget(), self.view())
+        self.assertEqual(self.panel.shown_views, (self.view(),))
         self.ctx.prefs.set(diff_panel.LARGE_DIFF, 50)
         self.settle()
-        self.assertIs(self.panel._stack.currentWidget(), self.panel._message_page)
-        self.assertIn("Large diff", self.panel._message.text())
+        self.assertEqual(self.panel.shown_views, ())  # the message
+        self.assertIn("Large diff", self.panel.message)
         self.ctx.prefs.set(diff_panel.LARGE_DIFF, 1000)
         self.settle()
-        self.assertIs(self.panel._stack.currentWidget(), self.view())
+        self.assertEqual(self.panel.shown_views, (self.view(),))
 
     def test_the_context_lines_setting_reads_the_hunks_again_in_place(self):
         """RZG-97 (spec §8.2): more context at once, the selected line kept."""
@@ -1039,7 +1041,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
             with self.subTest(side_by_side=side_by_side):
                 self.actions.side_by_side_diff.setChecked(side_by_side)
                 self.settle()
-                views = [self.panel._left, self.panel._right] if side_by_side else [self.view()]
+                views = [self.panel.side_views[0], self.panel.side_views[1]] if side_by_side else [self.view()]
                 view = views[-1]
                 seventy = next(n for n, r in enumerate(view.rows) if r.text == "SEVENTY")
                 view.selection.set_rows([seventy])
@@ -1070,22 +1072,29 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.assertEqual(self.session.diff_context, 10)
 
     def test_a_diff_read_at_another_count_isn_t_shown_as_current(self):
-        self.assertTrue(self.panel._cached(A))
+        self.assertTrue(self.panel.has_diff_for(A))
         self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 10)  # asked for, not yet in
-        self.assertFalse(self.panel._cached(A))
+        self.assertFalse(self.panel.has_diff_for(A))
         self.settle()
-        self.assertTrue(self.panel._cached(A))
+        self.assertTrue(self.panel.has_diff_for(A))
+
+        with mock.patch.object(self.session, "request_diff"):  # the whole file: not read yet
+            self.actions.whole_file_diff.setChecked(True)
+            self.assertFalse(self.panel.has_diff_for(A))
+            self.actions.whole_file_diff.setChecked(False)
+
+        self.assertTrue(self.panel.has_diff_for(A))
 
     def test_a_whole_file_too_large_offers_the_changes_only(self):
         self.ctx.prefs.set(diff_panel.LARGE_DIFF, 50)  # the setting (spec §8.2)
         self.whole()
-        self.assertEqual(self.panel._stack.currentWidget(), self.panel._message_page)
-        self.assertFalse(self.panel._changes_only.isHidden())
-        self.assertFalse(self.panel._show_anyway.isHidden())
-        self.panel._changes_only.click()
+        self.assertEqual(self.panel.shown_views, ())  # the message
+        self.assertFalse(self.panel.changes_only_button.isHidden())
+        self.assertFalse(self.panel.show_anyway_button.isHidden())
+        self.panel.changes_only_button.click()
         self.settle()
         self.assertFalse(self.actions.whole_file_diff.isChecked())
-        self.assertIs(self.panel._stack.currentWidget(), self.view())
+        self.assertEqual(self.panel.shown_views, (self.view(),))
 
     def test_a_whole_added_file_still_shows_unified_side_by_side(self):
         """RZG-61's rule holds in the whole-file view."""
@@ -1095,6 +1104,6 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.actions.side_by_side_diff.setChecked(True)
         self.whole()
         self.select(FileSelection("new.txt", FileSource.WORKTREE))
-        self.assertIs(self.panel._stack.currentWidget(), self.view())
-        self.assertEqual(self.panel._hint.text(), "Unified: whole file added")
+        self.assertEqual(self.panel.shown_views, (self.view(),))
+        self.assertEqual(self.panel.hint, "Unified: whole file added")
         self.assertEqual(len([r for r in self.view().rows if r.kind is RowKind.ADDED]), 40)

@@ -15,7 +15,7 @@ from datetime import datetime
 from html import escape
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication, QKeySequence, QResizeEvent
+from PySide6.QtGui import QGuiApplication, QKeySequence, QResizeEvent, QTextDocumentFragment
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -198,6 +198,79 @@ class CommitDetailsPanel(Panel):
         """The summary, body and Details segments, wherever they are."""
         return self._summary_segment, self._body_segment, self._details_segment
 
+    # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------------
+    # The labels exist once a commit was first selected (``content``).
+
+    @property
+    def content(self) -> QWidget | None:
+        """The details' widget; None until a commit is first selected."""
+        return self._content
+
+    @property
+    def placeholder(self) -> QLabel:
+        """"No commit selected", shown in place of the details."""
+        return self._placeholder
+
+    @property
+    def stacks(self) -> tuple[QWidget, ...]:
+        """The columns the segments are stacked in: one when narrow, two when wide."""
+        return self._stacks
+
+    @property
+    def summary_label(self) -> QLabel:
+        return self._summary
+
+    @property
+    def body_label(self) -> QLabel:
+        return self._body
+
+    @property
+    def sha_label(self) -> QLabel:
+        return self._sha
+
+    @property
+    def copy_button(self) -> QToolButton:
+        """Copy, beside the SHA."""
+        return self._copy
+
+    @property
+    def parents_title(self) -> str:
+        """The parents row's name: Parents, or Based on for a stash."""
+        return self._parents_name.text()
+
+    @property
+    def parent_links(self) -> tuple[QLabel, ...]:
+        """One label per parent, its sha in the ``sha`` property."""
+        return tuple(self._parents)
+
+    @property
+    def refs_label(self) -> QLabel:
+        return self._refs
+
+    @property
+    def author_label(self) -> QLabel:
+        return self._author
+
+    @property
+    def committer_label(self) -> QLabel:
+        return self._committer
+
+    @property
+    def details_text(self) -> dict[str, str]:
+        """The shown fields' text by name, in order; {} before the first commit."""
+        if self._content is None:
+            return {}
+
+        fields = {"Summary": self._summary, "Message": self._body, "SHA": self._sha,
+                  "Refs": self._refs, "Author": self._author, "Committer": self._committer}
+        shown = {name: label.text() for name, label in fields.items() if not label.isHidden()}
+
+        if self._parents:
+            shown[self.parents_title] = " ".join(  # links: their shown text
+                QTextDocumentFragment.fromHtml(label.text()).toPlainText() for label in self._parents)
+
+        return shown
+
     @property
     def wide(self) -> bool:
         """Details is a column beside the message (else below it)."""
@@ -356,7 +429,7 @@ class CommitDetailsPanel(Panel):
 
             label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             label.customContextMenuRequested.connect(
-                lambda pos, lbl=label: show_menu(self._parent_menu(lbl), lbl, pos))
+                lambda pos, lbl=label: show_menu(self.parent_menu(lbl), lbl, pos))
             self._parents_box.insertWidget(i, label)
             self._parents.append(label)
 
@@ -393,7 +466,8 @@ class CommitDetailsPanel(Panel):
         select.setShortcut(QKeySequence(QKeySequence.StandardKey.SelectAll))
         return menu
 
-    def _parent_menu(self, label: QLabel) -> QMenu:
+    def parent_menu(self, label: QLabel) -> QMenu:
+        """The right-click menu of a parent's link: Copy SHA."""
         menu = QMenu(label)
         sha = str(label.property("sha"))
         menu.addAction(COPY_SHA, lambda: QGuiApplication.clipboard().setText(sha))

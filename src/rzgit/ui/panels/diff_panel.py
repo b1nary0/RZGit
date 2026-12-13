@@ -207,7 +207,7 @@ class DiffPanel(Panel):
 
         if file is None:
             self._show_message(NOTHING_SELECTED)
-        elif self._cached(file):
+        elif self.has_diff_for(file):
             self._show(file, ctx.session.diff)
         else:
             self._request(file)
@@ -308,6 +308,60 @@ class DiffPanel(Panel):
         view.customContextMenuRequested.connect(
             lambda pos, view=view: show_menu(self.menu_for(view, pos), view.viewport(), pos))
 
+    # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------
+
+    @property
+    def message(self) -> str:
+        """The message shown in place of a diff; "" while a diff shows."""
+        return self._message.text() if self._stack.currentWidget() is self._message_page else ""
+
+    @property
+    def shown_views(self) -> tuple[DiffView, ...]:
+        """The views on screen: the unified one, the two side by side, or none."""
+        page = self._stack.currentWidget()
+
+        if self._unified is not None and page is self._unified:
+            return (self._unified,)
+        if page is self._split and self._left is not None and self._right is not None:
+            return (self._left, self._right)
+
+        return ()
+
+    @property
+    def unified_view(self) -> DiffView | None:
+        """The unified view, once built (when a diff first shows)."""
+        return self._unified
+
+    @property
+    def side_views(self) -> tuple[DiffView, DiffView] | None:
+        """The side-by-side views (old, new), once built (when first shown)."""
+        return None if self._left is None or self._right is None else (self._left, self._right)
+
+    @property
+    def hint(self) -> str:
+        """The bar's hint: why a diff shows unified (a whole file added or deleted); "" for none."""
+        return "" if self._hint.isHidden() else self._hint.text()
+
+    @property
+    def path_label(self) -> QLabel:
+        """The bar's label with the shown file's path."""
+        return self._path
+
+    @property
+    def headers_button(self) -> QToolButton:
+        """The bar's button whose menu picks the views' column headers."""
+        return self._headers
+
+    @property
+    def changes_only_button(self) -> QPushButton:
+        """Show Changes Only, under a whole-file message."""
+        return self._changes_only
+
+    @property
+    def show_anyway_button(self) -> QPushButton:
+        """Show Anyway, under the message for a diff over the size limit."""
+        return self._show_anyway
+
     # ---- behaviour -------------------------------------------------------
 
     def apply_theme(self, theme: AppTheme) -> None:
@@ -342,16 +396,16 @@ class DiffPanel(Panel):
             else:  # a search never spills into another file
                 self.find_bar.close_bar()
 
-        if self._cached(file):  # already read: an equal result won't be sent again
+        if self.has_diff_for(file):  # already read: an equal result won't be sent again
             self._show(file, session.diff)
         else:
             self._loading.start()
 
     def _on_diff(self, file: FileSelection | None, diff: FileDiff | None) -> None:
-        if file is not None and file == self._file and self._cached(file):
+        if file is not None and file == self._file and self.has_diff_for(file):
             self._show(file, diff)
 
-    def _cached(self, file: FileSelection) -> bool:
+    def has_diff_for(self, file: FileSelection) -> bool:
         """The session's latest diff is ``file``'s, read the way the panel wants it."""
         session = self.ctx.session
         whole = self.ctx.actions.whole_file_diff.isChecked()
@@ -398,7 +452,7 @@ class DiffPanel(Panel):
         self._keep_place()
         self._request(self._file)
 
-        if self._cached(self._file):
+        if self.has_diff_for(self._file):
             self._show(self._file, self.ctx.session.diff)
         else:
             self._loading.start()

@@ -24,7 +24,7 @@ class BranchesPanelTests(unittest.TestCase):
         self.repo = make_repo(Path(self._tmp.name) / "repo")
         self.ctx = make_panel_context(self)
         self.panel = BranchesPanel(self.ctx)
-        self.list = self.panel._list
+        self.list = self.panel.item_view
 
     def tearDown(self):
         self.ctx.session.shutdown()
@@ -207,7 +207,7 @@ class BranchesPanelTests(unittest.TestCase):
         rect = self.list.visualItemRect(heading)
 
         with mock.patch.object(self.panel, "menu_for") as menu_for:
-            self.panel._show_menu(rect.center())
+            self.list.customContextMenuRequested.emit(rect.center())
 
         menu_for.assert_not_called()
         seen = self.requests()
@@ -228,7 +228,7 @@ class BranchesPanelTests(unittest.TestCase):
         self.ctx.sorts.set_order("branches", SortOrder("name", group="prefix"))
         panel = BranchesPanel(self.ctx)
         self.open_with_branches("feature/x")
-        self.assertEqual(panel._list.topLevelItem(1).text(0), "feature/ (1)")  # after main
+        self.assertEqual(panel.item_view.topLevelItem(1).text(0), "feature/ (1)")  # after main
         self.assertTrue(panel.sort.group_menu.actions()[2].isChecked())  # None, ---, Prefix
 
     # ---- the current branch first (RZG-99) ------------------------------------
@@ -274,7 +274,7 @@ class BranchesPanelTests(unittest.TestCase):
         rect = self.list.visualItemRect(self.list.topLevelItem(0))
 
         with mock.patch.object(self.panel, "menu_for") as menu_for:
-            self.panel._show_menu(rect.center())
+            self.list.customContextMenuRequested.emit(rect.center())
 
         menu_for.assert_called_once_with("main")
         seen = self.requests()
@@ -300,7 +300,7 @@ class BranchesPanelTests(unittest.TestCase):
         rect = self.list.visualItemRect(self.list.topLevelItem(0))
 
         with mock.patch.object(self.panel, "menu_for") as menu_for:
-            self.panel._show_menu(rect.center())
+            self.list.customContextMenuRequested.emit(rect.center())
 
         menu_for.assert_not_called()
         seen = self.requests()
@@ -454,7 +454,7 @@ class BranchesPanelTests(unittest.TestCase):
             menu.close()
 
         QTimer.singleShot(0, close)
-        self.panel._show_menu(self.list.visualItemRect(self.item("feature")).center())
+        self.list.customContextMenuRequested.emit(self.list.visualItemRect(self.item("feature")).center())
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.assertEqual(len(shown), 1)
         self.assertFalse(shiboken6.isValid(shown[0]))
@@ -464,6 +464,6 @@ class BranchesPanelTests(unittest.TestCase):
         self.open_with_branches("feature")
 
         with mock.patch.object(self.panel, "menu_for") as menu_for:
-            self.panel._show_menu(self.list.viewport().rect().bottomLeft())
+            self.list.customContextMenuRequested.emit(self.list.viewport().rect().bottomLeft())
 
         menu_for.assert_not_called()

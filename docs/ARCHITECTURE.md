@@ -291,6 +291,15 @@ surface (background) is set by the area it is in (§6.1), never by the panel.
    `test_architecture.py` (`ColourRuleTests`, `OwnerRuleTests`).
 7. **One instance per `panel_id`.** A panel lives in exactly one place in the layout.
    `test_layout_model.py` (`normalize` drops duplicates).
+8. **Public reads for what it shows.** Tests, `make_screenshots.py` and scripting read a
+   panel through small public reads, listed under a `# ---- reads` comment: its list
+   (`item_view`; `file_list`, whose `tree` holds the rows), its texts (`message`,
+   `details_text`), its widgets where their look is checked, and its right-click menus
+   (`menu_for(item)`, `selection_menu()`). The reads are part of this contract, so
+   dead-code checks skip them even with no caller in `src/`. Panel tests and the
+   screenshot script use them, never private members. A test may still spy on or drive
+   a private method to check a mechanism (call counts, a timer's slot), since no read
+   stands for that.
 
 **Shared widgets** own what every panel would otherwise do its own way:
 - `ColumnHeader` (`ui/widgets/column_header.py`): the column labels of every list with

@@ -69,6 +69,33 @@ class CommitPanel(Panel):
     _button: QPushButton
     _amend_box: QCheckBox
 
+    # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------
+
+    @property
+    def summary_edit(self) -> QLineEdit | None:
+        """The summary line; None until the panel is first shown."""
+        return self._summary
+
+    @property
+    def description_edit(self) -> QPlainTextEdit:
+        """The description, under the summary."""
+        return self._description
+
+    @property
+    def count_label(self) -> QLabel:
+        """The summary's length against its limit (14/50)."""
+        return self._count
+
+    @property
+    def commit_button(self) -> QPushButton:
+        """Commit (Amend Commit while amending)."""
+        return self._button
+
+    @property
+    def amend_box(self) -> QCheckBox:
+        """Amend: on, the next commit replaces HEAD."""
+        return self._amend_box
+
     def _setup(self) -> None:
         self._root: str | None = None  # the repository whose draft is in the fields
         self._focused: set[int] = set()  # ids of the fields that have focus

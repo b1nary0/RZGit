@@ -384,6 +384,30 @@ class MenuRuleTests(unittest.TestCase):
                                      "drag.exec(Qt.DropAction.MoveAction)"), [])
 
 
+# ---- public reads (spec §5.2 rule 8, RZG-145) -------------------------------------
+
+SCREENSHOTS = SRC.parent.parent / "docs" / "screenshots" / "make_screenshots.py"
+
+
+def private_reads(source: str) -> list[str]:
+    """Where ``source`` reads another object's private member, ``x._name`` (not
+    ``self``'s own, and not a dunder). Line: code."""
+    return [f"{node.lineno}: {ast.unparse(node)}" for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Attribute) and node.attr.startswith("_")
+            and not node.attr.startswith("__")
+            and not (isinstance(node.value, ast.Name) and node.value.id in ("self", "cls"))]
+
+
+class PublicReadsRuleTests(unittest.TestCase):
+    def test_the_screenshot_script_uses_only_public_reads(self):
+        self.assertEqual(private_reads(SCREENSHOTS.read_text()), [])
+
+    def test_the_rule_fires(self):
+        self.assertEqual(private_reads("tree = files._list._tree"),
+                         ["1: files._list._tree", "1: files._list"])
+        self.assertEqual(private_reads("self._x = obj.__class__; files.file_list.tree"), [])
+
+
 BACKGROUND_WORKER = SRC / "core" / "background_worker.py"
 _THREAD_MAKERS = {"QThreadPool", "QRunnable", "Thread", "ThreadPoolExecutor"}
 

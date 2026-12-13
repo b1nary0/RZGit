@@ -40,7 +40,7 @@ class HistoryFilterTests(unittest.TestCase):
         self.addCleanup(self.ctx.session.shutdown)
         self.panel = HistoryPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
-        self.view, self.model, self.bar = self.panel._view, self.panel._model, self.panel.find_bar
+        self.view, self.model, self.bar = self.panel.item_view, self.panel.model, self.panel.find_bar
         self.panel.resize(500, 300)
         self.panel.show()
         self.ctx.session.open(self.repo)
@@ -275,16 +275,16 @@ class HistoryFilterRestoreTests(unittest.TestCase):
         panel.find_step(1)  # c10, c1: to c1, the oldest
         self.assertEqual(ctx.selection.commit.subject, "c1")
         panel.find_bar.close_bar()
-        self.assertTrue(panel._view.hasFocus())
+        self.assertTrue(panel.item_view.hasFocus())
         self.assertEqual(ctx.selection.commit.subject, "c1")  # not Uncommitted changes meanwhile
 
         for _ in range(10):
             wait_idle(ctx.session)
             self.app.processEvents()
 
-        model = panel._model
+        model = panel.model
         self.assertEqual(len(ctx.session.history), 10)
-        index = panel._view.currentIndex()
+        index = panel.item_view.currentIndex()
         self.assertEqual(model.text(index.row(), SUBJECT_COLUMN), "c1")
         self.assertEqual(ctx.selection.commit.subject, "c1")
 
@@ -300,17 +300,17 @@ class HistoryFilterRestoreTests(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(other.hasFocus())
         panel.find_bar.close_button.click()
-        self.assertTrue(panel._view.hasFocus())
+        self.assertTrue(panel.item_view.hasFocus())
         self.assertEqual(ctx.selection.commit.subject, "c1")
 
     def test_back_to_top_stays_hidden_while_filtered_and_scrolled(self):
         self.find("c")
-        self.assertEqual(self.panel._model.rowCount(), 10)
-        bar = self.panel._view.verticalScrollBar()
+        self.assertEqual(self.panel.model.rowCount(), 10)
+        bar = self.panel.item_view.verticalScrollBar()
         bar.setValue(bar.maximum())
         self.app.processEvents()
         self.assertGreater(bar.value(), bar.pageStep())
-        self.assertFalse(self.panel._view.back_to_top_wanted())
+        self.assertFalse(self.panel.item_view.back_to_top_wanted())
 
 
 class HelperTests(unittest.TestCase):

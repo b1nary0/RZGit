@@ -39,13 +39,13 @@ class CommitFilesPanelTests(unittest.TestCase):
         """RZG-43: made in _setup, so the collapsed panel's header menu has it."""
         panel = CommitFilesPanel(self.ctx)
         self.addCleanup(panel.deleteLater)
-        self.assertIsNone(panel._list)
+        self.assertIsNone(panel.file_list)
         self.assertEqual(panel.header_actions, tuple(panel.sort.header_actions()))
         panel.sort.choose("status")  # M, R: the same; reversed puts the rename first
         panel.sort.set_reversed(True)
         self.selection.commit = self.third
         wait_idle(self.session)
-        tree = panel._list._tree
+        tree = panel.file_list.tree
         self.assertEqual([tree.topLevelItem(i).text(1) for i in range(tree.topLevelItemCount())],
                          ["R", "M"])
 
@@ -62,13 +62,13 @@ class CommitFilesPanelTests(unittest.TestCase):
         wait_idle(self.session)
 
     def rows(self):
-        tree = self.panel._list._tree
+        tree = self.panel.file_list.tree
         return [(tree.topLevelItem(i).text(0), tree.topLevelItem(i).text(1))
                 for i in range(tree.topLevelItemCount())]
 
     def test_collapsed_with_no_list_on_uncommitted_changes(self):
         self.assertTrue(self.panel.collapsed)
-        self.assertIsNone(self.panel._list)
+        self.assertIsNone(self.panel.file_list)
         self.assertEqual(self.panel.header, "Commit Files")
 
     def test_a_selected_commit_opens_it_with_its_files(self):
@@ -87,7 +87,7 @@ class CommitFilesPanelTests(unittest.TestCase):
 
     def test_selecting_a_file_selects_it_in_that_commit(self):
         self.choose(self.third)
-        tree = self.panel._list._tree
+        tree = self.panel.file_list.tree
         item = next(tree.topLevelItem(i) for i in range(2) if tree.topLevelItem(i).text(0) == "a.txt")
         tree.setCurrentItem(item)
         a = FileSelection("a.txt", FileSource.COMMIT, self.third.sha)
@@ -95,24 +95,24 @@ class CommitFilesPanelTests(unittest.TestCase):
 
     def test_no_staging_from_a_commit(self):
         self.choose(self.third)
-        tree = self.panel._list._tree
+        tree = self.panel.file_list.tree
 
         with mock.patch.object(self.ctx.actions, "move") as move:
             tree.itemDoubleClicked.emit(tree.topLevelItem(0), 0)
             move.assert_not_called()
 
-        menu = self.panel._list._menu()  # only Open with VS Code (RZG-96)
+        menu = self.panel.file_list.selection_menu()  # only Open with VS Code (RZG-96)
         self.addCleanup(menu.deleteLater)
         self.assertEqual([a.text() for a in menu.actions() if a.isVisible() and
                           not a.isSeparator()], [OPEN_IN_VSCODE_TEXT])
 
     def test_open_with_vs_code_opens_the_working_tree_file(self):
         self.choose(self.third)
-        tree = self.panel._list._tree
+        tree = self.panel.file_list.tree
         item = next(tree.topLevelItem(i) for i in range(2) if tree.topLevelItem(i).text(0) == "a.txt")
         tree.setCurrentItem(item)
         asked, _ = record_vscode(self, self.ctx.vscode)
-        menu = self.panel._list._menu()
+        menu = self.panel.file_list.selection_menu()
         self.addCleanup(menu.deleteLater)
         menu.actions()[-1].trigger()
         self.assertEqual(asked, [(("a.txt",), None)])

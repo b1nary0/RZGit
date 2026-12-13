@@ -64,13 +64,13 @@ class CommitPanelTests(unittest.TestCase):
     @property
     def summary(self):
         """The summary field: built when the panel is first shown."""
-        self.assertIsNotNone(self.panel._summary)
-        return self.panel._summary
+        self.assertIsNotNone(self.panel.summary_edit)
+        return self.panel.summary_edit
 
     @property
     def description(self):
-        self.assertIsNotNone(self.panel._summary)
-        return self.panel._description
+        self.assertIsNotNone(self.panel.summary_edit)
+        return self.panel.description_edit
 
     def type(self, summary, description=""):
         self.summary.setText(summary)
@@ -80,7 +80,7 @@ class CommitPanelTests(unittest.TestCase):
         return self.summary.text(), self.description.toPlainText()
 
     def button(self):
-        return self.panel._button.text(), self.panel._button.isEnabled()
+        return self.panel.commit_button.text(), self.panel.commit_button.isEnabled()
 
     def open(self, path=None):
         self.session.open(path or self.repo)
@@ -108,7 +108,7 @@ class CommitPanelTests(unittest.TestCase):
         self.assertTrue(self.panel.collapsed)
         self.open()
         self.assertTrue(self.panel.collapsed)
-        self.assertIsNone(self.panel._summary)  # nothing built while it was never shown
+        self.assertIsNone(self.panel.summary_edit)  # nothing built while it was never shown
         self.stage()
         self.refresh()
         self.assertFalse(self.panel.collapsed)
@@ -160,7 +160,7 @@ class CommitPanelTests(unittest.TestCase):
         self.stage()
         self.open()
         self.type("Change a", "Why it changed")
-        self.panel._button.click()
+        self.panel.commit_button.click()
         self.assertEqual(self.button(), (COMMITTING, False))  # no second commit
         wait_idle(self.session)
         self.assertEqual(self.subjects(), ["Change a", "first"])
@@ -260,7 +260,7 @@ class CommitPanelTests(unittest.TestCase):
         self.type("Still here", "And this")
         again = CommitPanel(self.ctx)
         self.addCleanup(again.deleteLater)
-        self.assertEqual((again._summary.text(), again._description.toPlainText()),
+        self.assertEqual((again.summary_edit.text(), again.description_edit.toPlainText()),
                          ("Still here", "And this"))
 
     def test_a_draft_saved_earlier_is_there_when_the_panel_first_shows(self):
@@ -270,13 +270,13 @@ class CommitPanelTests(unittest.TestCase):
         self.stage()
         self.refresh()
         self.assertEqual(self.fields(), ("From last time", "Body"))
-        self.assertEqual(self.panel._count.text(), "14/50")
+        self.assertEqual(self.panel.count_label.text(), "14/50")
         self.assertTrue(self.action.isEnabled())
 
     def test_summary_counter_warns_past_72(self):
         self.stage()
         self.open()
-        count = self.panel._count
+        count = self.panel.count_label
         self.assertEqual(count.text(), "")
         self.type("Short subject", "body " * 40)
         self.assertEqual(count.text(), "13/50")
@@ -302,10 +302,10 @@ class CommitPanelTests(unittest.TestCase):
         self.assertEqual(self.button(), (LOADING_MESSAGE, False))  # still reading it
         wait_idle(self.session)
         self.assertEqual(self.fields(), ("first", "Its body"))
-        self.assertTrue(self.panel._amend_box.isChecked())
+        self.assertTrue(self.panel.amend_box.isChecked())
         self.type("first, edited")
         self.assertEqual(self.ctx.drafts.get(self.repo), "My draft\n\nin progress")
-        self.panel._amend_box.setChecked(False)  # the box drives the action too
+        self.panel.amend_box.setChecked(False)  # the box drives the action too
         self.assertFalse(self.ctx.actions.amend.isChecked())
         self.assertEqual(self.fields(), ("My draft", "in progress"))
 
@@ -316,7 +316,7 @@ class CommitPanelTests(unittest.TestCase):
         self.assertFalse(self.panel.collapsed)  # kept open: the message alone can change
         self.assertEqual(self.button(), (AMEND_ALONE, True))
         self.type("first, reworded")
-        self.panel._button.click()
+        self.panel.commit_button.click()
         self.assertEqual(self.button(), (AMENDING, False))
         wait_idle(self.session)
         self.assertEqual(self.subjects(), ["first, reworded"])
@@ -366,4 +366,4 @@ class CommitPanelTests(unittest.TestCase):
         empty = make_repo(Path(self._tmp.name) / "empty")
         self.stage("a.txt", "a", repo=empty)
         self.open(empty)
-        self.assertFalse(self.panel._amend_box.isEnabled())
+        self.assertFalse(self.panel.amend_box.isEnabled())

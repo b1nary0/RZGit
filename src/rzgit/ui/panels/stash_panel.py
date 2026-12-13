@@ -88,6 +88,28 @@ class StashPanel(Panel):
     _ages: QTimer
     sort: SortMenu
 
+    # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------
+
+    @property
+    def item_view(self) -> GroupedTree:
+        """The stashes, under a heading per branch when grouped."""
+        return self._tree
+
+    @property
+    def labels(self) -> ColumnHeader:
+        """The column labels: click to sort, right-click for columns."""
+        return self._labels
+
+    @property
+    def placeholder(self) -> QLabel:
+        """"No stashes", shown in place of the list."""
+        return self._placeholder
+
+    @property
+    def stash_button(self) -> QToolButton:
+        """The header's Stash button."""
+        return self._stash_button
+
     def _setup(self) -> None:
         self.sort = SortMenu(self.panel_id, SORTS, self.ctx.sorts, self)
         self.sort.order_changed.connect(self._on_sorted)

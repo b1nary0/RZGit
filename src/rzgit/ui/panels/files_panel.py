@@ -22,6 +22,11 @@ class FilesPanel(Panel):
     _list: FileList
     sort: SortMenu
 
+    @property
+    def file_list(self) -> FileList:
+        """The list. A read (spec §5.2)."""
+        return self._list
+
     def _setup(self) -> None:
         actions = self.ctx.actions
         self.sort = SortMenu(self.panel_id, SORTS, self.ctx.sorts, self)

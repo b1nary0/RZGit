@@ -55,7 +55,7 @@ class StashPanelTests(unittest.TestCase):
         self.session, self.selection = self.ctx.session, self.ctx.selection
         self.panel = StashPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
-        self.tree = self.panel._tree
+        self.tree = self.panel.item_view
         self.session.open(self.repo)
         wait_idle(self.session)
         self.newer, self.older = self.session.stashes
@@ -72,7 +72,7 @@ class StashPanelTests(unittest.TestCase):
         self.assertEqual(self.rows(), [["newer", "side", "now"], ["older", "main", "now"]])
         self.assertEqual(self.panel.header, "Stashes (2)")
         self.assertIn("stash@{1}", self.tree.topLevelItem(1).toolTip(0))
-        self.assertFalse(self.panel._placeholder.isVisibleTo(self.panel))
+        self.assertFalse(self.panel.placeholder.isVisibleTo(self.panel))
 
     def test_columns_are_labelled(self):
         """RZG-41: Message, Branch and Age, on a ColumnHeader."""
@@ -86,8 +86,8 @@ class StashPanelTests(unittest.TestCase):
         self.ctx.columns.set_hidden("stash", "Age", True)
         panel = StashPanel(self.ctx)
         self.addCleanup(panel.deleteLater)
-        self.assertTrue(panel._tree.isColumnHidden(2))
-        self.assertFalse(panel._tree.isColumnHidden(1))
+        self.assertTrue(panel.item_view.isColumnHidden(2))
+        self.assertFalse(panel.item_view.isColumnHidden(1))
 
     def test_a_hidden_column_stays_hidden_through_a_refresh(self):
         self.tree.header().set_column_shown("Branch", False)
@@ -112,8 +112,8 @@ class StashPanelTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertEqual(self.rows(), [])
         self.assertEqual(self.panel.header, "Stashes")
-        self.assertTrue(self.panel._placeholder.isVisibleTo(self.panel))
-        self.assertEqual(self.panel._placeholder.text(), stash_panel.NO_STASHES)
+        self.assertTrue(self.panel.placeholder.isVisibleTo(self.panel))
+        self.assertEqual(self.panel.placeholder.text(), stash_panel.NO_STASHES)
 
     def test_selecting_a_stash_selects_it_everywhere_and_history_takes_it_back(self):
         self.tree.setCurrentItem(self.tree.topLevelItem(1))
@@ -173,7 +173,7 @@ class StashPanelTests(unittest.TestCase):
 
     def test_the_stash_changes_button_is_the_action(self):
         action = self.ctx.actions.stash_changes
-        self.assertIs(self.panel._stash_button.defaultAction(), action)
+        self.assertIs(self.panel.stash_button.defaultAction(), action)
         self.assertFalse(action.isEnabled())  # nothing to stash
         (self.repo / "dirty.txt").write_text("x")
         self.session.refresh()
@@ -213,7 +213,7 @@ class StashSortTests(unittest.TestCase):
         self.addCleanup(self.session.shutdown)
         self.panel = StashPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
-        self.tree = self.panel._tree
+        self.tree = self.panel.item_view
         self.session.open(self.repo)
         wait_idle(self.session)
 
@@ -228,13 +228,13 @@ class StashSortTests(unittest.TestCase):
         self.assertEqual(self.rows(), [["zulu", "main", "1 h"], ["alpha", "side", "3 days"]])
 
     def test_by_message_and_branch_from_the_labels(self):
-        click_column_label(self.panel._labels, 0)
+        click_column_label(self.panel.labels, 0)
         self.assertEqual(self.rows(), [["alpha", "side", "3 days"], ["zulu", "main", "1 h"]])
-        click_column_label(self.panel._labels, 1)  # Branch: main, side
+        click_column_label(self.panel.labels, 1)  # Branch: main, side
         self.assertEqual([r[0] for r in self.rows()], ["zulu", "alpha"])
-        click_column_label(self.panel._labels, 1)  # again: reversed
+        click_column_label(self.panel.labels, 1)  # again: reversed
         self.assertEqual([r[0] for r in self.rows()], ["alpha", "zulu"])
-        self.assertEqual(self.panel._labels.sort_indicator, ("Branch", True))
+        self.assertEqual(self.panel.labels.sort_indicator, ("Branch", True))
 
     def test_the_selection_stays_and_ages_follow_their_stash(self):
         _newer, older = self.session.stashes
@@ -250,7 +250,7 @@ class StashSortTests(unittest.TestCase):
         again = StashPanel(self.ctx)
         self.addCleanup(again.deleteLater)
         self.assertEqual(again.sort.order.key, "message")
-        self.assertEqual(again._tree.topLevelItem(0).text(0), "alpha")
+        self.assertEqual(again.item_view.topLevelItem(0).text(0), "alpha")
 
 
 class StashGroupTests(unittest.TestCase):
@@ -332,4 +332,4 @@ class StashGroupTests(unittest.TestCase):
     def test_a_new_panel_keeps_the_grouping(self):
         again = StashPanel(self.ctx)
         self.addCleanup(again.deleteLater)
-        self.assertEqual(again._tree.topLevelItem(0).text(0), "main (2)")
+        self.assertEqual(again.item_view.topLevelItem(0).text(0), "main (2)")
