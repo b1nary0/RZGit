@@ -508,10 +508,14 @@ Every save goes through `SaveDialog.ask_and_save`. `test_file_saver.py`,
 
 ## 9. Performance stance
 
-Measure first; optimise what's measured. `docs/benchmark.py` times opening a repository,
-the first load, a History page and a status refresh, offscreen: run it before and after a
-performance change, on the same repository. Timings belong in the issue and the commit
-message, not here.
+Measure first; optimise what's measured. `docs/benchmark.py` runs offscreen, by hand:
+- **`session`** times opening a repository, the first load, a History page and a status
+  refresh on a real repository. Run it before and after a performance change.
+- **`run`** takes the performance plan's measurements on synthetic repositories (`repos`
+  builds them), and prints each value against its thresholds.
+
+`test_benchmark.py` runs every measurement at a tiny size. Timings belong in the issue and
+the commit message, not here.
 
 The design keeps the known hot spots cheap:
 

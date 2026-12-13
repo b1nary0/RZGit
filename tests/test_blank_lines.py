@@ -10,7 +10,7 @@ from pathlib import Path
 from tests.blank_lines import blank_line_breaks, fix_blank_lines
 
 ROOT = Path(__file__).resolve().parent.parent
-CHECKED = ("src", "tests", "docs/screenshots")
+CHECKED = ("src", "tests", "docs")
 
 
 def breaks(code: str) -> list[str]:
