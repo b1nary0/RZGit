@@ -231,8 +231,8 @@ exists.
   at most 2 s after the first), so a checkout or a build is one refresh.
 - **The app's own commands aren't counted twice:** they reload what they change (§4.1), so
   the watcher drops the changes they make.
-- **It degrades, never storms:** past 10,000 folders it polls the status instead of
-  watching the working tree, and becoming the active window refreshes everything, which
+- **It degrades, never storms:** past its folder cap (half the system's inotify watches,
+  at most 100k) it polls the status instead of watching the working tree, and becoming the active window refreshes everything, which
   catches whatever was missed.
 
 `test_repo_watcher.py`, `test_inotify_watcher.py`.

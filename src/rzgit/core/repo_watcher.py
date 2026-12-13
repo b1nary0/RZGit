@@ -35,7 +35,9 @@ While a network command runs, remote refs and tags are dropped (the session
 refreshes BRANCHES when it ends), but local refs still count.
 
 **The cap:** past ``max_folders`` (or out of inotify watches) only ``.git`` is
-watched, and STATUS is polled every ``poll_ms`` while the window is active.
+watched, and STATUS is polled every ``poll_ms`` while the window is active. The app
+passes ``watch_cap()``: half the system's inotify watches (the other half for other
+programs), at most ``MAX_FOLDERS`` (RZG-162).
 **Focus:** becoming active after being inactive refreshes everything, catching
 whatever was missed (not at startup: ``open()`` just loaded it). An overflowed
 event queue rebuilds the watch set and refreshes everything. A background task
@@ -86,6 +88,9 @@ _RECOUNT_REFS = frozenset({"replace"})
 _NETWORK_REFS = frozenset({"remotes", "tags"})
 _WRITES_WORKTREE = frozenset({CommandKind.DISCARD, CommandKind.DISCARD_LINES})
 _MAX_IGNORED = 10_000  # ignored names remembered at most (RZG-157)
+WATCHES_FILE = "/proc/sys/fs/inotify/max_user_watches"
+MAX_FOLDERS = 100_000  # watched at most, however many watches the system allows
+_UNKNOWN_CAP = 10_000  # when the system's limit can't be read
 
 
 @dataclass(frozen=True)
@@ -181,10 +186,21 @@ def _parent(rel: str) -> str:
     return rel.rpartition("/")[0]
 
 
+def watch_cap() -> int:
+    """The folders a watcher may watch: half of ``max_user_watches``, at most
+    ``MAX_FOLDERS`` (the module's docstring); ``_UNKNOWN_CAP`` if it can't be read."""
+    try:
+        watches = int(Path(WATCHES_FILE).read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return _UNKNOWN_CAP
+
+    return min(MAX_FOLDERS, watches // 2)
+
+
 class RepoWatcher(QObject):
     def __init__(self, session: RepoSession, parent: QObject | None = None, *,
                  delay_ms: int = 300, max_delay_ms: int = 2000,
-                 max_folders: int = 10_000, poll_ms: int = 3000):
+                 max_folders: int, poll_ms: int = 3000):
         super().__init__(parent)
         self._session = session
         self._delay_ms = delay_ms

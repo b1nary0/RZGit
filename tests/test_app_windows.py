@@ -12,6 +12,7 @@ from rzgit.core.app_settings import AppSettings
 from rzgit.core.column_prefs import ColumnPrefs
 from rzgit.core.commit_drafts import CommitDrafts
 from rzgit.core.recent_repos import RecentRepos
+from rzgit.ui import app_windows
 from rzgit.ui.app_actions import WorktreeOp
 from rzgit.ui.layout.layout_model import Area, to_dict
 from rzgit.ui.layout.layout_menu import LayoutMenu
@@ -567,6 +568,13 @@ class AppWindowsTests(unittest.TestCase):
         self.assertTrue(QRect(area).contains(QRect(b.pos(), b.size())))
 
     # ---- the watchers --------------------------------------------------------
+
+    def test_each_watcher_s_cap_is_the_system_s(self):
+        """Half the system's inotify watches, at most 100k (RZG-162)."""
+        with mock.patch.object(app_windows, "watch_cap", return_value=1234):
+            self.open(self.one)
+
+        self.assertEqual(self.windows._open[0].watcher._max_folders, 1234)
 
     def test_every_watcher_follows_the_app_being_active(self):
         self.open(self.one), self.open(self.two)

@@ -136,7 +136,7 @@ class SessionTests(LatinRepoCase):
     def test_it_stays_live(self):
         session = RepoSession()
         self.addCleanup(session.shutdown)
-        watcher = RepoWatcher(session, delay_ms=30, max_delay_ms=300)
+        watcher = RepoWatcher(session, delay_ms=30, max_delay_ms=300, max_folders=10_000)
         self.addCleanup(watcher.shutdown)
 
         if not watcher._inotify.available:

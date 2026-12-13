@@ -44,7 +44,7 @@ class RepoWatcherTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def make_watcher(self, **kwargs):
-        options = {"delay_ms": 30, "max_delay_ms": 300, **kwargs}
+        options = {"delay_ms": 30, "max_delay_ms": 300, "max_folders": 10_000, **kwargs}
         watcher = RepoWatcher(self.session, **options)
 
         if not watcher._inotify.available:
@@ -550,3 +550,26 @@ class FolderTreeTests(unittest.TestCase):
         tree = self.tree("", "a", "a/b")
         tree.clear()
         self.assertEqual((len(tree), tree.discard_tree("a")), (0, []))
+
+
+class WatchCapTests(unittest.TestCase):
+    """The folder cap comes from the system's inotify watches (RZG-162)."""
+
+    def cap(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "max_user_watches"
+
+            if text is not None:
+                path.write_text(text)
+
+            with mock.patch.object(repo_watcher, "WATCHES_FILE", str(path)):
+                return repo_watcher.watch_cap()
+
+    def test_half_the_watches_at_most_100k(self):
+        self.assertEqual(self.cap("8192\n"), 4096)  # the default before Linux 5.11
+        self.assertEqual(self.cap("124983\n"), 62491)
+        self.assertEqual(self.cap("559380\n"), 100_000)
+
+    def test_an_unreadable_limit_keeps_the_old_cap(self):
+        self.assertEqual(self.cap(None), 10_000)  # no such file
+        self.assertEqual(self.cap("lots\n"), 10_000)

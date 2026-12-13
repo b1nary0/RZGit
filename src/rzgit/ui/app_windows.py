@@ -21,7 +21,7 @@ from rzgit.core.commit_drafts import CommitDrafts
 from rzgit.core.preferences import Preferences
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.repo_session import RepoSession
-from rzgit.core.repo_watcher import RepoWatcher
+from rzgit.core.repo_watcher import RepoWatcher, watch_cap
 from rzgit.core.selection import Selection
 from rzgit.core.sort_prefs import SortPrefs
 from rzgit.core.trust_gate import TrustGate
@@ -137,7 +137,7 @@ class AppWindows(QObject):
         anchor = from_window or self._anchor()
         session = RepoSession()
         session.trust_gate = self.gate  # every route that opens a repository asks (§4.1)
-        watcher = RepoWatcher(session)
+        watcher = RepoWatcher(session, max_folders=watch_cap())
         worktrees = WorktreeReader(session)
         selection = Selection(session)
         actions = AppActions(session, selection,

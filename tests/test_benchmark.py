@@ -61,6 +61,7 @@ class SmallRunTests(unittest.TestCase):
         self.assertGreater(self.numbers("6")["session_statuses"], 0)
         self.assertGreater(self.numbers("6")["reader_statuses"], 0)
         self.assertGreaterEqual(self.numbers("7")["statuses"], 2)
+        self.assertFalse(self.by_id["7"][1].numbers["polling"])  # the app's cap watches it
         self.assertEqual(len(self.by_id["12"]), 2)  # unified, then side by side
         self.assertTrue(all(r.numbers["fold_ms"] > 0 for r in self.by_id["12"]))
         self.assertEqual(len(self.by_id["11"]), 2)  # R1, then R1g

@@ -662,7 +662,30 @@ def m7_polling(ctx: Context) -> list[Row]:
 
     return [Row("7", "RZG-162", "polled statuses: count, median time, smallest gap between",
                 f"{len(runs)} in {ctx.sizes.poll_seconds:.0f} s, {status} ms each, gap {gap} ms",
-                result, numbers)]
+                result, numbers), _watched_with_the_app_s_cap(ctx)]
+
+
+def _watched_with_the_app_s_cap(ctx: Context) -> Row:
+    """#7's tree under the cap the app uses (``watch_cap()``): watched, or polled."""
+    from rzgit.core.repo_session import RepoSession
+    from rzgit.core.repo_watcher import RepoWatcher, watch_cap
+
+    cap = watch_cap()
+    session = RepoSession()
+    watcher = RepoWatcher(session, max_folders=cap)
+
+    try:
+        session.open(ctx.repos / "R4")
+        wait_until(lambda: not session.busy and not watcher.busy, 600, "the watch set")
+        polling, folders = watcher.polling, watcher.folder_count
+    finally:
+        watcher.shutdown()
+        session.shutdown()
+
+    numbers = {"cap": cap, "polling": polling, "watched": folders}
+    return Row("7", "RZG-162", "with the app's cap (half of max_user_watches, at most 100k)",
+               f"cap {cap:,}: {'polled' if polling else f'{folders:,} folders watched'}",
+               "recorded", numbers)
 
 
 def next_page(app: App, window: Any) -> float:
