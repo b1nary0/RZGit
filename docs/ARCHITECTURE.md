@@ -243,7 +243,9 @@ exists.
 their state for the Worktrees panel. One per main window, passed in `PanelContext`. It
 works **only while a panel is attached**: detached, it reads and watches nothing. It
 watches the worktrees' git dirs, not their files, so unstaged edits in another worktree
-show at the next activation. `test_worktree_reader.py`.
+show at the next activation. The window's own worktree isn't read: its state comes from the
+session. **Why:** the session has just read that status; a second scan doubles the costliest
+git call (RZG-161). `test_worktree_reader.py`.
 
 ## 5. Panels
 

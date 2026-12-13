@@ -1083,6 +1083,28 @@ def list_worktrees(common_dir: str | Path) -> list[Worktree]:
                                    "--porcelain", "-z"))
 
 
+def branch_upstreams(common_dir: str | Path) -> dict[str, tuple[str | None, int | None, int | None]]:
+    """Each local branch's upstream, and how far ahead and behind it is, as
+    ``worktree_state`` gives them (None without an upstream; both counts None when it's
+    gone): one ``for-each-ref`` for every worktree's branch (RZG-161). Run in the common dir."""
+    out = run_git(common_dir, f"--git-dir={common_dir}", "for-each-ref",
+                  "--format=%(refname)%00%(upstream)%00%(upstream:track,nobracket)", "refs/heads")
+    found: dict[str, tuple[str | None, int | None, int | None]] = {}
+
+    for line in out.splitlines():
+        ref, upstream, track = line.split("\0")
+        found[_short(ref)] = (_short(upstream) or None, *_ahead_behind(upstream, track))
+
+    return found
+
+
+def tracked_folders(path: str | Path) -> frozenset[str]:
+    """The folders of HEAD's tree in the worktree at ``path``, relative to its root:
+    the folders that hold tracked files, so far as HEAD says (RZG-161)."""
+    out = run_git(path, "ls-tree", "-r", "-d", "--name-only", "-z", "HEAD")
+    return frozenset(p for p in out.split("\0") if p)
+
+
 def parse_worktrees(out: str) -> list[Worktree]:
     """``git worktree list --porcelain -z``: attributes end in NUL, a record in
     a second NUL. Git lists the main worktree first."""

@@ -8,9 +8,9 @@ from unittest import mock
 from rzgit.core import worktree_reader
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.inotify_watcher import IN_CLOSE_WRITE, IN_CREATE, InotifyEvent
-from rzgit.core.worktree_reader import ALL, WorktreeReader
-from rzgit.git.git_models import WorktreeState
-from rzgit.git.repo import canonical_path
+from rzgit.core.worktree_reader import ALL, WorktreeReader, own_state
+from rzgit.git.git_models import Branch, FileStatus, WorktreeState
+from rzgit.git.repo import canonical_path, worktree_state
 from tests.support import clone_repo, commit_file, git, make_repo, pump, qt_app, wait_idle, wait_until
 
 
@@ -111,7 +111,7 @@ class WorktreeReaderTests(unittest.TestCase):
 
         self.assertGreater(read.call_count, 0)
         self.assertEqual({c.args[0] for c in read.call_args_list},
-                         {str(self.main), str(self.linked)})  # never the missing one
+                         {str(self.linked)})  # never the missing one (nor this window's)
         self.assertTrue(next(w for w in self.reader.worktrees if w.name == "gone").missing)
         self.assertIsNone(self.reader.state(str(gone)))
 
@@ -123,7 +123,7 @@ class WorktreeReaderTests(unittest.TestCase):
 
             self.settle()
 
-        self.assertEqual(read.call_count, 4)  # two jobs of two worktrees
+        self.assertEqual(read.call_count, 2)  # two jobs of one worktree (main is the session's)
 
     def test_a_failed_listing_empties_the_list_and_says_why(self):
         self.reader.refresh()
@@ -193,11 +193,11 @@ class WorktreeReaderTests(unittest.TestCase):
         self.settle()
         self.reader.set_active(True)  # the first activation: just opened
         self.assertFalse(self.reader.busy)
-        (self.main / "a.txt").write_text("edited\n")  # no git dir changes
+        (self.linked / "a.txt").write_text("edited\n")  # no git dir changes
         self.reader.set_active(False)
         self.reader.set_active(True)
         self.settle()
-        self.assertEqual(self.reader.state(str(self.main)), WorktreeState(1))
+        self.assertEqual(self.reader.state(str(self.linked)), WorktreeState(1))
 
     # ---- watching ------------------------------------------------------------------
 
@@ -222,17 +222,31 @@ class WorktreeReaderTests(unittest.TestCase):
         def affected(folder, name):
             return self.reader.affected(InotifyEvent(folder, name, IN_CLOSE_WRITE))
 
-        self.assertEqual(affected(f"{common}/worktrees/linked", "index"), {str(self.linked)})
-        self.assertEqual(affected(f"{common}/worktrees/linked", "HEAD"), {str(self.linked)})
-        self.assertEqual(affected(f"{common}/worktrees/linked", "index.lock"), set())
-        self.assertEqual(affected(f"{common}/worktrees/linked", "ORIG_HEAD"), set())
-        self.assertEqual(affected(common, "index"), {str(self.main)})
-        self.assertEqual(affected(common, "FETCH_HEAD"), set())
-        self.assertIs(affected(common, "packed-refs"), ALL)
-        self.assertIs(affected(f"{common}/worktrees", "new"), ALL)
-        self.assertIs(affected(f"{common}/refs/heads", "main"), ALL)
-        self.assertEqual(affected(f"{common}/refs/heads", "main.lock"), set())
-        self.assertEqual(affected(common, "index.lock"), set())
+        nothing = (set(), False)
+        self.assertEqual(affected(f"{common}/worktrees/linked", "index"),
+                         ({str(self.linked)}, False))
+        self.assertEqual(affected(f"{common}/worktrees/linked", "HEAD"),
+                         ({str(self.linked)}, False))
+        self.assertEqual(affected(f"{common}/worktrees/linked", "index.lock"), nothing)
+        self.assertEqual(affected(f"{common}/worktrees/linked", "ORIG_HEAD"), nothing)
+        self.assertEqual(affected(common, "index"), ({str(self.main)}, False))
+        self.assertEqual(affected(common, "FETCH_HEAD"), nothing)
+        self.assertEqual(affected(common, "packed-refs"), (ALL, False))
+        self.assertEqual(affected(f"{common}/worktrees", "new"), (ALL, False))
+        self.assertEqual(affected(f"{common}/refs/heads", "main.lock"), nothing)
+        self.assertEqual(affected(common, "index.lock"), nothing)
+        # A ref: the worktrees on it read their status, and everyone's upstream counts.
+        self.assertEqual(affected(f"{common}/refs/heads", "main"), ({str(self.main)}, True))
+        self.assertEqual(affected(f"{common}/refs/heads", "linked"), ({str(self.linked)}, True))
+        self.assertEqual(affected(f"{common}/refs/heads", "other"), (set(), True))
+        self.assertEqual(affected(f"{common}/refs/remotes/origin", "main"), (set(), True))
+        self.assertEqual(affected(f"{common}/refs/tags", "v1"), (set(), True))
+        topic = self.add("topic", "-b", "topic/one")
+        self.reader.refresh()
+        self.settle()
+        # A ref folder made or removed: the worktrees on a branch under it.
+        self.assertEqual(affected(f"{common}/refs/heads", "topic"), ({str(topic)}, True))
+        self.assertEqual(affected(f"{common}/refs/heads/topic", "one"), ({str(topic)}, True))
 
     @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
     def test_a_worktree_added_outside_the_app_shows_up(self):
@@ -265,16 +279,122 @@ class WorktreeReaderTests(unittest.TestCase):
 
         self.assertEqual({c.args[0] for c in read.call_args_list}, {str(self.linked)})
 
-    @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
-    def test_a_commit_in_one_worktree_reads_them_all(self):
+    def test_this_window_s_worktree_follows_the_session(self):
         clone = clone_repo(self.main, self.tmp / "clone")
         self.reader.shutdown()
         self.main = clone
         self.reader = self.make_reader()
         self.assertEqual(self.reader.state(str(clone)), WorktreeState(0, "origin/main", 0, 0))
-        commit_file(clone, "b.txt", "b", "ahead")  # refs/heads/main moves
+        commit_file(clone, "b.txt", "b", "ahead")
+        self.session.refresh()  # as the window's watcher does
         wait_until(lambda: self.reader.state(str(clone)) == WorktreeState(0, "origin/main",
                                                                           1, 0))
+
+    # ---- this window's worktree, from the session (RZG-161) ---------------------------
+
+    def own_matches_git(self):
+        """This window's state, once the session and the reader have read it, and git's."""
+        self.session.refresh()
+        wait_idle(self.session)
+        self.settle()
+        return self.reader.state(str(self.main)), worktree_state(self.main)
+
+    def test_this_window_s_worktree_is_never_read(self):
+        with mock.patch.object(worktree_reader, "worktree_state",
+                               wraps=worktree_reader.worktree_state) as read:
+            self.reader.refresh()
+            self.settle()
+
+        self.assertNotIn(str(self.main), {c.args[0] for c in read.call_args_list})
+        self.assertEqual(self.reader.state(str(self.main)), WorktreeState(0))
+
+    def test_its_count_takes_a_wholly_untracked_folder_once_as_git_does(self):
+        (self.main / "src").mkdir()
+        commit_file(self.main, "src/t.txt", "t\n", "a tracked folder")
+        files = {"a.txt": "edited\n", "u.txt": "u", "new/x.txt": "x", "new/deep/y.txt": "y",
+                 "src/u1.txt": "1", "src/u2.txt": "2", "staged/a.txt": "a", "staged/b.txt": "b",
+                 "staged/c.txt": "c"}
+
+        for name, text in files.items():
+            (self.main / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.main / name).write_text(text)
+
+        git(self.main, "add", "staged/a.txt")  # a folder new in the index, not in HEAD
+        own, real = self.own_matches_git()
+        # a.txt; staged/a.txt, b.txt and c.txt; u.txt; new/ once; src/u1.txt and src/u2.txt.
+        self.assertEqual((own, real.changed), (real, 8))
+
+    def test_a_commit_reads_head_s_folders_again(self):
+        (self.main / "new").mkdir()
+        (self.main / "new" / "x.txt").write_text("x")
+        self.own_matches_git()
+        commit_file(self.main, "new/y.txt", "y", "new is tracked now")  # x.txt stays untracked
+        (self.main / "new" / "z.txt").write_text("z")
+        own, real = self.own_matches_git()
+        self.assertEqual((own, real.changed), (real, 2))  # new/x.txt and new/z.txt, each
+
+    def test_its_state_is_the_session_s_upstream_counts(self):
+        branch = Branch("main", True, upstream="origin/main", ahead=2, behind=1)
+        self.assertEqual(own_state((), branch, frozenset()), WorktreeState(0, "origin/main", 2, 1))
+        self.assertEqual(own_state((), None, frozenset()), WorktreeState(0))  # detached
+
+    def test_a_rename_s_old_folder_and_a_nested_repository_count_as_git_s(self):
+        status = (FileStatus("R", " ", "b/f.txt", "a/f.txt"),
+                  FileStatus("?", "?", "a/u.txt"), FileStatus("?", "?", "a/v.txt"),
+                  FileStatus("?", "?", "x/sub/"), FileStatus("?", "?", "x/y.txt"),
+                  FileStatus("?", "?", "top/"))
+        # a/ holds a staged entry (the rename's source), so a/u.txt and a/v.txt count
+        # each; x/ once; a nested repository at the top, once.
+        self.assertEqual(own_state(status, None, frozenset()).changed, 5)
+
+    def test_the_session_s_changes_reach_its_row_with_no_git_dir_change(self):
+        (self.main / "a.txt").write_text("edited\n")  # the reader sees nothing of this
+        self.session.refresh()
+        wait_until(lambda: self.reader.state(str(self.main)) == WorktreeState(1))
+
+    def test_a_new_upstream_reaches_its_row_with_no_status_change(self):
+        clone = clone_repo(self.main, self.tmp / "clone")
+        self.reader.shutdown()
+        self.main = clone
+        self.reader = self.make_reader()
+        git(clone, "branch", "--unset-upstream")  # config only: no status or ref changes
+        self.session.refresh()
+        wait_until(lambda: self.reader.state(str(clone)) == WorktreeState(0))
+
+    # ---- ref changes (RZG-161) ----------------------------------------------------------
+
+    @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
+    def test_a_branch_move_reads_only_the_worktrees_on_it(self):
+        commit_file(self.main, "b.txt", "b\n", "second")
+
+        with mock.patch.object(worktree_reader, "worktree_state",
+                               wraps=worktree_reader.worktree_state) as read:
+            git(self.main, "update-ref", "refs/heads/linked", "main")  # its index stays
+            wait_until(lambda: self.reader.state(str(self.linked)) == WorktreeState(1))
+            self.settle()
+
+        self.assertEqual({c.args[0] for c in read.call_args_list}, {str(self.linked)})
+
+    @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
+    def test_a_remote_ref_move_reads_only_the_upstream_counts(self):
+        clone = clone_repo(self.main, self.tmp / "clone")
+        feature = self.tmp / "feature"
+        git(clone, "worktree", "add", "-q", "-b", "feature", "--track", str(feature), "origin/main")
+        self.reader.shutdown()
+        self.main = clone
+        self.reader = self.make_reader()
+        self.assertEqual(self.reader.state(str(feature)), WorktreeState(0, "origin/main", 0, 0))
+        commit_file(clone, "b.txt", "b", "on main")
+
+        with mock.patch.object(worktree_reader, "worktree_state",
+                               wraps=worktree_reader.worktree_state) as read:
+            git(clone, "update-ref", "refs/remotes/origin/main", "main")
+            wait_until(lambda: self.reader.state(str(feature)) == WorktreeState(0, "origin/main",
+                                                                                0, 1))
+            self.settle()
+
+        read.assert_not_called()
+        self.assertEqual(worktree_state(feature), WorktreeState(0, "origin/main", 0, 1))
 
     def test_changes_are_merged(self):
         reader = self.make_reader(delay_ms=50, max_delay_ms=1000)
@@ -290,4 +410,4 @@ class WorktreeReaderTests(unittest.TestCase):
             self.assertEqual(request.call_count, 0)
             wait_until(lambda: request.call_count == 1)
 
-        request.assert_called_once_with({str(self.linked)})
+        request.assert_called_once_with({str(self.linked)}, False)

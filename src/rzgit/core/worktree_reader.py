@@ -14,11 +14,21 @@ if it changed, then reads each worktree's state one at a time (one ``git status`
 each) and emits each that changed, so a slow worktree doesn't hold the others
 back. A missing worktree's state isn't read.
 
+**This window's own worktree** isn't read: its state comes from the session's
+status and current branch, so the reader doesn't scan the tree again after each
+Stage or Commit (RZG-161). The session lists untracked files one by one, git's
+count a wholly untracked folder once, so each untracked file counts as its
+topmost folder that holds no tracked file: HEAD's folders (one ``ls-tree`` per
+HEAD commit, read by the job) and those of the status's other entries.
+
 **What it watches,** rebuilt after each listing: the common dir's ``HEAD``,
 ``index`` and ``packed-refs``, ``worktrees/`` and each linked worktree's git dir,
 and every folder under ``refs/``. A linked git dir's change reads the list and that
-worktree's state; the common ``HEAD`` or ``index`` the main one's; refs or
-``worktrees/`` every state. Merged as the watcher's changes are.
+worktree's state; the common ``HEAD`` or ``index`` the main one's; ``packed-refs`` or
+``worktrees/`` every state. A ref's change reads the state of the worktrees that have
+that branch checked out (a ``reset --soft`` there changes their staged files), and only
+the upstream counts of the others, from one ``for-each-ref`` (RZG-161). Merged as the
+watcher's changes are.
 
 **Not live:** unstaged edits change no git dir, and neither does a folder deleted
 outside git; both show on the next activation. After a worktree command,
@@ -28,9 +38,10 @@ inotify. A job that raises reports it as the listing's error and still ends.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,9 +49,11 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from rzgit.core.background_worker import BackgroundWorker, error_text
 from rzgit.core.inotify_watcher import InotifyEvent, InotifyWatcher
+from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
-from rzgit.git.git_models import Worktree, WorktreeState
-from rzgit.git.repo import GitError, Repo, canonical_path, list_worktrees, worktree_state
+from rzgit.git.git_models import Branch, FileStatus, Worktree, WorktreeState
+from rzgit.git.repo import (GitError, Repo, branch_upstreams, canonical_path, list_worktrees,
+                            tracked_folders, worktree_state)
 
 # The files of a git dir whose change can change a worktree's list entry or state.
 _STATE_FILES = frozenset({"HEAD", "index", "locked", "gitdir"})
@@ -64,6 +77,28 @@ class _StateRead:
     state: WorktreeState | None  # None: it couldn't be read (gone meanwhile)
 
 
+@dataclass(frozen=True)
+class _TrackedFolders:
+    """HEAD's folders in this window's own worktree, read when its HEAD moved."""
+
+    head: str | None  # the commit they're from; None before the first
+    folders: frozenset[str]
+
+
+@dataclass(frozen=True)
+class _Job:
+    """What a job reads, besides the listing."""
+
+    paths: set[str] | None  # the worktrees whose status to read; ALL: every one
+    upstreams: bool  # the others' upstream counts changed (a ref moved)
+    known: dict[str, WorktreeState | None]  # the states read so far
+    own: str  # this window's worktree: its state comes from the session
+    own_head: str | object | None  # the commit its tracked folders are from; _UNREAD
+
+
+_UNREAD = object()  # the own worktree's tracked folders haven't been read
+
+
 class WorktreeReader(QObject):
     worktrees_changed = Signal(object)  # tuple[Worktree, ...], the main worktree first
     state_changed = Signal(object, object)  # path (exact: §4.1), WorktreeState | None
@@ -81,6 +116,9 @@ class WorktreeReader(QObject):
         self._error: str | None = None
         self._pending = False
         self._pending_paths: set[str] | None = set()  # ALL (None): every worktree
+        self._pending_upstreams = False  # read the upstream counts of the others
+        self._own = ""  # this window's worktree (its state is the session's)
+        self._tracked: _TrackedFolders | None = None  # its HEAD's folders
         self._active = False
         self._was_active = False
         self._admin: dict[str, str] = {}
@@ -90,6 +128,7 @@ class WorktreeReader(QObject):
         # The change being collected (spec §4.3's merging).
         self._delay_ms, self._max_delay_ms = delay_ms, max_delay_ms
         self._changed: set[str] | None = set()
+        self._changed_upstreams = False
         self._first_change = 0.0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -98,6 +137,7 @@ class WorktreeReader(QObject):
         self._inotify.events_read.connect(self._on_events)
         self._inotify.overflowed.connect(self.refresh)
         session.repo_changed.connect(self._on_repo_changed)
+        session.job_applied.connect(self._on_job_applied)
         self._set_repo(session.repo)
 
     # ---- state ---------------------------------------------------------------
@@ -182,21 +222,24 @@ class WorktreeReader(QObject):
     def _set_repo(self, repo: Repo | None) -> None:
         self._repo = repo
         self._common = str(repo.common_dir) if repo is not None else ""
+        self._own = str(repo.root) if repo is not None else ""
 
     def _reset(self) -> None:
         """Drop the work, the list and the watches (quietly)."""
         self._worker.drop()
-        self._pending, self._pending_paths = False, set()
+        self._pending, self._pending_paths, self._pending_upstreams = False, set(), False
         self._timer.stop()
-        self._changed = set()
+        self._changed, self._changed_upstreams = set(), False
         self._inotify.clear()
         self._worktrees, self._states, self._admin, self._error = (), {}, {}, None
+        self._tracked = None
 
-    def _request(self, paths: set[str] | None) -> None:
+    def _request(self, paths: set[str] | None, upstreams: bool = False) -> None:
         if self._users == 0 or self._repo is None:
             return
 
         self._pending = True
+        self._pending_upstreams |= upstreams
 
         if paths is ALL or self._pending_paths is ALL:
             self._pending_paths = ALL
@@ -210,28 +253,52 @@ class WorktreeReader(QObject):
         if not self._pending or self._worker.busy:
             return
 
-        paths, self._pending, self._pending_paths = self._pending_paths, False, set()
-        known = frozenset(self._states)
+        job = _Job(self._pending_paths, self._pending_upstreams, dict(self._states), self._own,
+                   _UNREAD if self._tracked is None else self._tracked.head)
+        self._pending, self._pending_paths, self._pending_upstreams = False, set(), False
         common = self._common
-        self._worker.start(lambda emit: _read_worktrees(common, paths, known, emit),
+        self._worker.start(lambda emit: _read_worktrees(common, job, emit),
                            lambda _: None,  # the next job starts when the worker is idle
                            failed=self._on_failed, item=self._on_read)
 
     # ---- results (on the main thread) -------------------------------------------
 
-    def _on_read(self, read: _Listing | _StateRead) -> None:
+    def _on_read(self, read: _Listing | _StateRead | _TrackedFolders) -> None:
         if isinstance(read, _Listing):
             self._take_listing(read)
+            self._update_own()  # it may have just been listed
+            return
+
+        if isinstance(read, _TrackedFolders):
+            self._tracked = read
+            self._update_own()
             return
 
         if not any(w.path == read.path for w in self._worktrees):
             return
 
-        changed = self._states.get(read.path) != read.state
-        self._states[read.path] = read.state  # read, even if it failed (None)
+        self._set_state(read.path, read.state)  # read, even if it failed (None)
+
+    def _set_state(self, path: str, state: WorktreeState | None) -> None:
+        changed = self._states.get(path) != state
+        self._states[path] = state
 
         if changed:
-            self.state_changed.emit(read.path, read.state)
+            self.state_changed.emit(path, state)
+
+    def _on_job_applied(self, parts: Refresh) -> None:
+        if parts & (Refresh.STATUS | Refresh.BRANCHES):  # once per job (RZG-149)
+            self._update_own()
+
+    def _update_own(self) -> None:
+        """This window's worktree's state, from the session (the module's docstring);
+        once it's listed and its HEAD's folders are read."""
+        if self._tracked is None or not any(w.path == self._own and not w.missing
+                                            for w in self._worktrees):
+            return
+
+        self._set_state(self._own, own_state(self._session.status, self._session.current_branch,
+                                             self._tracked.folders))
 
     def _on_failed(self, exc: Exception) -> None:
         """The listing failed (a git error, or a bug: logged): the list is empty."""
@@ -273,38 +340,44 @@ class WorktreeReader(QObject):
         for folder in wanted:
             self._inotify.add(folder)
 
-    def affected(self, event: InotifyEvent) -> set[str] | None:
-        """The worktrees whose state ``event`` may change: a set of paths, ALL,
-        or an empty set for a change that changes nothing."""
+    def affected(self, event: InotifyEvent) -> tuple[set[str] | None, bool]:
+        """What ``event`` may change: the worktrees whose status to read (a set of
+        paths, or ALL), and whether the others' upstream counts may have changed."""
         folder, name = event.folder, event.name
 
         if name.endswith(".lock"):
-            return set()
+            return set(), False
 
         if folder == self._common:
             if name in ("HEAD", "index"):
                 main = next((w.path for w in self._worktrees if w.main), None)
-                return {main} if main is not None else ALL
+                return ({main} if main is not None else ALL), False
 
-            return ALL if name in ("packed-refs", "worktrees") else set()
+            return (ALL if name in ("packed-refs", "worktrees") else set()), False
 
         if folder == os.path.join(self._common, "worktrees"):
-            return ALL
+            return ALL, False
         if folder in self._admin:
-            return {self._admin[folder]} if name in _STATE_FILES else set()
+            return ({self._admin[folder]} if name in _STATE_FILES else set()), False
 
-        return ALL  # a folder under refs/
+        # A folder under refs/: the worktrees on the ref (or on a branch under a ref
+        # folder made or removed), and everyone's upstream counts.
+        ref = os.path.relpath(os.path.join(folder, name), self._common).replace(os.sep, "/")
+        on_it = {w.path for w in self._worktrees if w.branch is not None
+                 and ref in (f"refs/heads/{w.branch}", *_folders_above(f"refs/heads/{w.branch}"))}
+        return on_it, True
 
     def _on_events(self, events: tuple[InotifyEvent, ...]) -> None:
         for event in events:
-            paths = self.affected(event)
+            paths, upstreams = self.affected(event)
+            self._changed_upstreams |= upstreams
 
             if paths is ALL or self._changed is ALL:
                 self._changed = ALL
             else:
                 self._changed |= paths
 
-        if self._changed is not ALL and not self._changed:
+        if self._changed is not ALL and not self._changed and not self._changed_upstreams:
             return
 
         now = time.monotonic()
@@ -317,26 +390,81 @@ class WorktreeReader(QObject):
 
     def _flush(self) -> None:
         changed, self._changed = self._changed, set()
-        self._request(changed)
+        upstreams, self._changed_upstreams = self._changed_upstreams, False
+        self._request(changed, upstreams)
 
 
-def _read_worktrees(common: str, paths: set[str] | None, known: frozenset[str],
-                    emit: Callable[[_Listing | _StateRead], None]) -> None:
-    """The worker side: emit the listing, then each state asked for, one at a time.
-    A listing that fails raises (BackgroundWorker reports it)."""
+def own_state(status: tuple[FileStatus, ...], branch: Branch | None,
+              tracked: frozenset[str]) -> WorktreeState:
+    """A worktree's state as ``worktree_state`` reads it, from the session's ``status``
+    (untracked files one by one), its current ``branch`` and the folders that hold
+    tracked files in HEAD (the module's docstring)."""
+    folders = set(tracked)
+    changed = 0
+    untracked: set[str] = set()
+
+    for entry in status:
+        if not entry.is_untracked:
+            changed += 1
+            folders.update(_folders_above(entry.path))
+
+            if entry.orig_path:
+                folders.update(_folders_above(entry.orig_path))
+
+    for entry in status:
+        if entry.is_untracked:
+            path = entry.path  # a nested repository's ends in "/": its own folder
+            untracked.add(next((f for f in _folders_above(path) if f not in folders), path))
+
+    if branch is None:
+        return WorktreeState(changed + len(untracked))
+
+    return WorktreeState(changed + len(untracked), branch.upstream, branch.ahead, branch.behind)
+
+
+def _folders_above(path: str) -> Iterator[str]:
+    """The folders ``path`` is in, from the top: "a/b/c" gives "a", "a/b"."""
+    parts = path.split("/")
+
+    for end in range(1, len(parts)):
+        yield "/".join(parts[:end])
+
+
+def _read_worktrees(common: str, job: _Job,
+                    emit: Callable[[_Listing | _StateRead | _TrackedFolders], None]) -> None:
+    """The worker side: emit the listing, the own worktree's tracked folders if its
+    HEAD moved, then each state asked for, one at a time. A listing that fails raises
+    (BackgroundWorker reports it)."""
     worktrees = tuple(list_worktrees(common))
     emit(_Listing(worktrees, _watch_folders(common), _admin_dirs(common)))
+    own = next((w for w in worktrees if w.path == job.own and not w.missing), None)
+
+    if own is not None and own.head != job.own_head:
+        try:
+            folders = tracked_folders(own.path) if own.head is not None else frozenset()
+        except GitError:
+            folders = frozenset()  # gone meanwhile: the next listing says so
+
+        emit(_TrackedFolders(own.head, folders))
+
+    upstreams = branch_upstreams(common) if job.upstreams else {}
 
     for worktree in worktrees:
-        if worktree.missing:
-            continue
-        if paths is not ALL and worktree.path not in paths and worktree.path in known:
+        if worktree.missing or worktree.path == job.own:
             continue
 
-        try:
-            state: WorktreeState | None = worktree_state(worktree.path)
-        except GitError:
-            state = None  # gone meanwhile: the next listing says so
+        known = job.known.get(worktree.path)
+
+        if job.paths is ALL or worktree.path in job.paths or worktree.path not in job.known:
+            try:
+                state: WorktreeState | None = worktree_state(worktree.path)
+            except GitError:
+                state = None  # gone meanwhile: the next listing says so
+        elif job.upstreams and known is not None and worktree.branch is not None:
+            upstream, ahead, behind = upstreams.get(worktree.branch, (None, None, None))
+            state = dataclasses.replace(known, upstream=upstream, ahead=ahead, behind=behind)
+        else:
+            continue
 
         emit(_StateRead(worktree.path, state))
 

@@ -395,6 +395,43 @@ class RepoDiffTests(unittest.TestCase):
         self.assertEqual([f.path for f in status], ["a.txt", "b.txt"])
 
 
+class BranchUpstreamsTests(unittest.TestCase):
+    """One ``for-each-ref`` gives what each worktree's status says of its upstream (RZG-161)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = Path(self._tmp.name)
+        origin = make_repo(tmp / "origin")
+        commit_file(origin, "a.txt", "1\n", "first")
+        self.clone = clone_repo(origin, tmp / "clone")
+
+    def test_they_match_worktree_state(self):
+        git(self.clone, "branch", "plain")  # no upstream
+        commit_file(self.clone, "b.txt", "b", "ahead")
+        git(self.clone, "branch", "gone", "--track", "origin/main")
+        git(self.clone, "update-ref", "-d", "refs/remotes/origin/main")
+        found = repo_module.branch_upstreams(self.clone / ".git")
+        state = repo_module.worktree_state(self.clone)
+        self.assertEqual(found["main"], (state.upstream, state.ahead, state.behind))
+        self.assertEqual(found["main"], ("origin/main", None, None))  # gone: no counts
+        self.assertEqual(found["plain"], (None, None, None))
+
+    def test_ahead_and_behind(self):
+        commit_file(self.clone, "b.txt", "b", "ahead")
+        state = repo_module.worktree_state(self.clone)
+        self.assertEqual(repo_module.branch_upstreams(self.clone / ".git")["main"],
+                         ("origin/main", 1, 0))
+        self.assertEqual((state.ahead, state.behind), (1, 0))
+
+    def test_tracked_folders_are_head_s(self):
+        (self.clone / "d" / "e").mkdir(parents=True)
+        commit_file(self.clone, "d/e/f.txt", "f", "folders")
+        (self.clone / "u").mkdir()
+        (self.clone / "u" / "x.txt").write_text("x")
+        self.assertEqual(repo_module.tracked_folders(self.clone), {"d", "d/e"})
+
+
 class RepoCommitFilesTests(unittest.TestCase):
     """A commit's changed files (spec §4.1)."""
 
