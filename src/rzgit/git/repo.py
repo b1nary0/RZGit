@@ -46,6 +46,7 @@ from rzgit.git.git_runner import (  # GitError and the decoding: re-exported (RZ
     start,
     stream_records,
 )
+from rzgit.git.log_format import LogFormat, commit_fields
 
 
 def canonical_path(path: str | Path) -> Path:
@@ -243,20 +244,29 @@ def _ahead_behind(upstream: str, track: str) -> tuple[int | None, int | None]:
     return int(counts.get("ahead", 0)), int(counts.get("behind", 0))
 
 
-# A commit's details (spec §4.1): ``_details`` reads these 10 NUL-separated fields.
-_DETAILS_FORMAT = "%x00".join(("%H", "%P", "%an", "%ae", "%aI", "%cn", "%ce", "%cI", "%D", "%B"))
+# Each reader's fields (spec §4.1, "Records", RZG-136): the format and the parse in one.
+_LOG = LogFormat({"sha": "%H", "parents": "%P", "author": "%an", "date": "%aI",
+                  "subject": "%s"})
+_SEARCH = LogFormat({"sha": "%H", "parents": "%P", "author": "%an", "email": "%ae",
+                     "date": "%aI", "ref_names": "%D", "message": "%B"})
+_STASHES = LogFormat({"sha": "%H", "parents": "%P", "author": "%an", "date": "%cI",
+                      "subject": "%gs"})
+_DETAILS = LogFormat({"sha": "%H", "parents": "%P", "author": "%an", "email": "%ae",
+                      "date": "%aI", "committer": "%cn", "committer_email": "%ce",
+                      "committer_date": "%cI", "ref_names": "%D", "message": "%B"})
 
 
-def _details(fields: list[str]) -> CommitDetails:
-    """A ``CommitDetails`` from the 10 fields of ``_DETAILS_FORMAT``."""
-    full, parents, an, ae, ad, cn, ce, cd, refs, message = fields
+def _details(record: dict[str, str]) -> CommitDetails:
+    """A ``CommitDetails`` from a ``_DETAILS`` record."""
+    shared = commit_fields(record)
     return CommitDetails(
-        sha=full, parents=tuple(parents.split()), author=display_text(an),
-        author_email=display_text(ae), author_date=datetime.fromisoformat(ad),
-        committer=display_text(cn), committer_email=display_text(ce),
-        committer_date=datetime.fromisoformat(cd),
-        refs=tuple(r for r in refs.split(", ") if r),
-        message=display_text(message.rstrip("\n"), MESSAGE_LIMIT))
+        sha=shared["sha"], parents=shared["parents"], author=shared["author"],
+        author_email=display_text(record["email"]), author_date=shared["date"],
+        committer=display_text(record["committer"]),
+        committer_email=display_text(record["committer_email"]),
+        committer_date=datetime.fromisoformat(record["committer_date"]),
+        refs=tuple(r for r in record["ref_names"].split(", ") if r),
+        message=display_text(record["message"].rstrip("\n"), MESSAGE_LIMIT))
 
 
 def _name_status(fields: list[str]) -> list[FileStatus]:
@@ -309,36 +319,15 @@ def run_git_bytes(cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,),
     return run(cwd, args, env=_git_env(args, fsmonitor), ok_codes=ok_codes, input=input)
 
 
-def _records(out: str, size: int) -> Iterator[list[str]]:
-    """The records of ``-z`` output whose fields are joined by ``%x00``: every
-    ``size`` fields. NUL can't be in a field (git cuts a message at one)."""
-    fields = out.split("\0")
-
-    if fields and fields[-1] == "":  # -z ends each record with a NUL
-        fields.pop()
-
-    if len(fields) % size:
-        raise GitError(f"Unexpected git output: {len(fields)} fields, not a multiple of {size}")
-
-    for at in range(0, len(fields), size):
-        yield fields[at:at + size]
-
-
-
-# ``Repo.search_log``'s fields, each record ended by a NUL (-z).
-_SEARCH_FORMAT = "%x00".join(("%H", "%P", "%an", "%ae", "%aI", "%D", "%B"))
-_SEARCH_FIELDS = 7
-
-
 def _search_record(fields: list[str]) -> tuple[Commit, str, str, str]:
-    """One ``Repo.search_log`` record: ``%H %P %an %ae %aI %D %B``."""
-    sha, parents, author, email, date, refs, message = fields
-    message = display_text(message.strip("\n"), MESSAGE_LIMIT)
+    """One ``Repo.search_log`` record (``_SEARCH``): the commit, its author's email,
+    its refs and its whole message."""
+    record = _SEARCH.parse(fields)
+    message = display_text(record["message"].strip("\n"), MESSAGE_LIMIT)
     # as %s: the first paragraph
     subject = display_text(" ".join(message.split("\n\n", 1)[0].split("\n")))
-    commit = Commit(sha, display_text(author), datetime.fromisoformat(date), subject,
-                    parents=tuple(parents.split()))
-    return commit, display_text(email), refs, message
+    commit = Commit(**commit_fields(record), subject=subject)
+    return commit, display_text(record["email"]), record["ref_names"], message
 
 
 class Repo:
@@ -533,12 +522,10 @@ class Repo:
         if head is None and not self.has_commits():
             return []
 
-        fmt = "%x00".join(("%H", "%P", "%an", "%aI", "%s"))
-        out = self.git("log", "-z", str(order), f"--format={fmt}", f"-n{limit}", f"--skip={skip}",
+        out = self.git("log", "-z", str(order), _LOG.arg, f"-n{limit}", f"--skip={skip}",
                        head or "HEAD", "--")
-        return [Commit(sha, display_text(author), datetime.fromisoformat(date),
-                       display_text(subject), parents=tuple(parents.split()))
-                for sha, parents, author, date, subject in _records(out, 5)]
+        return [Commit(**commit_fields(r), subject=display_text(r["subject"]))
+                for r in _LOG.records(out)]
 
     def search_log(self, order: HistoryOrder = HistoryOrder.DATE,
                    ) -> Generator[tuple[Commit, str, str, str], None, None]:
@@ -548,10 +535,10 @@ class Repo:
         if not self.has_commits():
             return
 
-        args = ("log", "-z", str(order), f"--format={_SEARCH_FORMAT}")
+        args = ("log", "-z", str(order), _SEARCH.arg)
         proc = start(self.root, args, env=_git_env(args, self.fsmonitor))
 
-        for fields in stream_records(proc, _SEARCH_FIELDS):  # closed early, it kills git
+        for fields in stream_records(proc, _SEARCH.size):  # closed early, it kills git
             yield _search_record(fields)
 
     def status(self, untracked: Literal["all", "normal", "no"] = "all") -> list[FileStatus]:
@@ -594,17 +581,17 @@ class Repo:
         """``commit_files(sha)`` and ``commit_details(sha)`` from one ``git show``
         (RZG-156): the details' fields, then the files, all NUL-separated."""
         out = self.git("show", "-z", "--no-color", "--no-show-signature", "--decorate=short",
-                       f"--format={_DETAILS_FORMAT}", "--name-status", "-M",
+                       _DETAILS.arg, "--name-status", "-M",
                        "--diff-merges=first-parent", sha, "--")
-        fields = out.split("\0")
-        return _name_status(fields[10:]), _details(fields[:10])
+        record, files = _DETAILS.head(out.split("\0"))
+        return _name_status(files), _details(record)
 
     def commit_details(self, sha: str) -> CommitDetails:
         """Commit ``sha`` in full: message, author, committer, parents and the
         refs that point at it (spec §4.1)."""
         out = self.git("show", "-s", "--no-color", "--no-show-signature", "--decorate=short",
-                       f"--format={_DETAILS_FORMAT}", sha, "--")
-        return _details(out.split("\0", 9))
+                       _DETAILS.arg, sha, "--")
+        return _details(_DETAILS.parse(out.split("\0", _DETAILS.size - 1)))
 
     # ---- for the repo watcher (spec §4.3) ----------------------------------
 
@@ -769,17 +756,15 @@ class Repo:
 
     def stashes(self) -> list[Stash]:
         """The stashes, newest first (spec §4.1)."""
-        fmt = "%x00".join(("%H", "%P", "%an", "%cI", "%gs"))
-        out = self.git("stash", "list", "-z", f"--format={fmt}")
+        out = self.git("stash", "list", "-z", _STASHES.arg)
         result = []
 
-        for index, (sha, parents, author, date, subject) in enumerate(_records(out, 5)):
-            branch, message = _stash_subject(subject)
-            author, message = display_text(author), display_text(message)
-            shas = tuple(parents.split())  # its base commit first (History's labels, RZG-77)
-            result.append(Stash(sha=sha, author=author, date=datetime.fromisoformat(date),
-                                subject=message, index=index, branch=branch, message=message,
-                                untracked=len(shas) > 2, parents=shas))
+        for index, record in enumerate(_STASHES.records(out)):
+            branch, message = _stash_subject(record["subject"])
+            message = display_text(message)
+            shared = commit_fields(record)  # parents: its base commit first (RZG-77)
+            result.append(Stash(**shared, subject=message, index=index, branch=branch,
+                                message=message, untracked=len(shared["parents"]) > 2))
 
         return result
 

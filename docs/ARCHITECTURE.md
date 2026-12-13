@@ -79,6 +79,7 @@ src/rzgit/
   git/
     git_models.py               Commit, HistoryOrder, Stash, Branch, Ref, Remotes, FileStatus, FileDiff, Hunk, DiffLine, Worktree, WorktreeState
     git_runner.py               start, run, GitError: the one way git is started; decode, display_text: the decoding policy
+    log_format.py               LogFormat, commit_fields: a log record's format and parser in one declaration
     repo.py                     Repo: runs git, returns models; canonical_path; worktree_state
     repo_trust.py               inspect, Risk: what in a repository's own config and hooks runs programs (§4.1)
   core/
@@ -816,9 +817,13 @@ class RepoSession(QObject):
     can't make History paint 10⁷ characters. Ref names and paths are never cut: they go
     back to git.
   - **Records:** `log`, `search_log` and `stash list` run with `-z` and `%x00` between
-    fields, and are cut every N fields (`_records`). A NUL can't be in a field (git
-    cuts a message at one), so a message holding any other byte, `\x1e` and `\x1f`
-    included, is just text.
+    fields; commit details do too, before `git show`'s file list. A NUL can't be in a
+    field (git cuts a message at one), so a message holding any other byte, `\x1e` and
+    `\x1f` included, is just text. Each reader declares its fields once as a
+    `LogFormat` (`git/log_format.py`, RZG-136), each name with its placeholder, so the
+    `--format` argument and the parse can't disagree. Free text (`%B`, `%s`, `%gs`) is at
+    most one field, the last. `commit_fields()` reads what every commit-like record
+    shares (sha, parents, author, date), unpacked into `Commit` or `Stash`.
 - **Worktrees** aren't a session part: each window's `WorktreeReader` reads them (§4.4).
 - **Remotes** (RZG-62) are a part, `Refresh.REMOTES`, in `Refresh.ALL`, after the count:
   `Repo.remotes_config()` gives their names, sorted as `git remote` lists them, as
