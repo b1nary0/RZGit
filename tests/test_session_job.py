@@ -1,3 +1,4 @@
+import dataclasses
 """The session's worker side: ``run_job`` with no QObject or event loop (spec §4.1,
 RZG-137). A job is built by hand and run on this thread; git calls are counted on
 the job's own ``Repo``, not patched on the class."""
@@ -12,7 +13,7 @@ from rzgit.core.diff_request import DiffRequest
 from rzgit.core.git_commands import CommandKind, GitCommand
 from rzgit.core.refresh import Refresh
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.core.session_job import ReaderSlot, SessionJob, failed_job, run_job
+from rzgit.core.session_job import ReaderSlot, SessionJob, TargetReads, failed_job, run_job
 from rzgit.git.git_models import HistoryOrder
 from rzgit.git import repo as repo_module
 from rzgit.git.repo import GitError, Repo
@@ -22,6 +23,9 @@ from tests.support import commit_file, git, make_repo
 REF_CHANGE = (Refresh.HEAD | Refresh.BRANCHES | Refresh.REFS | Refresh.HISTORY
               | Refresh.STASHES | Refresh.COUNT)
 NOTHING = Refresh(0)
+
+
+_TARGET_FIELDS = {f.name for f in dataclasses.fields(TargetReads)}
 
 
 class _JobTestCase(unittest.TestCase):
@@ -57,9 +61,14 @@ class _JobTestCase(unittest.TestCase):
         self.addCleanup(self.slot.close)
 
     def job(self, parts=NOTHING, **fields):
+        """``fields``: the job's; a ``TargetReads`` field makes one viewer's targets."""
+        reads = {name: fields.pop(name) for name in list(fields) if name in _TARGET_FIELDS}
         fields = {"repo": self.repo, "generation": 1, "parts": parts, "loaded": (),
-                  "more": False, "diff": None, "diff_generation": 0, "status": (),
-                  "history": self.slot} | fields
+                  "more": False, "status": (), "history": self.slot} | fields
+
+        if reads:
+            fields["targets"] = (TargetReads(**reads),)
+
         return SessionJob(**fields)
 
     def run_(self, parts=NOTHING, **fields):
@@ -360,10 +369,25 @@ class GitCallTests(_JobTestCase):
         result = self.run_(files_sha=sha, files_generation=3, details_sha=sha,
                            details_generation=4)
         self.assertEqual(self.calls, ["show"])
-        self.assertEqual(([f.path for f in result.files.value], result.files.generation),
+        answers = result.targets[0]
+        self.assertEqual(([f.path for f in answers.files.value], answers.files.generation),
                          (["a.txt"], 3))
-        self.assertEqual((result.details.value.sha, result.details.generation), (sha, 4))
-        self.assertTrue(result.files.read and result.details.read)
+        self.assertEqual((answers.details.value.sha, answers.details.generation), (sha, 4))
+        self.assertTrue(answers.files.read and answers.details.read)
+
+    def test_each_viewer_gets_its_own_answers(self):
+        """Two viewers ask for different commits in one job: each gets its own (RZG-170)."""
+        head, old = self.repo.head_sha(), git(self.path, "rev-parse", "old").strip()
+        self.calls.clear()
+        result = run_job(self.job(targets=(
+            TargetReads(files_sha=head, files_generation=1, details_sha=head,
+                        details_generation=1),
+            TargetReads(files_sha=old, files_generation=5, details_sha=old,
+                        details_generation=6))))
+        main, window = result.targets
+        self.assertEqual((main.details.value.sha, window.details.value.sha), (head, old))
+        self.assertEqual((window.files.generation, window.details.generation), (5, 6))
+        self.assertEqual(self.calls, ["show", "show"])  # one per viewer's commit
 
     def test_the_details_are_read_again_only_when_refs_or_head_changed(self):
         sha = self.repo.head_sha()
@@ -375,23 +399,23 @@ class GitCallTests(_JobTestCase):
         refs, head = tuple(self.repo.refs()), self.repo.head()
         result = refs_job()
         self.assertNotIn("show", self.calls)
-        self.assertFalse(result.details.wanted)  # nothing to send, nothing to read again
+        self.assertFalse(result.targets[0].details.wanted)  # nothing to send, nothing to read again
         git(self.path, "branch", "other")
         result = refs_job()
         self.assertIn("show", self.calls)
-        self.assertIn("other", result.details.value.refs)
+        self.assertIn("other", result.targets[0].details.value.refs)
         refs = tuple(self.repo.refs())
         git(self.path, "switch", "-q", "other")  # same refs, HEAD names another branch
         result = refs_job()
         self.assertIn("show", self.calls)
-        self.assertIn("HEAD -> other", result.details.value.refs)
+        self.assertIn("HEAD -> other", result.targets[0].details.value.refs)
 
     def test_a_stashs_files_include_its_untracked_part(self):
         (self.path / "new.txt").write_text("n")
         git(self.path, "stash", "push", "-q", "--include-untracked")
         stash, = self.repo.stashes()
         result = self.run_(files_sha=stash.sha, files_stash=stash)
-        self.assertEqual([f.path for f in result.files.value], ["new.txt"])
+        self.assertEqual([f.path for f in result.targets[0].files.value], ["new.txt"])
 
 
 class JobRefWalkTests(_JobTestCase):
@@ -493,15 +517,28 @@ class FailureTests(_JobTestCase):
         self.assertEqual(result.error, "status broke")
         self.assertFalse(result.command_failed)
 
-        for answer in (result.diff, result.files, result.details):
+        for answer in (result.targets[0].diff, result.targets[0].files, result.targets[0].details):
             self.assertEqual((answer.wanted, answer.read), (True, False))  # the next job's
+
+    def test_a_failing_viewer_leaves_the_next_for_the_next_job(self):
+        sha = self.repo.head_sha()
+
+        with mock.patch.object(self.repo, "commit_files", side_effect=GitError("gone")):
+            result = run_job(self.job(targets=(TargetReads(files_sha="0" * 40),
+                                               TargetReads(details_sha=sha))))
+
+        failed, waiting = result.targets
+        self.assertEqual((failed.files.read, failed.error), (True, "gone"))
+        self.assertEqual((waiting.details.wanted, waiting.details.read, waiting.error),
+                         (True, False, None))  # asked again: its viewer reads it next job
 
     def test_a_failing_target_is_read_with_no_value(self):
         with mock.patch.object(self.repo, "commit_files", side_effect=GitError("gone")):
             result = self.run_(files_sha="0" * 40, files_generation=2)
 
-        self.assertEqual((result.files.read, result.files.value, result.error),
-                         (True, None, "gone"))
+        answers = result.targets[0]
+        self.assertEqual((answers.files.read, answers.files.value, answers.error, result.error),
+                         (True, None, "gone", None))  # the viewer's error, not the job's
 
     def test_a_bug_in_a_part_is_logged_and_reported(self):
         with (mock.patch.object(self.repo, "status_if_changed", side_effect=RuntimeError("bug")),
@@ -516,8 +553,8 @@ class FailureTests(_JobTestCase):
         (self.path / "new.txt").write_text("one\ntwo\n")
         diff = DiffRequest(FileSelection("new.txt", FileSource.WORKTREE))
         result = self.run_(Refresh.STATUS, diff=diff, diff_generation=5, status=())
-        self.assertEqual((result.diff.read, result.diff.generation), (True, 5))
-        lines = [line.text for hunk in result.diff.value.hunks for line in hunk.lines]
+        self.assertEqual((result.targets[0].diff.read, result.targets[0].diff.generation), (True, 5))
+        lines = [line.text for hunk in result.targets[0].diff.value.hunks for line in hunk.lines]
         self.assertEqual(lines, ["one", "two"])
 
     def test_a_job_that_raised_fails_its_commands(self):
@@ -545,6 +582,6 @@ class UnchangedOutputJobTests(_JobTestCase):
     def test_an_unchanged_diff_is_answered_as_unchanged(self):
         diff = DiffRequest(FileSelection("a.txt", FileSource.WORKTREE))
         first = self.run_(diff=diff, diff_generation=3)
-        again = self.run_(diff=diff, diff_generation=3, diff_digest=first.diff.value.digest)
-        self.assertEqual((again.diff.read, again.diff.unchanged, again.diff.value),
+        again = self.run_(diff=diff, diff_generation=3, diff_digest=first.targets[0].diff.value.digest)
+        self.assertEqual((again.targets[0].diff.read, again.targets[0].diff.unchanged, again.targets[0].diff.value),
                          (True, True, None))

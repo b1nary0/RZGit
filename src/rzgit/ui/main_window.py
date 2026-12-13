@@ -99,6 +99,7 @@ class MainWindow(QMainWindow):
 
         session.repo_changed.connect(self._on_repo_changed)
         session.error_occurred.connect(self._show_error)
+        ctx.viewer.error_occurred.connect(self._show_error)  # its own reads' (RZG-170)
         session.notice_occurred.connect(self._show_notice)
 
     # ---- construction -------------------------------------------------

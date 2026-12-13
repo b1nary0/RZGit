@@ -2,14 +2,16 @@
 
 Opened from History or Stashes by a double-click, Enter or Open in New Window,
 and owned by the main window it came from (``MainWindow.open_commit_window``):
-it closes when that window closes or changes repository. It has its own
-RepoSession, which reads only what its panels ask for, its own Selection, set to
-the commit once, and its own AppActions, so choosing a file here never reaches
-the main window. The rest of its context is the main window's, its VS Code service
-too. Commit Files above Commit Details, and Diff, in a fixed layout.
+it closes when that window closes or changes repository. It views the main
+window's session through a SessionViewer of its own (RZG-170), so it reads only
+the diff, files and details its panels ask for, and shows its own read errors. Its
+Selection is pinned to the commit, and its AppActions are its own, so choosing a
+file here never reaches the main window. The rest of its context is the main
+window's, its VS Code service too. Commit Files above Commit Details, and Diff, in
+a fixed layout.
 
 One per commit per main window; the layout isn't saved, the geometry is
-(``commit_window_geometry``). With no history loaded, parents are plain SHAs, so
+(``commit_window_geometry``). Parents are plain SHAs (the selection is pinned), so
 the commit shown never changes. When the main window's history (or stashes) no
 longer has it, the window keeps showing it (git still has the objects) and the
 title ends "(no longer in history)", by ``CommitPresence``, Selection's rule.
@@ -25,9 +27,8 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from rzgit.core.app_settings import AppSettings
-from rzgit.core.refresh import Refresh
-from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import CommitPresence, Selection
+from rzgit.core.session_viewer import SessionViewer
 from rzgit.git.git_models import Commit, Stash
 from rzgit.ui.app_actions import AppActions, ViewToggles
 from rzgit.ui.layout.layout_host import LayoutHost
@@ -67,18 +68,16 @@ class CommitWindow(QWidget):
         self._gone = False
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
-        self.session = session = RepoSession()
-        self.selection = selection = Selection(session)
-        actions = AppActions(session, selection,  # panels: ctx.actions
+        self.viewer = viewer = SessionViewer(main.session)  # its own targets (RZG-170)
+        self.selection = selection = Selection(main.session, pinned=commit)
+        actions = AppActions(main.session, selection,  # panels: ctx.actions
                              confirm_amend=partial(confirm_pushed_amend, main.prompts))
 
         # The view toggles start from the main window's, then stay this window's.
         ViewToggles.of(main.actions).apply(actions)
-        session.error_occurred.connect(self._show_error)
-        self.ctx = dataclasses.replace(main, session=session, selection=selection,
+        viewer.error_occurred.connect(self._show_error)
+        self.ctx = dataclasses.replace(main, viewer=viewer, selection=selection,
                                        actions=actions)
-        session.open(repo, load=Refresh(0))  # nothing but what the panels ask for
-        selection.commit = commit
 
         self.layout_host = LayoutHost(self.ctx, fixed=True)
         self.layout_host.apply(COMMIT_WINDOW_LAYOUT)
@@ -86,8 +85,8 @@ class CommitWindow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.layout_host)
 
-        # Deleted with it, after the panels connected to them; the session last.
-        for owned in (actions, selection, session):
+        # Deleted with it, after the panels connected to them.
+        for owned in (actions, selection, viewer):
             owned.setParent(self)
 
         if (geometry := settings.commit_window_geometry) is not None:
@@ -135,7 +134,7 @@ class CommitWindow(QWidget):
 
         if event.isAccepted():
             self._disconnect_main()
-            self.session.shutdown()  # waits for a running git command
+            self.viewer.close()  # its targets aren't read again
             self.closed.emit()
 
     def _disconnect_main(self) -> None:

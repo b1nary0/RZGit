@@ -565,12 +565,12 @@ def m4_unchanged_diff(ctx: Context) -> list[Row]:
     with ctx.app("m4-app") as app:
         window = app.open(repo)
         show_big_diff(app, window)
-        session = window.session
+        session, target = window.session, window.ctx.viewer._diff  # the window's (RZG-170)
         load = Timings(session_job.load_diff)
-        store = Timings(session._diff.store)  # the compare with the last value, and the emit
+        store = Timings(target.store)  # the compare with the last value, and the emit
         other = repo / r3_files(ctx.sizes)[-1]
 
-        with patched(session_job, "load_diff", load), patched(session._diff, "store", store):
+        with patched(session_job, "load_diff", load), patched(target, "store", store):
             for _ in range(ctx.sizes.refreshes):
                 os.utime(other)  # the watcher sees it and refreshes the status
                 wait_until(lambda: app.record(window).watcher.busy or session.busy, 10,

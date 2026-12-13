@@ -176,9 +176,9 @@ class DiffPanel(Panel):
 
         ctx = self.ctx
         ctx.selection.file_changed.connect(self._on_file)
-        ctx.session.diff_changed.connect(self._on_diff)
+        ctx.viewer.diff_changed.connect(self._on_diff)
         # Hidden (deleted): no diff is read for it; a new panel asks again (RZG-160).
-        self.destroyed.connect(ctx.session.clear_diff)
+        self.destroyed.connect(ctx.viewer.clear_diff)
         ctx.actions.side_by_side_diff.toggled.connect(lambda _on: self._render())
         ctx.actions.whole_file_diff.toggled.connect(self._on_whole_toggled)
 
@@ -192,7 +192,7 @@ class DiffPanel(Panel):
         if file is None:
             self._show_message(NOTHING_SELECTED)
         elif self.has_diff_for(file):
-            self._show(file, ctx.session.diff)
+            self._show(file, ctx.viewer.diff)
         else:
             self._request(file)
             self._show_message("")
@@ -355,14 +355,14 @@ class DiffPanel(Panel):
 
     def _on_file(self, file: FileSelection | None) -> None:
         old, self._file = self._file, file
-        session = self.ctx.session
+        viewer = self.ctx.viewer
         self._place = None
 
         if file is None:
             if not self.find_bar.keep.isChecked():
                 self.find_bar.close_bar()
 
-            session.request_diff(None)
+            viewer.request_diff(None)
             self._loading.stop()
             self._shown = None
             self._path.setText("")
@@ -381,7 +381,7 @@ class DiffPanel(Panel):
                 self.find_bar.close_bar()
 
         if self.has_diff_for(file):  # already read: an equal result won't be sent again
-            self._show(file, session.diff)
+            self._show(file, viewer.diff)
         else:
             self._loading.start()
 
@@ -390,16 +390,16 @@ class DiffPanel(Panel):
             self._show(file, diff)
 
     def has_diff_for(self, file: FileSelection) -> bool:
-        """The session's latest diff is ``file``'s, read the way the panel wants it."""
-        session = self.ctx.session
+        """The viewer's latest diff is ``file``'s, read the way the panel wants it."""
+        viewer = self.ctx.viewer
         whole = self.ctx.actions.whole_file_diff.isChecked()
         context = None if whole else self.ctx.prefs.value(CONTEXT_LINES)
-        return (session.diff_file == file and session.diff_whole == whole
-                and session.diff_context == context)
+        return (viewer.diff_file == file and viewer.diff_whole == whole
+                and viewer.diff_context == context)
 
     def _request(self, file: FileSelection, full: bool = False) -> None:
         whole = self.ctx.actions.whole_file_diff.isChecked()
-        self.ctx.session.request_diff(file, full=full, whole=whole,
+        self.ctx.viewer.request_diff(file, full=full, whole=whole,
                                       max_lines=self.ctx.prefs.value(LARGE_DIFF),
                                       context=self.ctx.prefs.value(CONTEXT_LINES))
 
@@ -437,7 +437,7 @@ class DiffPanel(Panel):
         self._request(self._file)
 
         if self.has_diff_for(self._file):
-            self._show(self._file, self.ctx.session.diff)
+            self._show(self._file, self.ctx.viewer.diff)
         else:
             self._loading.start()
 
@@ -451,7 +451,7 @@ class DiffPanel(Panel):
     def _show(self, file: FileSelection, diff: FileDiff | None) -> None:
         self._loading.stop()
         keep_scroll = file == self._shown
-        whole = self.ctx.session.diff_whole
+        whole = self.ctx.viewer.diff_whole
 
         # By identity: the session sends a diff only when it differs (RZG-163).
         if file != self._shown or diff is not self._diff or whole != self._whole:

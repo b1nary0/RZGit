@@ -31,6 +31,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
             "-m", "third", "--author", "Writer <writer@example.com>")
         self.ctx = make_panel_context(self)
         self.session, self.selection = self.ctx.session, self.ctx.selection
+        self.viewer = self.ctx.viewer
         self.panel = CommitDetailsPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
         self.session.open(self.repo)
@@ -135,7 +136,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.assertTrue(self.panel.collapsed)
         self.assertTrue(self.panel.placeholder.isVisibleTo(self.panel))
         self.assertEqual(self.panel.placeholder.text(), commit_details_panel.NO_COMMIT)
-        self.assertIsNone(self.session.commit_details_sha)
+        self.assertIsNone(self.viewer.commit_details_sha)
 
     def test_a_panel_created_later_shows_the_selected_commit(self):
         self.choose(self.second)

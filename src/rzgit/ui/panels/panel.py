@@ -34,6 +34,7 @@ from rzgit.core.commit_drafts import CommitDrafts
 from rzgit.core.preferences import Preferences
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.repo_session import RepoSession
+from rzgit.core.session_viewer import SessionViewer
 from rzgit.core.selection import Selection
 from rzgit.core.sort_prefs import SortPrefs
 from rzgit.core.worktree_reader import WorktreeReader
@@ -53,6 +54,7 @@ class PanelContext:
     through this (contract rule 2)."""
 
     session: RepoSession
+    viewer: SessionViewer  # the window's asked-for targets on the session (§4.1)
     selection: Selection
     theme: ThemeManager
     actions: AppActions

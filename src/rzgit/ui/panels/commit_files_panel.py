@@ -41,11 +41,11 @@ class CommitFilesPanel(Panel):
         self._layout.setContentsMargins(0, 0, 0, 0)
         self.set_collapsed(True)
         self.ctx.selection.commit_changed.connect(self._on_commit)
-        self.ctx.session.commit_files_changed.connect(self._update_header)
+        self.ctx.viewer.commit_files_changed.connect(self._update_header)
         self._on_commit(self.ctx.selection.commit)
 
     def _on_commit(self, commit: Commit | None) -> None:
-        self.ctx.session.request_commit_files(commit)
+        self.ctx.viewer.request_commit_files(commit)
 
         if commit is not None and self._list is None:
             self._list = FileList(self.ctx, FileSource.COMMIT, ([], []), self.panel_id,
@@ -64,8 +64,8 @@ class CommitFilesPanel(Panel):
             self.set_header(self.title)
             return
 
-        files = self.ctx.session.commit_files
-        loaded = self.ctx.session.commit_files_sha == commit.sha and files is not None
+        files = self.ctx.viewer.commit_files
+        loaded = self.ctx.viewer.commit_files_sha == commit.sha and files is not None
         count = f" ({len(files):,})" if loaded else ""
         name = commit.ref if isinstance(commit, Stash) else commit.short_sha
         self.set_header(f"Files in {name}{count}")

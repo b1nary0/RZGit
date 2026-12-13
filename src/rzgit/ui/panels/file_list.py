@@ -3,7 +3,7 @@
 The body of the Unstaged Files (``FilesPanel``), Staged Files
 (``StagedPanel``) and Commit Files (``CommitFilesPanel``) panels: a panel
 never imports another, so they share this widget. With ``FileSource.COMMIT``
-it lists ``session.commit_files``, and has no staging actions or double-click. Each row is one ``FileSelection``. A list shows only the rows of
+it lists ``viewer.commit_files``, and has no staging actions or double-click. Each row is one ``FileSelection``. A list shows only the rows of
 ``selection.files`` that are its own, so one of the two holds the selection
 at a time, and Selection decides what stays selected after a refresh (§4.2).
 With Show Files as Tree on, files sit under folder rows (``file_tree.py``);
@@ -257,7 +257,7 @@ class FileList(QWidget):
         session = self.ctx.session
 
         if source is FileSource.COMMIT:
-            session.commit_files_changed.connect(self.render)
+            self.ctx.viewer.commit_files_changed.connect(self.render)
         else:
             session.status_changed.connect(self.render)
 
@@ -268,12 +268,10 @@ class FileList(QWidget):
     # ---- rendering -------------------------------------------------------
 
     def _changes(self) -> tuple[FileStatus, ...]:
-        session = self.ctx.session
-
         if self.source is FileSource.COMMIT:
-            return session.commit_files or ()
+            return self.ctx.viewer.commit_files or ()
 
-        return session.status
+        return self.ctx.session.status
 
     @property
     def tree(self) -> _GuidedTree:
@@ -283,7 +281,7 @@ class FileList(QWidget):
 
     def render(self, *_args: object) -> None:
         theme = self._rendered_theme = self.ctx.theme.current
-        commit = self.ctx.session.commit_files_sha if self.source is FileSource.COMMIT else None
+        commit = self.ctx.viewer.commit_files_sha if self.source is FileSource.COMMIT else None
         as_tree = self.ctx.actions.file_tree.isChecked()
         brushes: dict[str, QBrush] = {}  # one per status code
         file_of: dict[int, FileSelection] = {}  # each file row's, by id(item)

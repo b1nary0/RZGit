@@ -56,7 +56,7 @@ class DiffPanelTests(unittest.TestCase):
         (self.repo / "a.txt").write_text("".join(f"LINE {n}\n" for n in range(300)))  # 600 rows
         (self.repo / "b.txt").write_text("B\n")
         self.ctx = make_panel_context(self)
-        self.session = self.ctx.session
+        self.session, self.viewer = self.ctx.session, self.ctx.viewer
         self.session.open(self.repo)
         wait_idle(self.session)
         self.panel = self.make_panel()
@@ -234,7 +234,7 @@ class DiffPanelTests(unittest.TestCase):
         with mock.patch.object(diff_panel, "LOADING_DELAY_MS", 0):
             panel = self.make_panel()
 
-        with mock.patch.object(self.session, "request_diff"):  # a slow worker: no answer yet
+        with mock.patch.object(self.viewer, "request_diff"):  # a slow worker: no answer yet
             self.ctx.selection.file = B
             QTest.qWait(20)  # the delay passes
 
@@ -269,7 +269,7 @@ class DiffPanelHiddenTests(unittest.TestCase):
         commit_file(repo, "a.txt", "a\n", "first")
         (repo / "a.txt").write_text("A\n")
         self.ctx = make_panel_context(self)
-        self.session = self.ctx.session
+        self.session, self.viewer = self.ctx.session, self.ctx.viewer
         self.addCleanup(self.session.shutdown)
         self.session.open(repo)
         self.ctx.selection.file = A
@@ -278,14 +278,14 @@ class DiffPanelHiddenTests(unittest.TestCase):
     def test_deleting_the_panel_clears_the_target_and_a_new_one_asks_again(self):
         panel = DiffPanel(self.ctx)
         wait_idle(self.session)
-        self.assertEqual(self.session.diff_file, A)
+        self.assertEqual(self.viewer.diff_file, A)
         panel.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        self.assertIsNone(self.session.diff_file)
+        self.assertIsNone(self.viewer.diff_file)
         again = DiffPanel(self.ctx)
         self.addCleanup(again.deleteLater)
         wait_idle(self.session)
-        self.assertEqual(self.session.diff_file, A)
+        self.assertEqual(self.viewer.diff_file, A)
 
 
 class DiffPanelHunkTests(unittest.TestCase):
@@ -309,7 +309,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         (self.repo / "a.txt").write_text(changed)
         (self.repo / "new.txt").write_text("one\ntwo\n")
         self.ctx = make_panel_context(self)
-        self.session = self.ctx.session
+        self.session, self.viewer = self.ctx.session, self.ctx.viewer
         self.session.open(self.repo)
         wait_idle(self.session)
         self.panel = DiffPanel(self.ctx)
@@ -367,8 +367,8 @@ class DiffPanelHunkTests(unittest.TestCase):
         QCoreApplication.processEvents()
         self.assertIn("NINETY", self.index("a.txt"))
         self.assertNotIn("FIVE", self.index("a.txt"))
-        self.assertEqual(len(self.session.diff.hunks), 1)  # the other one is left
-        self.assertEqual(view.rows, unified_rows(self.session.diff))  # shown
+        self.assertEqual(len(self.viewer.diff.hunks), 1)  # the other one is left
+        self.assertEqual(view.rows, unified_rows(self.viewer.diff))  # shown
         self.assertEqual(bar.value(), 20)
 
     def test_the_menu_of_a_tracked_files_unstaged_diff(self):
@@ -610,7 +610,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_copy_hunk_selected_lines_and_file_as_patch(self):
         self.select("a.txt")
-        view, diff = self.panel.unified_view, self.session.diff
+        view, diff = self.panel.unified_view, self.viewer.diff
         chosen = [n for n, r in enumerate(view.rows) if r.text in ("line 5", "FIVE")]
         view.selection.set_rows(chosen)
         menu = self.menu(view, len(view.rows) - 2)  # the selection, in the second hunk
@@ -648,7 +648,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         QTest.keyClick(view, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier
                        | Qt.KeyboardModifier.ShiftModifier)
         self.assertEqual(QApplication.clipboard().text(),
-                         copy_patch(self.session.diff, view.selected_lines()))
+                         copy_patch(self.viewer.diff, view.selected_lines()))
 
     def test_a_rename_cannot_be_copied_as_a_patch_and_says_why(self):
         git(self.repo, "checkout", "--", "a.txt")
@@ -682,7 +682,7 @@ class DiffPanelHunkTests(unittest.TestCase):
 
     def test_save_hunk_as_patch_writes_what_copy_copies(self):
         self.select("a.txt")
-        diff = self.session.diff
+        diff = self.viewer.diff
         saved = SignalRecorder(self.ctx.saver, "saved")
         target = Path(self._tmp.name) / "out" / "hunk.patch"
         target.parent.mkdir()
@@ -761,7 +761,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         (self.repo / "a.txt").write_text(changed)
         self.ctx = make_panel_context(self)
         self.actions = self.ctx.actions
-        self.session = self.ctx.session
+        self.session, self.viewer = self.ctx.session, self.ctx.viewer
         self.session.open(self.repo)
         wait_idle(self.session)
         self.panel = DiffPanel(self.ctx)
@@ -797,7 +797,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.assertTrue(self.panel.headers_button.isHidden())
         self.whole()
         self.assertFalse(self.panel.headers_button.isHidden())
-        self.assertTrue(self.session.diff_whole)
+        self.assertTrue(self.viewer.diff_whole)
         rows = self.view().rows
         self.assertEqual([r.new_no for r in rows if r.new_no], list(range(1, 101)))
         # Slim headers by default: one empty header row above each change.
@@ -818,7 +818,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
             header_texts[mode] = [r.text for r in self.view().rows if r.kind is RowKind.HUNK]
 
         self.assertEqual(header_texts[HunkHeaders.FULL],
-                         [h.header for h in self.session.diff.hunks])
+                         [h.header for h in self.viewer.diff.hunks])
         self.assertEqual(header_texts[HunkHeaders.SLIM], ["", ""])
         self.assertEqual(header_texts[HunkHeaders.OFF], [])
         self.assertEqual([a.text() for a in self.panel.headers_button.menu().actions()],
@@ -831,11 +831,11 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         index = git(self.repo, "show", ":a.txt")
         self.assertIn("SEVENTY", index)
         self.assertNotIn("THIRTY", index)
-        self.assertTrue(self.session.diff_whole)  # still whole after the reload
+        self.assertTrue(self.viewer.diff_whole)  # still whole after the reload
         self.assertEqual([r.new_no for r in self.view().rows if r.new_no], list(range(1, 101)))
 
     def test_copy_hunk_as_patch_trims_the_whole_files_context(self):
-        hunks_diff = self.session.diff
+        hunks_diff = self.viewer.diff
         self.whole()
         menu = self.panel.menu_for(self.view(), QPoint(30, 5))  # the first hunk, at the top
         self.addCleanup(menu.deleteLater)
@@ -989,10 +989,10 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         a 20k-line diff again: an equal diff that's another object is a new one."""
         self.whole()
         self.panel.fold_all()
-        diff = self.session.diff
-        self.session.diff_changed.emit(A, diff)  # the same object: the folds stay
+        diff = self.viewer.diff
+        self.viewer.diff_changed.emit(A, diff)  # the same object: the folds stay
         self.assertEqual(len(self.fold_rows()), 3)
-        self.session.diff_changed.emit(A, dataclasses.replace(diff))
+        self.viewer.diff_changed.emit(A, dataclasses.replace(diff))
         self.assertEqual(self.fold_rows(), [])
 
     def test_the_gutter_fits_the_largest_number_shown(self):
@@ -1077,7 +1077,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         view.selection.set_rows([thirty])
         self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 10)
         self.settle()
-        self.assertEqual(self.session.diff_context, 10)
+        self.assertEqual(self.viewer.diff_context, 10)
         self.assertEqual(shown(), [*range(20, 41), *range(60, 81)])
         self.assertEqual([view.rows[n].text for n in view.selection.rows], ["THIRTY"])
         self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 30)  # lines 31 to 69 split, 20 and 19
@@ -1132,13 +1132,13 @@ class DiffPanelWholeFileTests(unittest.TestCase):
     def test_the_whole_file_ignores_the_context_lines(self):
         self.whole()
 
-        with mock.patch.object(self.session, "request_diff") as request:
+        with mock.patch.object(self.viewer, "request_diff") as request:
             self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 10)
 
         request.assert_not_called()
-        self.assertIsNone(self.session.diff_context)
+        self.assertIsNone(self.viewer.diff_context)
         self.whole(False)  # read at the new count
-        self.assertEqual(self.session.diff_context, 10)
+        self.assertEqual(self.viewer.diff_context, 10)
 
     def test_a_diff_read_at_another_count_isn_t_shown_as_current(self):
         self.assertTrue(self.panel.has_diff_for(A))
@@ -1147,7 +1147,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.settle()
         self.assertTrue(self.panel.has_diff_for(A))
 
-        with mock.patch.object(self.session, "request_diff"):  # the whole file: not read yet
+        with mock.patch.object(self.viewer, "request_diff"):  # the whole file: not read yet
             self.actions.whole_file_diff.setChecked(True)
             self.assertFalse(self.panel.has_diff_for(A))
             self.actions.whole_file_diff.setChecked(False)

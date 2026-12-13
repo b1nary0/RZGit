@@ -5,9 +5,11 @@ loop, so it runs and is tested without them. It works in two phases:
 
 1. **Commands**, in order. One that fails skips those after it; its error comes
    first in the result, since it happened first.
-2. **Loads**: the parts in ``PARTS`` order, then the asked-for targets (the
-   commit's files, its details, the diff). A failing part ends the loads with its
-   error; the targets it left unread go to the next job (``Answer.wanted``).
+2. **Loads**: the parts in ``PARTS`` order, then each viewer's asked-for targets
+   (the commit's files, its details, the diff), viewer by viewer (``TargetReads``,
+   RZG-170). A failing part ends the loads with its error; the targets it left
+   unread go to the next job (``Answer.wanted``). A failing target's error is its
+   viewer's (``TargetAnswers.error``), for the window that asked.
 
 HEAD's sha is read once per job (RZG-156). The count and ``--merged`` walk the
 history only when what they depend on moved (RZG-154).
@@ -79,31 +81,57 @@ class ReaderSlot:
 
 
 @dataclass(frozen=True)
+class TargetReads:
+    """One viewer's targets, as a job reads them (RZG-170); each with the generation
+    its answer carries back."""
+
+    diff: DiffRequest | None = None  # read after the parts
+    diff_generation: int = 0
+    # git's output's digest for the diff request's last value: the same output
+    # again isn't parsed, and comes back as unchanged (RZG-160).
+    diff_digest: bytes | None = None
+    files_sha: str | None = None  # the commit whose files to read, after the parts
+    files_generation: int = 0
+    files_stash: Stash | None = None  # files_sha's stash, if it is one
+    commit_files: tuple[FileStatus, ...] = ()  # the viewer's latest, for a commit file's diff
+    details_sha: str | None = None  # the commit to read in full, after its files
+    details_generation: int = 0
+    # The details target is read only if REFS or HEAD come out different (RZG-156):
+    details_if_refs_changed: bool = False
+
+    def asked(self) -> TargetAnswers:
+        """The answers before anything is read: what was wanted, at which generation."""
+        return TargetAnswers(
+            diff=Answer(self.diff_generation, wanted=self.diff is not None),
+            files=Answer(self.files_generation, wanted=self.files_sha is not None),
+            details=Answer(self.details_generation, wanted=self.details_sha is not None))
+
+
+@dataclass(frozen=True)
+class TargetAnswers:
+    """What a job read for one viewer's targets, in its ``TargetReads``' place."""
+
+    diff: Answer[FileDiff] = field(default_factory=Answer)
+    files: Answer[tuple[FileStatus, ...]] = field(default_factory=Answer)
+    details: Answer[CommitDetails] = field(default_factory=Answer)
+    error: str | None = None  # the read that failed, which ended the job's loads
+
+
+@dataclass(frozen=True)
 class SessionJob:
     repo: Repo
     generation: int
     parts: Refresh
     loaded: tuple[Commit, ...]  # history so far; shared safely, it's immutable
     more: bool  # add a page of history
-    diff: DiffRequest | None  # read after the parts
-    diff_generation: int
-    status: tuple[FileStatus, ...]  # the latest status, for the diff, unless STATUS loads
-    # git's output's digests for ``status`` and for the diff request's last value: the
-    # same output again isn't parsed, and comes back as unchanged (RZG-160).
+    status: tuple[FileStatus, ...]  # the latest status, for the diffs, unless STATUS loads
+    # git's status output's digest: the same output again isn't parsed (RZG-160).
     status_digest: bytes | None = None
-    diff_digest: bytes | None = None
     commands: tuple[GitCommand, ...] = ()  # run first, in order
-    files_sha: str | None = None  # the commit whose files to read, after the parts
-    files_generation: int = 0
-    commit_files: tuple[FileStatus, ...] = ()  # the latest, for a commit file's diff
-    details_sha: str | None = None  # the commit to read in full, after its files
-    details_generation: int = 0
-    files_stash: Stash | None = None  # files_sha's stash, if it is one
+    targets: tuple[TargetReads, ...] = ()  # each viewer's, read after the parts (RZG-170)
     history_order: HistoryOrder = HistoryOrder.DATE
     count_at: str | None = None  # the HEAD sha the count was made at: not counted again
     known_branches: tuple[Branch, ...] = ()  # their merged flags hold while HEAD and tips do
-    # The details target is read only if REFS or HEAD come out different (RZG-156):
-    details_if_refs_changed: bool = False
     refs: tuple[Ref, ...] = ()  # the session's, before the job
     head: tuple[str | None, str | None] = (None, None)
     history: ReaderSlot = field(default_factory=ReaderSlot)  # the session's (RZG-138)
@@ -118,9 +146,7 @@ class JobResult:
     command_failed: bool = False  # ``error`` is a command's; the parts still loaded
     commands: tuple[GitCommand, ...] = ()  # the job's
     commands_ok: int = 0  # how many of them ran without error, from the first
-    diff: Answer[FileDiff] = field(default_factory=Answer)
-    files: Answer[tuple[FileStatus, ...]] = field(default_factory=Answer)
-    details: Answer[CommitDetails] = field(default_factory=Answer)
+    targets: tuple[TargetAnswers, ...] = ()  # in the job's ``targets`` order
     notices: tuple[str, ...] = ()  # the commands'
     diverged: tuple[tuple[GitCommand, PullDiverged], ...] = ()  # pulls that found it diverged
     history_order: HistoryOrder = HistoryOrder.DATE  # the job's (history_complete says if it loaded)
@@ -190,10 +216,7 @@ def _load(job: SessionJob) -> JobResult:
     complete: bool | None = None
     # What the job was asked to read; each step below adds what it read.
     result = JobResult(generation=job.generation, values=(), history_order=job.history_order,
-                       diff=Answer(job.diff_generation, wanted=job.diff is not None),
-                       files=Answer(job.files_generation, wanted=job.files_sha is not None),
-                       details=Answer(job.details_generation,
-                                      wanted=job.details_sha is not None))
+                       targets=tuple(reads.asked() for reads in job.targets))
     head: str | object | None = _UNREAD  # HEAD's sha, read once per job (RZG-156)
 
     def head_sha() -> str | None:
@@ -247,72 +270,81 @@ def _load(job: SessionJob) -> JobResult:
         values.append((part, value))
 
     result = dataclasses.replace(result, values=tuple(values), history_complete=complete)
-    commit_files = job.commit_files
-    details_sha = job.details_sha
     parts_read = dict(values)
+    answers = list(result.targets)
 
-    if (details_sha is not None and job.details_if_refs_changed
+    for i, reads in enumerate(job.targets):
+        answers[i], error = _read_targets(job, reads, parts_read)
+
+        if error is not None:  # the viewers after it keep their asked answers: read next job
+            answers[i] = dataclasses.replace(answers[i], error=error)
+            break
+
+    return dataclasses.replace(result, targets=tuple(answers))
+
+
+def _read_targets(job: SessionJob, reads: TargetReads,
+                  parts_read: dict[Refresh, object]) -> tuple[TargetAnswers, str | None]:
+    """One viewer's targets, read after the parts; and the error that stopped it."""
+    answers = reads.asked()
+    commit_files = reads.commit_files
+    details_sha = reads.details_sha
+
+    if (details_sha is not None and reads.details_if_refs_changed
             and parts_read.get(Refresh.REFS, job.refs) == job.refs
             and parts_read.get(Refresh.HEAD, job.head) == job.head):
         details_sha = None  # its %D names nothing that changed (RZG-156)
-        result = dataclasses.replace(result, details=Answer(job.details_generation))
+        answers = dataclasses.replace(answers, details=Answer(reads.details_generation))
 
     # One `git show` for both when they're the same commit's (RZG-156).
-    both = details_sha is not None and details_sha == job.files_sha and job.files_stash is None
+    both = details_sha is not None and details_sha == reads.files_sha and reads.files_stash is None
 
-    if job.files_sha is not None:
+    if reads.files_sha is not None:
         try:
-            if job.files_stash is not None:
-                commit_files = tuple(job.repo.stash_files(job.files_stash))
+            if reads.files_stash is not None:
+                commit_files = tuple(job.repo.stash_files(reads.files_stash))
             elif both:
-                files, details = job.repo.commit_files_and_details(job.files_sha)
+                files, details = job.repo.commit_files_and_details(reads.files_sha)
                 commit_files = tuple(files)
-                result = _answered(result, "details", details)
+                answers = _answered(answers, "details", details)
                 details_sha = None
             else:
-                commit_files = tuple(job.repo.commit_files(job.files_sha))
+                commit_files = tuple(job.repo.commit_files(reads.files_sha))
         except Exception as exc:
-            return _answered(result, "files", None, error=_error(exc, "the commit's files"))
+            return _answered(answers, "files", None), _error(exc, "the commit's files")
 
-        result = _answered(result, "files", commit_files)
+        answers = _answered(answers, "files", commit_files)
 
     if details_sha is not None:
         try:
             details = job.repo.commit_details(details_sha)
         except Exception as exc:
-            return _answered(result, "details", None,
-                             error=_error(exc, "the commit's details"))
+            return _answered(answers, "details", None), _error(exc, "the commit's details")
 
-        result = _answered(result, "details", details)
+        answers = _answered(answers, "details", details)
 
-    if job.diff is None:
-        return result
+    if reads.diff is None:
+        return answers, None
 
     status = parts_read.get(Refresh.STATUS, job.status)
 
     try:
-        loaded_diff = load_diff(job.repo, job.diff, status, commit_files,  # type: ignore[arg-type]
-                                unchanged_if=job.diff_digest)
+        loaded_diff = load_diff(job.repo, reads.diff, status, commit_files,  # type: ignore[arg-type]
+                                unchanged_if=reads.diff_digest)
     except Exception as exc:
-        return _answered(result, "diff", None, error=_error(exc, "the diff"))
+        return _answered(answers, "diff", None), _error(exc, "the diff")
 
     if loaded_diff is None:  # git's output is the same as the value sent's (RZG-160)
-        return dataclasses.replace(result, diff=dataclasses.replace(
-            result.diff, read=True, unchanged=True))
+        return dataclasses.replace(answers, diff=dataclasses.replace(
+            answers.diff, read=True, unchanged=True)), None
 
-    return _answered(result, "diff", loaded_diff)
+    return _answered(answers, "diff", loaded_diff), None
 
 
-def _answered(result: JobResult, target: str, value: object,
-              error: str | None = None) -> JobResult:
-    """``result`` with ``target`` read: ``value``, None if it failed with ``error``."""
-    answer = dataclasses.replace(getattr(result, target), read=True, value=value)
-    changes: dict[str, object] = {target: answer}
-
-    if error is not None:
-        changes["error"] = error
-
-    return dataclasses.replace(result, **changes)  # type: ignore[arg-type]
+def _answered(answers: TargetAnswers, target: str, value: object) -> TargetAnswers:
+    """``answers`` with ``target`` read: ``value`` (None if it failed)."""
+    answer = dataclasses.replace(getattr(answers, target), read=True, value=value)
+    return dataclasses.replace(answers, **{target: answer})
 
 
 def _error(exc: Exception, what: object) -> str:

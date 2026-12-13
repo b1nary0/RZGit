@@ -414,9 +414,9 @@ class MainWindowTests(unittest.TestCase):
         tree = panels["commit_files"].file_list.tree
         tree.setCurrentItem(tree.topLevelItem(0))
         wait_idle(window.session)
-        self.assertEqual(window.session.diff_file,
+        self.assertEqual(window.ctx.viewer.diff_file,
                          FileSelection("a.txt", FileSource.COMMIT, first.sha))
-        self.assertEqual([l.text for h in window.session.diff.hunks for l in h.lines], ["1"])
+        self.assertEqual([l.text for h in window.ctx.viewer.diff.hunks for l in h.lines], ["1"])
         history.item_view.setCurrentIndex(history.model.index(0, 0))  # back to Uncommitted
         self.app.processEvents()
         self.assertTrue(panels["commit_files"].collapsed)
@@ -465,6 +465,18 @@ class MainWindowTests(unittest.TestCase):
         self.assertEqual(panels["commit_files"].header, "Files in "
                          f"{window.session.history[0].short_sha}")
         self.assertEqual(details.parents_title, "Parents")
+
+    def test_its_own_reads_errors_show_over_it(self):
+        """A target its panels asked for that couldn't be read (RZG-170)."""
+        repo = make_repo(self.tmp / "repo")
+        commit_file(repo, "a.txt", "1\n", "first")
+        window = self.start()
+        window.session.open(repo)
+        wait_idle(window.session)
+        window.ctx.viewer.request_commit_details("0" * 40)  # no such commit
+        wait_idle(window.session)
+        [box] = window.ctx.prompts.asked
+        self.assertEqual((box.kind, box.title, box.parent), ("error", "Git error", window))
 
     def test_a_popped_stash_goes_back_to_uncommitted_changes_with_a_notice(self):
         repo = make_repo(self.tmp / "repo")

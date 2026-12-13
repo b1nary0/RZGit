@@ -12,6 +12,7 @@ from rzgit.core.diff_patch import hunk_lines
 from rzgit.core.git_commands import CommandKind
 from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
+from rzgit.core.session_viewer import SessionViewer
 from rzgit.core.selection import FileSelection, FileSource
 from rzgit.git.git_models import Commit, DiffSource, FileStatus, HistoryOrder, Ref
 from rzgit.git import repo as repo_module
@@ -40,6 +41,7 @@ class RepoSessionTests(unittest.TestCase):
         git(self.path, "branch", "feature")
         (self.path / "a.txt").write_text("changed")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.rec = SignalRecorder(self.session, *ALL_SIGNALS)
 
     def tearDown(self):
@@ -419,6 +421,7 @@ class SessionQuestionsTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.addCleanup(self.session.shutdown)
 
     def answers(self):
@@ -474,6 +477,7 @@ class JobAppliedTests(unittest.TestCase):
         self.path = make_repo(Path(self._tmp.name) / "repo")
         commit_file(self.path, "a.txt", "1", "first")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.addCleanup(self.session.shutdown)
         self.rec = SignalRecorder(self.session, *DATA_SIGNALS, "job_applied")
 
@@ -554,6 +558,7 @@ class HistoryPagingTests(unittest.TestCase):
         page.start()
         self.addCleanup(page.stop)
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.addCleanup(self.session.shutdown)
         self.rec = SignalRecorder(self.session, "history_changed", "error_occurred")
 
@@ -793,6 +798,7 @@ class ProcessCountTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1", "first")
         commit_file(self.path, "a.txt", "2", "second")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.addCleanup(self.session.shutdown)
         self.calls = []
         real, calls = Repo.git, self.calls
@@ -836,6 +842,7 @@ class RefWalkTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1", "first")
         git(self.path, "branch", "old")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.addCleanup(self.session.shutdown)
         self.walks = []
         real = Repo.git
@@ -879,13 +886,13 @@ class RefWalkTests(unittest.TestCase):
 
     def test_a_new_tag_reads_the_shown_commits_refs_again(self):
         sha = self.session.head_sha
-        self.session.request_commit_details(sha)
+        self.viewer.request_commit_details(sha)
         wait_idle(self.session)
-        self.assertNotIn("tag: v1", self.session.commit_details.refs)
+        self.assertNotIn("tag: v1", self.viewer.commit_details.refs)
         git(self.path, "tag", "v1")
         self.session.refresh(Refresh.REFS)  # what the watcher asks for a tag
         wait_idle(self.session)
-        self.assertIn("tag: v1", self.session.commit_details.refs)
+        self.assertIn("tag: v1", self.viewer.commit_details.refs)
 
 
 class HistoryOrderTests(unittest.TestCase):
@@ -904,6 +911,7 @@ class HistoryOrderTests(unittest.TestCase):
         page.start()
         self.addCleanup(page.stop)
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.addCleanup(self.session.shutdown)
         self.repo = Repo(self.path)
         self.assertNotEqual(self.expected(HistoryOrder.DATE, 3), self.expected(HistoryOrder.TOPO, 3))
@@ -971,9 +979,13 @@ class RepoSessionDiffTests(unittest.TestCase):
         commit_file(self.path, "b.txt", "1\n", "second")
         (self.path / "a.txt").write_text("2\n")
         self.session = RepoSession()
-        self.diffs = SignalRecorder(self.session, "diff_changed")
-        self.errors = []
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
+        self.diffs = SignalRecorder(self.viewer, "diff_changed")
+        self.errors = []  # the session's and the viewer's, in order
+        self.viewer_errors = []  # a target's own (RZG-170)
         self.session.error_occurred.connect(self.errors.append)
+        self.viewer.error_occurred.connect(self.errors.append)
+        self.viewer.error_occurred.connect(self.viewer_errors.append)
         self.assertTrue(self.session.open(self.path))
         wait_idle(self.session)
         self.diffs.clear()
@@ -987,28 +999,28 @@ class RepoSessionDiffTests(unittest.TestCase):
 
     def test_request_reads_the_diff_off_the_ui_thread(self):
         a = FileSelection("a.txt", FileSource.WORKTREE)
-        self.session.request_diff(a)
+        self.viewer.request_diff(a)
         self.assertEqual(self.diffs.args(), [])  # not yet: it runs on the worker
         self.assertTrue(self.session.busy)
         wait_idle(self.session)
         ((file, diff),) = self.diffs.args()
         self.assertEqual(file, a)
         self.assertEqual(self.added(diff), ["2"])
-        self.assertEqual((self.session.diff_file, self.session.diff), (a, diff))
+        self.assertEqual((self.viewer.diff_file, self.viewer.diff), (a, diff))
 
     def test_a_newer_request_drops_the_older_result(self):
         a = FileSelection("a.txt", FileSource.WORKTREE)
         b = FileSelection("b.txt", FileSource.WORKTREE)
-        self.session.request_diff(a)
-        self.session.request_diff(b)
+        self.viewer.request_diff(a)
+        self.viewer.request_diff(b)
         wait_idle(self.session)
         self.assertEqual([f for f, _ in self.diffs.args()], [b])
 
     def test_none_clears_the_target_at_once(self):
         a = FileSelection("a.txt", FileSource.WORKTREE)
-        self.session.request_diff(a)
+        self.viewer.request_diff(a)
         wait_idle(self.session)
-        self.session.request_diff(None)
+        self.viewer.request_diff(None)
         self.assertEqual(self.diffs.args()[-1], (None, None))
         self.session.refresh()
         wait_idle(self.session)
@@ -1016,7 +1028,7 @@ class RepoSessionDiffTests(unittest.TestCase):
 
     def test_a_refresh_reads_the_diff_again_and_sends_only_changes(self):
         a = FileSelection("a.txt", FileSource.WORKTREE)
-        self.session.request_diff(a)
+        self.viewer.request_diff(a)
         wait_idle(self.session)
         self.session.refresh()
         wait_idle(self.session)
@@ -1028,7 +1040,7 @@ class RepoSessionDiffTests(unittest.TestCase):
         self.assertEqual(self.added(self.diffs.args()[-1][1]), ["3"])
 
     def test_a_refresh_without_status_leaves_the_diff(self):
-        self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
+        self.viewer.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
         wait_idle(self.session)
         (self.path / "a.txt").write_text("3\n")
         self.session.refresh(Refresh.BRANCHES)
@@ -1037,70 +1049,70 @@ class RepoSessionDiffTests(unittest.TestCase):
 
     def test_a_listener_of_status_can_change_the_target_first(self):
         # The Files panel does this when the selected file disappears.
-        self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
+        self.viewer.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
         wait_idle(self.session)
-        self.session.status_changed.connect(lambda _s: self.session.request_diff(None))
+        self.session.status_changed.connect(lambda _s: self.viewer.request_diff(None))
         git(self.path, "checkout", "--", "a.txt")
         self.session.refresh()
         wait_idle(self.session)
         self.assertEqual(self.diffs.args()[-1], (None, None))
-        self.assertEqual(self.session.diff_file, None)
+        self.assertEqual(self.viewer.diff_file, None)
 
     def test_full_reads_a_diff_over_the_limit(self):
         a = FileSelection("a.txt", FileSource.WORKTREE)
         (self.path / "a.txt").write_text("".join(f"{n}\n" for n in range(40)))
 
         with mock.patch("rzgit.core.diff_request.DIFF_MAX_LINES", 10):
-            self.session.request_diff(a)
+            self.viewer.request_diff(a)
             wait_idle(self.session)
             self.assertTrue(self.diffs.args()[-1][1].too_large)
-            self.session.request_diff(a, full=True)
+            self.viewer.request_diff(a, full=True)
             wait_idle(self.session)
             self.assertFalse(self.diffs.args()[-1][1].too_large)
             self.session.refresh()  # stays full
             wait_idle(self.session)
-            self.assertFalse(self.session.diff.too_large)
+            self.assertFalse(self.viewer.diff.too_large)
 
     def test_whole_reads_the_whole_file_and_says_so(self):
         """RZG-60: toggling whole sends a result even when the diff is the same."""
         a = FileSelection("a.txt", FileSource.WORKTREE)
-        self.session.request_diff(a)
+        self.viewer.request_diff(a)
         wait_idle(self.session)
-        self.assertFalse(self.session.diff_whole)
-        self.session.request_diff(a, whole=True)  # a one-line file: the same diff
+        self.assertFalse(self.viewer.diff_whole)
+        self.viewer.request_diff(a, whole=True)  # a one-line file: the same diff
         wait_idle(self.session)
         self.assertEqual(len(self.diffs.args()), 2)
-        self.assertTrue(self.session.diff_whole)
+        self.assertTrue(self.viewer.diff_whole)
         (self.path / "a.txt").write_text("".join(f"{n}\n" for n in range(30)))
         self.session.refresh()  # stays whole
         wait_idle(self.session)
-        self.assertTrue(self.session.diff_whole)
-        new = [l.new_no for h in self.session.diff.hunks for l in h.lines if l.new_no]
+        self.assertTrue(self.viewer.diff_whole)
+        new = [l.new_no for h in self.viewer.diff.hunks for l in h.lines if l.new_no]
         self.assertEqual(new, list(range(1, 31)))
-        self.session.request_diff(None)
-        self.assertFalse(self.session.diff_whole)
+        self.viewer.request_diff(None)
+        self.assertFalse(self.viewer.diff_whole)
 
     def test_context_reads_wider_and_says_so(self):
         """RZG-97: a new context count sends a result even when the diff is the same."""
         a = FileSelection("a.txt", FileSource.WORKTREE)
-        self.session.request_diff(a)
+        self.viewer.request_diff(a)
         wait_idle(self.session)
-        self.assertEqual(self.session.diff_context, 3)
-        self.session.request_diff(a, context=10)  # a one-line file: the same diff
+        self.assertEqual(self.viewer.diff_context, 3)
+        self.viewer.request_diff(a, context=10)  # a one-line file: the same diff
         wait_idle(self.session)
         self.assertEqual(len(self.diffs.args()), 2)
-        self.assertEqual(self.session.diff_context, 10)
+        self.assertEqual(self.viewer.diff_context, 10)
         commit_file(self.path, "a.txt", "".join(f"{n}\n" for n in range(30)), "long")
         (self.path / "a.txt").write_text("".join(f"{n}\n" for n in range(29)))
         self.session.refresh()  # keeps the count
         wait_idle(self.session)
-        self.assertEqual(self.session.diff_context, 10)
-        self.assertEqual(len(self.session.diff.hunks[0].lines), 11)  # 10 above the removed line
-        self.session.request_diff(a, whole=True, context=10)
+        self.assertEqual(self.viewer.diff_context, 10)
+        self.assertEqual(len(self.viewer.diff.hunks[0].lines), 11)  # 10 above the removed line
+        self.viewer.request_diff(a, whole=True, context=10)
         wait_idle(self.session)
-        self.assertIsNone(self.session.diff_context)
-        self.session.request_diff(None)
-        self.assertIsNone(self.session.diff_context)
+        self.assertIsNone(self.viewer.diff_context)
+        self.viewer.request_diff(None)
+        self.assertIsNone(self.viewer.diff_context)
 
     def test_a_failed_diff_is_an_error_and_none(self):
         gone = FileSelection("gone.txt", FileSource.WORKTREE)
@@ -1108,14 +1120,14 @@ class RepoSessionDiffTests(unittest.TestCase):
         self.session.refresh()
         wait_idle(self.session)
         (self.path / "gone.txt").unlink()  # status still says untracked
-        self.session.request_diff(gone)
+        self.viewer.request_diff(gone)
         wait_idle(self.session)
         self.assertEqual(self.diffs.args()[-1], (gone, None))
-        self.assertEqual(len(self.errors), 1)
+        self.assertEqual((len(self.errors), self.viewer_errors), (1, self.errors))
 
     def test_a_part_failing_queues_the_diff_by_itself(self):
         a = FileSelection("a.txt", FileSource.WORKTREE)
-        self.session.request_diff(a)
+        self.viewer.request_diff(a)
         wait_idle(self.session)
         (self.path / "a.txt").write_text("3\n")
 
@@ -1124,33 +1136,33 @@ class RepoSessionDiffTests(unittest.TestCase):
             wait_idle(self.session)
 
         self.assertEqual(self.errors, ["boom"])
-        self.assertEqual(self.added(self.session.diff), ["3"])
+        self.assertEqual(self.added(self.viewer.diff), ["3"])
 
     def test_open_forgets_every_target_at_once(self):
         commit = self.session.history[0]
-        self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
-        self.session.request_commit_files(commit)
-        self.session.request_commit_details(commit.sha)
+        self.viewer.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
+        self.viewer.request_commit_files(commit)
+        self.viewer.request_commit_details(commit.sha)
         wait_idle(self.session)
-        self.assertIsNotNone(self.session.commit_details)
+        self.assertIsNotNone(self.viewer.commit_details)
         self.assertTrue(self.session.open(self.path))  # before anything loads:
-        self.assertEqual((self.session.diff_file, self.session.diff), (None, None))
-        self.assertEqual((self.session.commit_files_sha, self.session.commit_files),
+        self.assertEqual((self.viewer.diff_file, self.viewer.diff), (None, None))
+        self.assertEqual((self.viewer.commit_files_sha, self.viewer.commit_files),
                          (None, None))
-        self.assertEqual((self.session.commit_details_sha, self.session.commit_details),
+        self.assertEqual((self.viewer.commit_details_sha, self.viewer.commit_details),
                          (None, None))
         self.assertEqual(self.diffs.args()[-1], (None, None))
         wait_idle(self.session)
-        self.assertIsNone(self.session.commit_details)  # and nothing reads them again
+        self.assertIsNone(self.viewer.commit_details)  # and nothing reads them again
 
     def test_open_forgets_the_diff_and_without_a_repository_none_is_read(self):
-        self.session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
+        self.viewer.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
         wait_idle(self.session)
         self.session.open(self.path)
         self.assertEqual(self.diffs.args()[-1], (None, None))
         session = RepoSession()  # before its first repository
         self.addCleanup(session.shutdown)
-        session.request_diff(FileSelection("a.txt", FileSource.WORKTREE))
+        SessionViewer(session).request_diff(FileSelection("a.txt", FileSource.WORKTREE))
         self.assertFalse(session.busy)
 
 
@@ -1168,11 +1180,13 @@ class SessionUnchangedOutputTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1\n", "first")
         (self.path / "a.txt").write_text("2\n")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.addCleanup(self.session.shutdown)
         self.assertTrue(self.session.open(self.path))
-        self.session.request_diff(A_WORKTREE)
+        self.viewer.request_diff(A_WORKTREE)
         wait_idle(self.session)
-        self.rec = SignalRecorder(self.session, "status_changed", "diff_changed")
+        self.rec = SignalRecorder(self.session, "status_changed").listen(
+            self.viewer, "diff_changed")
         self.parsed = []
 
         for name in ("parse_diff", "_parse_status"):
@@ -1204,8 +1218,8 @@ class SessionUnchangedOutputTests(unittest.TestCase):
         self.assertIn("_parse_status", self.parsed)
 
     def test_a_cleared_target_asked_for_again_is_read_again(self):
-        self.session.clear_diff()
-        self.session.request_diff(A_WORKTREE)  # as a new Diff panel does
+        self.viewer.clear_diff()
+        self.viewer.request_diff(A_WORKTREE)  # as a new Diff panel does
         wait_idle(self.session)
         self.assertEqual(self.parsed, ["parse_diff"])
         self.assertEqual(self.rec.values("diff_changed"), [None, A_WORKTREE])
@@ -1224,9 +1238,13 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1\n", "first")
         commit_file(self.path, "b.txt", "1\n", "second")
         self.session = RepoSession()
-        self.events = SignalRecorder(self.session, "commit_files_changed")
-        self.errors = []
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
+        self.events = SignalRecorder(self.viewer, "commit_files_changed")
+        self.errors = []  # the session's and the viewer's, in order
+        self.viewer_errors = []  # a target's own (RZG-170)
         self.session.error_occurred.connect(self.errors.append)
+        self.viewer.error_occurred.connect(self.errors.append)
+        self.viewer.error_occurred.connect(self.viewer_errors.append)
         self.assertTrue(self.session.open(self.path))
         wait_idle(self.session)
         self.commits = {c.sha: c for c in self.session.history}
@@ -1237,30 +1255,30 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_request_reads_them_off_the_ui_thread(self):
-        self.session.request_commit_files(self.commits[self.second])
+        self.viewer.request_commit_files(self.commits[self.second])
         self.assertEqual(self.events.args(), [])  # not yet: it runs on the worker
         wait_idle(self.session)
         files = (FileStatus("A", " ", "b.txt"),)
         self.assertEqual(self.events.args(), [(self.second, files)])
-        self.assertEqual((self.session.commit_files_sha, self.session.commit_files),
+        self.assertEqual((self.viewer.commit_files_sha, self.viewer.commit_files),
                          (self.second, files))
 
     def test_a_newer_request_drops_the_older_result(self):
-        self.session.request_commit_files(self.commits[self.second])
-        self.session.request_commit_files(self.commits[self.first])
+        self.viewer.request_commit_files(self.commits[self.second])
+        self.viewer.request_commit_files(self.commits[self.first])
         wait_idle(self.session)
         self.assertEqual(self.events.args(), [(self.first, (FileStatus("A", " ", "a.txt"),))])
 
     def test_the_same_target_again_reads_nothing(self):
-        self.session.request_commit_files(self.commits[self.second])
+        self.viewer.request_commit_files(self.commits[self.second])
         wait_idle(self.session)
-        self.session.request_commit_files(self.commits[self.second])
+        self.viewer.request_commit_files(self.commits[self.second])
         self.assertFalse(self.session.busy)
 
     def test_none_clears_the_target_at_once_and_refreshes_leave_it(self):
-        self.session.request_commit_files(self.commits[self.second])
+        self.viewer.request_commit_files(self.commits[self.second])
         wait_idle(self.session)
-        self.session.request_commit_files(None)
+        self.viewer.request_commit_files(None)
         self.assertEqual(self.events.args()[-1], (None, None))
         self.events.clear()
         self.session.refresh()
@@ -1269,10 +1287,10 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
 
     def test_a_failure_is_an_error_and_none(self):
         with mock.patch.object(Repo, "commit_files", side_effect=GitError("bad commit")):
-            self.session.request_commit_files(self.commits[self.second])
+            self.viewer.request_commit_files(self.commits[self.second])
             wait_idle(self.session)
 
-        self.assertEqual(self.errors, ["bad commit"])
+        self.assertEqual((self.errors, self.viewer_errors), (["bad commit"], ["bad commit"]))
         self.assertEqual(self.events.args(), [(self.second, None)])
 
     def test_a_stash_of_the_same_sha_is_read_again(self):
@@ -1286,21 +1304,21 @@ class RepoSessionCommitFilesTests(unittest.TestCase):
         stash, = self.session.stashes
         plain = Commit(sha=stash.sha, author=stash.author, date=stash.date,
                        subject=stash.subject, parents=stash.parents)
-        self.session.request_commit_files(plain)
+        self.viewer.request_commit_files(plain)
         wait_idle(self.session)
-        self.assertNotIn("new.txt", [f.path for f in self.session.commit_files])
-        self.session.request_commit_files(stash)
+        self.assertNotIn("new.txt", [f.path for f in self.viewer.commit_files])
+        self.viewer.request_commit_files(stash)
         wait_idle(self.session)
-        self.assertIn("new.txt", [f.path for f in self.session.commit_files])
+        self.assertIn("new.txt", [f.path for f in self.viewer.commit_files])
 
     def test_open_forgets_them_and_without_a_repository_none_are_read(self):
-        self.session.request_commit_files(self.commits[self.second])
+        self.viewer.request_commit_files(self.commits[self.second])
         wait_idle(self.session)
         self.session.open(self.path)
         self.assertEqual(self.events.args()[-1], (None, None))
         session = RepoSession()  # before its first repository
         self.addCleanup(session.shutdown)
-        session.request_commit_files(self.commits[self.first])
+        SessionViewer(session).request_commit_files(self.commits[self.first])
         self.assertFalse(session.busy)
 
 
@@ -1317,9 +1335,13 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "1\n", "first")
         commit_file(self.path, "b.txt", "1\n", "second\n\nwith a body")
         self.session = RepoSession()
-        self.events = SignalRecorder(self.session, "commit_details_changed")
-        self.errors = []
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
+        self.events = SignalRecorder(self.viewer, "commit_details_changed")
+        self.errors = []  # the session's and the viewer's, in order
+        self.viewer_errors = []  # a target's own (RZG-170)
         self.session.error_occurred.connect(self.errors.append)
+        self.viewer.error_occurred.connect(self.errors.append)
+        self.viewer.error_occurred.connect(self.viewer_errors.append)
         self.assertTrue(self.session.open(self.path))
         wait_idle(self.session)
         self.commits = {c.sha: c for c in self.session.history}
@@ -1330,33 +1352,33 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_request_reads_it_off_the_ui_thread(self):
-        self.session.request_commit_details(self.second)
+        self.viewer.request_commit_details(self.second)
         self.assertEqual(self.events.args(), [])  # not yet: it runs on the worker
         wait_idle(self.session)
         [(sha, details)] = self.events.args()
         self.assertEqual((sha, details.sha, details.parents), (self.second, self.second,
                                                                (self.first,)))
         self.assertEqual(details.body, "with a body")
-        self.assertEqual((self.session.commit_details_sha, self.session.commit_details),
+        self.assertEqual((self.viewer.commit_details_sha, self.viewer.commit_details),
                          (self.second, details))
 
     def test_with_the_commit_files_in_one_job(self):
         files = []
-        self.session.commit_files_changed.connect(lambda sha, f: files.append(sha))
-        self.session.request_commit_files(self.commits[self.first])
-        self.session.request_commit_details(self.first)
+        self.viewer.commit_files_changed.connect(lambda sha, f: files.append(sha))
+        self.viewer.request_commit_files(self.commits[self.first])
+        self.viewer.request_commit_details(self.first)
         wait_idle(self.session)
         self.assertEqual(files, [self.first])
         self.assertEqual([sha for sha, _ in self.events.args()], [self.first])
 
     def test_a_newer_request_drops_the_older_result(self):
-        self.session.request_commit_details(self.second)
-        self.session.request_commit_details(self.first)
+        self.viewer.request_commit_details(self.second)
+        self.viewer.request_commit_details(self.first)
         wait_idle(self.session)
         self.assertEqual([sha for sha, _ in self.events.args()], [self.first])
 
     def test_a_branch_change_reads_the_refs_again(self):
-        self.session.request_commit_details(self.first)
+        self.viewer.request_commit_details(self.first)
         wait_idle(self.session)
         self.assertEqual(self.events.args()[-1][1].refs, ())
         git(self.path, "tag", "v1", self.first)
@@ -1372,14 +1394,14 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
 
     def test_a_failure_is_an_error_and_none(self):
         with mock.patch.object(Repo, "commit_details", side_effect=GitError("bad commit")):
-            self.session.request_commit_details(self.second)
+            self.viewer.request_commit_details(self.second)
             wait_idle(self.session)
 
-        self.assertEqual(self.errors, ["bad commit"])
+        self.assertEqual((self.errors, self.viewer_errors), (["bad commit"], ["bad commit"]))
         self.assertEqual(self.events.args(), [(self.second, None)])
 
     def test_after_an_earlier_part_fails_it_is_read_by_itself(self):
-        self.session.request_commit_details(self.first)
+        self.viewer.request_commit_details(self.first)
         wait_idle(self.session)
         self.events.clear()
         git(self.path, "tag", "v2", self.first)
@@ -1392,17 +1414,17 @@ class RepoSessionCommitDetailsTests(unittest.TestCase):
         self.assertEqual(self.events.args()[-1][1].refs, ("tag: v2",))
 
     def test_none_clears_the_target_and_open_forgets_it(self):
-        self.session.request_commit_details(self.second)
+        self.viewer.request_commit_details(self.second)
         wait_idle(self.session)
-        self.session.request_commit_details(None)
+        self.viewer.request_commit_details(None)
         self.assertEqual(self.events.args()[-1], (None, None))
-        self.session.request_commit_details(self.second)
+        self.viewer.request_commit_details(self.second)
         wait_idle(self.session)
         self.session.open(self.path)
         self.assertEqual(self.events.args()[-1], (None, None))
         session = RepoSession()  # before its first repository: none is read
         self.addCleanup(session.shutdown)
-        session.request_commit_details(self.first)
+        SessionViewer(session).request_commit_details(self.first)
         self.assertFalse(session.busy)
 
 
@@ -1420,6 +1442,7 @@ class RepoSessionCommandTests(unittest.TestCase):
         (self.path / "a.txt").write_text("2")
         (self.path / "b.txt").write_text("new")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.rec = SignalRecorder(self.session, *ALL_SIGNALS)
         self.assertTrue(self.session.open(self.path))
         wait_idle(self.session)
@@ -1442,9 +1465,9 @@ class RepoSessionCommandTests(unittest.TestCase):
 
     def test_stage_lines_reloads_the_status_and_the_diff(self):
         target = FileSelection("a.txt", FileSource.WORKTREE)
-        self.session.request_diff(target)
+        self.viewer.request_diff(target)
         wait_idle(self.session)
-        diff = self.session.diff
+        diff = self.viewer.diff
         self.rec.clear()
         command = self.session.stage_lines(diff, hunk_lines(diff, 0))
         self.assertEqual(command.kind, CommandKind.STAGE_LINES)
@@ -1452,7 +1475,7 @@ class RepoSessionCommandTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertEqual(self.codes(), {"a.txt": "M ", "b.txt": "??"})
         self.assertEqual(self.rec.names(), ["status_changed"])  # only what it changed
-        self.assertEqual(self.session.diff.hunks, ())  # nothing left unstaged
+        self.assertEqual(self.viewer.diff.hunks, ())  # nothing left unstaged
 
     def test_unstage_and_discard_lines(self):
         git(self.path, "add", "a.txt")
@@ -1482,8 +1505,8 @@ class RepoSessionCommandTests(unittest.TestCase):
     def test_the_diff_target_is_read_again_after_a_command(self):
         target = FileSelection("a.txt", FileSource.INDEX)
         diffs = []
-        self.session.diff_changed.connect(lambda f, d: diffs.append(d))
-        self.session.request_diff(target)
+        self.viewer.diff_changed.connect(lambda f, d: diffs.append(d))
+        self.viewer.request_diff(target)
         wait_idle(self.session)
         self.assertEqual(diffs[-1].hunks, ())  # nothing staged yet
         self.session.stage(["a.txt"])
@@ -1515,6 +1538,7 @@ class RepoSessionCommitTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.path = make_repo(Path(self._tmp.name) / "repo")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.finished = []  # (command, ok)
         self.session.command_finished.connect(lambda c, ok: self.finished.append((c, ok)))
 
@@ -1581,6 +1605,7 @@ class RepoSessionBranchTests(unittest.TestCase):
         commit_file(self.path, "a.txt", "side\n", "side")
         git(self.path, "switch", "-q", "main")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.finished = []
         self.session.command_finished.connect(lambda c, ok: self.finished.append((c.kind, ok)))
         self.assertTrue(self.session.open(self.path))
@@ -1687,6 +1712,7 @@ class RepoSessionWorktreeTests(unittest.TestCase):
         self.path = make_repo(self.tmp / "repo")
         commit_file(self.path, "a.txt", "1\n", "first")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.addCleanup(self.session.shutdown)
         self.finished = SignalRecorder(self.session, "command_finished")
         self.assertTrue(self.session.open(self.path))
@@ -1736,6 +1762,7 @@ class RepoSessionLastCommitTests(unittest.TestCase):
         self.path = make_repo(Path(self._tmp.name) / "repo")
         commit_file(self.path, "a.txt", "1", "First\n\nBody")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.assertTrue(self.session.open(self.path))
         wait_idle(self.session)
 
@@ -1801,6 +1828,7 @@ class RepoSessionStashTests(unittest.TestCase):
         (self.path / "a.txt").write_text("2\n")
         (self.path / "new.txt").write_text("new\n")
         self.session = RepoSession()
+        self.viewer = SessionViewer(self.session)  # a window's targets (RZG-170)
         self.finished = []
         self.session.command_finished.connect(lambda c, ok: self.finished.append((c.kind, ok)))
         self.assertTrue(self.session.open(self.path))
@@ -1824,13 +1852,13 @@ class RepoSessionStashTests(unittest.TestCase):
         self.session.stash_changes("saved")
         wait_idle(self.session)
         [stash] = self.session.stashes
-        self.session.request_commit_files(stash)
+        self.viewer.request_commit_files(stash)
         wait_idle(self.session)
-        self.assertEqual([(f.index, f.path) for f in self.session.commit_files],
+        self.assertEqual([(f.index, f.path) for f in self.viewer.commit_files],
                          [("M", "a.txt"), ("?", "new.txt")])
-        self.session.request_diff(FileSelection("new.txt", FileSource.COMMIT, stash.sha))
+        self.viewer.request_diff(FileSelection("new.txt", FileSource.COMMIT, stash.sha))
         wait_idle(self.session)
-        self.assertEqual([line.text for h in self.session.diff.hunks for line in h.lines],
+        self.assertEqual([line.text for h in self.viewer.diff.hunks for line in h.lines],
                          ["new"])
 
     def test_apply_pop_and_drop(self):

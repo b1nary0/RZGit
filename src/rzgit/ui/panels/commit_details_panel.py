@@ -105,14 +105,14 @@ class CommitDetailsPanel(Panel):
         self._layout.addWidget(self._placeholder)
         self.set_collapsed(True)
         self.ctx.selection.commit_changed.connect(self._on_commit)
-        self.ctx.session.commit_details_changed.connect(self._render)
+        self.ctx.viewer.commit_details_changed.connect(self._render)
         self.ctx.session.history_changed.connect(self._render)  # which parents are links
         self._on_commit(self.ctx.selection.commit)
 
     # ---- state ----------------------------------------------------------------
 
     def _on_commit(self, commit: Commit | None) -> None:
-        self.ctx.session.request_commit_details(commit.sha if commit is not None else None)
+        self.ctx.viewer.request_commit_details(commit.sha if commit is not None else None)
 
         if commit is not None and self._content is None:
             self._build()
@@ -122,15 +122,19 @@ class CommitDetailsPanel(Panel):
 
     def details(self) -> CommitDetails | None:
         """The selected commit's details, once they've arrived."""
-        commit, session = self.ctx.selection.commit, self.ctx.session
+        commit, viewer = self.ctx.selection.commit, self.ctx.viewer
 
-        if commit is None or session.commit_details_sha != commit.sha:
+        if commit is None or viewer.commit_details_sha != commit.sha:
             return None
 
-        return session.commit_details
+        return viewer.commit_details
 
     def _loaded(self, sha: str) -> Commit | None:
-        """The commit ``sha`` if History has it loaded."""
+        """The commit ``sha`` if History has it loaded and the selection can move
+        there; a pinned one (a commit window's) never does, so its parents are plain."""
+        if self.ctx.selection.pinned:
+            return None
+
         return self.ctx.session.history_commit(sha)
 
     # ---- widgets ----------------------------------------------------------------

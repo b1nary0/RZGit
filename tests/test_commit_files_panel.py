@@ -29,6 +29,7 @@ class CommitFilesPanelTests(unittest.TestCase):
         git(self.repo, "commit", "-qam", "third")
         self.ctx = make_panel_context(self)
         self.session, self.selection = self.ctx.session, self.ctx.selection
+        self.viewer = self.ctx.viewer
         self.panel = CommitFilesPanel(self.ctx)
         self.addCleanup(self.panel.deleteLater)
         self.session.open(self.repo)
@@ -83,7 +84,7 @@ class CommitFilesPanelTests(unittest.TestCase):
         self.choose(None)
         self.assertTrue(self.panel.collapsed)
         self.assertEqual(self.panel.header, "Commit Files")
-        self.assertIsNone(self.session.commit_files_sha)
+        self.assertIsNone(self.viewer.commit_files_sha)
 
     def test_selecting_a_file_selects_it_in_that_commit(self):
         self.choose(self.third)

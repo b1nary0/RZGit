@@ -24,6 +24,10 @@ stash follows ``stashes_changed``: it is replaced by the stash with the same sha
 leaves the history (amend, reset, rebase) is cleared; one selected in History's
 filter, older than the loaded pages, stays until it has been loaded once. That
 rule is ``CommitPresence``, which a commit window's title uses too.
+
+**A pinned selection** (a commit window's, spec §8.1, RZG-170) has one commit for
+good: setting another, the history and the stashes never change it. Its files are
+selected as usual.
 """
 
 from __future__ import annotations
@@ -117,9 +121,12 @@ class Selection(QObject):
     file_changed = Signal(object)  # FileSelection | None: the current row, what Diff shows
     files_changed = Signal(object)  # tuple[FileSelection, ...]: every selected row
 
-    def __init__(self, session: RepoSession, parent: QObject | None = None):
+    def __init__(self, session: RepoSession, parent: QObject | None = None, *,
+                 pinned: Commit | None = None):
+        """``pinned``: the one commit this selection has, for good."""
         super().__init__(parent)
-        self._commit: Commit | None = None
+        self._commit: Commit | None = pinned
+        self._pinned = pinned is not None
         self._presence: CommitPresence | None = None  # the selected commit's, not a stash's
         self._session = session
         self._history: tuple[Commit, ...] = ()  # the last history_changed's
@@ -143,7 +150,7 @@ class Selection(QObject):
         panel; None for Uncommitted changes (§4.2).
         Only the selected files that belong to it are kept: its own, or the
         worktree and index rows for Uncommitted changes."""
-        if commit == self._commit:
+        if commit == self._commit or self._pinned:
             return
 
         sha = commit.sha if commit is not None else None
@@ -161,6 +168,11 @@ class Selection(QObject):
             self.file = None
 
         self.commit_changed.emit(commit)
+
+    @property
+    def pinned(self) -> bool:
+        """The commit never changes (a commit window's)."""
+        return self._pinned
 
     @property
     def file(self) -> FileSelection | None:

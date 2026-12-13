@@ -23,6 +23,7 @@ from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.repo_watcher import RepoWatcher, watch_cap
 from rzgit.core.selection import Selection
+from rzgit.core.session_viewer import SessionViewer
 from rzgit.core.sort_prefs import SortPrefs
 from rzgit.core.trust_gate import TrustGate
 from rzgit.core.worktree_reader import WorktreeReader
@@ -139,11 +140,12 @@ class AppWindows(QObject):
         session.trust_gate = self.gate  # every route that opens a repository asks (§4.1)
         watcher = RepoWatcher(session, max_folders=watch_cap())
         worktrees = WorktreeReader(session)
+        viewer = SessionViewer(session)
         selection = Selection(session)
         actions = AppActions(session, selection,
                              confirm_amend=partial(confirm_pushed_amend, self._prompts))
         vscode = VSCode(session, self._prefs, self._prompts)  # its commit windows share it
-        ctx = PanelContext(session=session, selection=selection, theme=self._theme,
+        ctx = PanelContext(session=session, viewer=viewer, selection=selection, theme=self._theme,
                            actions=actions, drafts=self._drafts, columns=self._columns,
                            sorts=self._sorts, vscode=vscode, worktrees=worktrees,
                            prefs=self._prefs, recent=self._recent, saver=self._saver,
@@ -154,7 +156,7 @@ class AppWindows(QObject):
 
         # Its own objects are deleted with it (after its panels, which are connected
         # to them), the session last.
-        for owned in (vscode, watcher, worktrees, actions, selection, session):
+        for owned in (vscode, watcher, worktrees, actions, selection, viewer, session):
             owned.setParent(window)
 
         if anchor is not None:

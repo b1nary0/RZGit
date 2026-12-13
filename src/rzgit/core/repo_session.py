@@ -7,8 +7,9 @@ on the main thread.
 
 This is the QObject: signals, latest values, queueing and the public commands. A
 job's work is ``run_job`` (``session_job.py``); what each command reloads is
-``reloads()`` (``refresh.py``); each target the UI asks for is a ``RequestTarget``
-(``request_target.py``) (RZG-137).
+``reloads()`` (``refresh.py``) (RZG-137). What a window asks to read (the diff, a
+commit's files and details) is its ``SessionViewer``'s (``session_viewer.py``); a
+job reads every viewer's (RZG-170).
 
 **Opening.** A failed ``open()`` leaves the current repository open. A successful
 one forgets the stored values first, so every signal fires for the new repository
@@ -51,21 +52,14 @@ forces arrive in its first job, whose ``job_applied`` names every part it loaded
   reads it, never the watcher.
 - Worktrees aren't a part: each window's WorktreeReader reads them (§4.4).
 
-**Asked-for targets** (the diff, a commit's files, its details): a request makes
-the target current, queues it on the same worker (so it is never read between two
-parts of a refresh), and its result is emitted after the job's parts, only when it
-differs. A newer request and ``open()`` make older results stale;
-``None`` clears the target. The diff is read again by every job that loads
-STATUS (a worktree or index target); a commit's files never change, so they
-aren't; its details are read again when a job's REFS or HEAD came out different
-(``%D`` names both). A target whose job failed before it is queued again by
-itself. A selection asks for a commit's files and details one after the other,
-so those requests start their job from a zero-delay timer and share it (one
-``git show``).
+**Asked-for targets** (the diff, a commit's files, its details) belong to the
+viewers (``session_viewer.py``). A request queues the viewer's target on the same
+worker, so it is never read between two parts of a refresh; ``open()`` drops every
+viewer's targets, so older results are stale.
 
 **Commands** go on the same worker as loads, so they never overlap and run in
 the order asked for. Each adds the parts it changes, ``reloads(command)``, to its
-job, which loads them after the commands (and the diff target with them). A failing command sends its
+job, which loads them after the commands (and the viewers' targets with them). A failing command sends its
 error and the job skips the commands after it, but still loads its parts, so the
 window shows what really happened. ``command_finished(command, ok)`` goes out for
 each, after the parts, the error and any notice: the object is the one the method
@@ -82,13 +76,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from rzgit.core.background_worker import BackgroundWorker
 from rzgit.core.commit_index import CommitIndex
 from rzgit.core.diff_patch import Line
-from rzgit.core.diff_request import GIT_CONTEXT, DiffRequest
 from rzgit.core.git_commands import CommandKind, GitCommand, PullMode
 from rzgit.core.history_search import HistoryFilter, HistorySearch
 from rzgit.core.network_worker import (
@@ -99,14 +93,11 @@ from rzgit.core.network_worker import (
     pushes_to_upstream,
 )
 from rzgit.core.refresh import EMPTY, PARTS, RESET, Refresh, reloads
-from rzgit.core.request_target import Answer, RequestTarget
-from rzgit.core.selection import FileSelection
 from rzgit.core.session_job import JobResult, ReaderSlot, SessionJob, failed_job, run_job
 from rzgit.core.trust_gate import Ask, TrustGate
 from rzgit.git.git_models import (
     Branch,
     Commit,
-    CommitDetails,
     FileDiff,
     FileStatus,
     HistoryOrder,
@@ -115,6 +106,9 @@ from rzgit.git.git_models import (
     Stash,
 )
 from rzgit.git.repo import GitError, Repo
+
+if TYPE_CHECKING:
+    from rzgit.core.session_viewer import SessionViewer
 
 log = logging.getLogger(__name__)
 
@@ -129,10 +123,7 @@ class RepoSession(QObject):
     status_changed = Signal(object)  # tuple[FileStatus, ...]
     stashes_changed = Signal(object)  # tuple[Stash, ...], newest first
     commit_count_changed = Signal(object)  # int | None  (None: not counted yet)
-    diff_changed = Signal(object, object)  # FileSelection | None, FileDiff | None
-    commit_files_changed = Signal(object, object)  # sha | None, tuple[FileStatus, ...] | None
     last_commit_changed = Signal(object)  # LastCommit | None  (asked for: Refresh.LAST_COMMIT)
-    commit_details_changed = Signal(object, object)  # sha | None, CommitDetails | None
     command_finished = Signal(object, bool)  # GitCommand, whether it ran without error
     error_occurred = Signal(str)
     notice_occurred = Signal(str)  # a command worked, but not quite as asked
@@ -165,29 +156,11 @@ class RepoSession(QObject):
         self._loading_more = False  # the running job loads a history page
         self._history_order = HistoryOrder.DATE  # how history is listed (spec §4.1)
         self._loaded_order: HistoryOrder | None = None  # the order ``history`` was read in
-        # The targets the UI asks for (spec §4.1). The diff's value: its file, its diff,
-        # whether it was read whole, and its context lines (None when whole); read
-        # again when the status loads, if its request follows the status.
-        self._diff: RequestTarget[DiffRequest, _DiffValue] = RequestTarget(
-            empty=(None, None, False, None), value=_diff_value,
-            emit=lambda v: self.diff_changed.emit(v[0], v[1]),
-            follows=lambda parts, request: Refresh.STATUS in parts and request.follows_status)
-        # A commit's files: (sha, its stash if it is one). The same sha is skipped,
-        # unless it turns into a stash or back.
-        self._files: RequestTarget[_FilesRequest, _FilesValue] = RequestTarget(
-            empty=(None, None), value=lambda request, files: (request[0], files),
-            emit=lambda v: self.commit_files_changed.emit(*v),
-            key=lambda r: None if r is None else (r[0], r[1] is None))
-        # A commit's details: read again when the refs load, for its own (its %D).
-        self._details: RequestTarget[str, _DetailsValue] = RequestTarget(
-            empty=(None, None), value=lambda sha, details: (sha, details),
-            emit=lambda v: self.commit_details_changed.emit(*v),
-            follows=lambda parts, _sha: Refresh.REFS in parts, key=lambda sha: sha)
-        # git's output's digest for the status and the diff, each with the value it gave
-        # (the same object): a job sends the digest only while that value stands, so
-        # the same output again comes back as unchanged, unparsed (RZG-160).
+        self._viewers: list[SessionViewer] = []  # each window's targets (RZG-170)
+        # git's status output's digest, with the value it gave (the same object): a job
+        # sends the digest only while that value stands, so the same output again comes
+        # back as unchanged, unparsed (RZG-160).
         self._status_digest: tuple[bytes, object] | None = None
-        self._diff_digest: tuple[DiffRequest, bytes, _DiffValue] | None = None
         self._commands: list[GitCommand] = []  # waiting for the next job, in order
         self._job_commands: tuple[GitCommand, ...] = ()  # the running job's
         # One thread: git commands on a repo can clash on index.lock, and
@@ -353,46 +326,6 @@ class RepoSession(QObject):
     def history_complete(self) -> bool:
         """True once ``history`` reaches the first commit (and with no repo)."""
         return self._history_complete
-
-    @property
-    def diff_file(self) -> FileSelection | None:
-        """The file the latest ``diff_changed`` was for."""
-        return self._diff.value[0]
-
-    @property
-    def diff(self) -> FileDiff | None:
-        """The latest diff, of ``diff_file``; None if it couldn't be read."""
-        return self._diff.value[1]
-
-    @property
-    def diff_whole(self) -> bool:
-        """Whether the latest diff was read as the whole file (spec §4.1)."""
-        return self._diff.value[2]
-
-    @property
-    def diff_context(self) -> int | None:
-        """The context lines the latest diff was read with; None when whole (spec §4.1)."""
-        return self._diff.value[3]
-
-    @property
-    def commit_files_sha(self) -> str | None:
-        """The commit the latest ``commit_files_changed`` was for."""
-        return self._files.value[0]
-
-    @property
-    def commit_files(self) -> tuple[FileStatus, ...] | None:
-        """The files ``commit_files_sha`` changed; None if they couldn't be read."""
-        return self._files.value[1]
-
-    @property
-    def commit_details_sha(self) -> str | None:
-        """The commit the latest ``commit_details_changed`` was for."""
-        return self._details.value[0]
-
-    @property
-    def commit_details(self) -> CommitDetails | None:
-        """``commit_details_sha`` in full; None if it couldn't be read."""
-        return self._details.value[1]
 
     @property
     def commands_in_flight(self) -> tuple[GitCommand, ...]:
@@ -625,51 +558,30 @@ class RepoSession(QObject):
         last one; with no filter, an empty one or no repo, none is started."""
         return self._search.start(self._repo, self._history_order, wanted or HistoryFilter())
 
-    def request_diff(self, file: FileSelection | None, full: bool = False,
-                     whole: bool = False, max_lines: int | None = None,
-                     context: int = GIT_CONTEXT) -> None:
-        """Make ``file`` the diff target and read its diff in the background.
+    @property
+    def viewers(self) -> tuple[SessionViewer, ...]:
+        """The viewers whose targets its jobs read (RZG-170)."""
+        return tuple(self._viewers)
 
-        The result comes as ``diff_changed``; results of older requests are
-        dropped. ``None`` clears the target. ``full`` reads a diff over the
-        size limit anyway; ``whole`` reads the whole file, not only the changes.
-        ``max_lines``: the size limit's lines (a setting, spec §8.2; None: the default).
-        ``context``: unchanged lines above and below a change, unless ``whole``
-        (a setting, spec §8.2).
-        Jobs that load the status read the target again.
-        """
-        request = (DiffRequest(file=file, full=full, whole=whole, max_lines=max_lines,
-                               context=context)
-                   if file is not None else None)
+    def add_viewer(self, viewer: SessionViewer) -> None:
+        """``viewer``'s targets are read by this session's jobs (its ``__init__``)."""
+        self._viewers.append(viewer)
 
-        if self._diff.ask(request, repo_open=self._repo is not None) and not self._running:
+    def remove_viewer(self, viewer: SessionViewer) -> None:
+        """``viewer`` closed: its targets are no longer read. A running job's answers
+        for it are dropped."""
+        self._viewers.remove(viewer)
+
+    def read_targets(self, *, soon: bool = False) -> None:
+        """A viewer asked for a target: read it in the next job, now if none runs.
+        ``soon``: from the event loop, so requests made together share one job."""
+        if self._running:
+            return  # the running job's end starts the next
+
+        if soon:
+            self._start_soon()
+        else:
             self._start_next()
-
-    @Slot()
-    def clear_diff(self) -> None:
-        """No diff target: for a Diff panel's ``destroyed``, so no diff is read while
-        none is shown (RZG-160). A bound slot, so Qt drops the connection if the
-        session goes first."""
-        self.request_diff(None)
-
-    def request_commit_files(self, commit: Commit | None) -> None:
-        """Make ``commit`` the commit files target and read the files it changed in
-        the background; a ``Stash``'s include its untracked part (spec §4.1). The
-        result comes as ``commit_files_changed(sha, files)``; results of older
-        requests are dropped. ``None`` clears the target."""
-        request = None if commit is None else (
-            commit.sha, commit if isinstance(commit, Stash) else None)
-
-        if self._files.ask(request, repo_open=self._repo is not None) and not self._running:
-            self._start_soon()
-
-    def request_commit_details(self, sha: str | None) -> None:
-        """Make ``sha`` the commit details target and read it in full in the
-        background. The result comes as ``commit_details_changed``; results of
-        older requests are dropped. ``None`` clears the target. Jobs that load
-        the branches or history read it again, for its refs."""
-        if self._details.ask(sha, repo_open=self._repo is not None) and not self._running:
-            self._start_soon()
 
     def _start_soon(self) -> None:
         """Start the next job from the event loop, not now: a selection asks for its
@@ -688,8 +600,8 @@ class RepoSession(QObject):
             self._set_busy(False)
 
     def _has_work(self) -> bool:
-        return bool(self._pending or self._more_pending or self._diff.pending
-                    or self._files.pending or self._details.pending)
+        return bool(self._pending or self._more_pending
+                    or any(viewer.pending for viewer in self._viewers))
 
     # ---- commands (spec §4.1) ------------------------------------------------
     # Each returns the queued command, which ``command_finished`` reports, or
@@ -812,29 +724,24 @@ class RepoSession(QObject):
             self._history_reader.close()
 
     def _drop_targets(self) -> None:
-        """Forget the targets and their values (the repo changes)."""
-        for target in (self._diff, self._files, self._details):
-            target.drop()
+        """Forget the viewers' targets and their values (the repo changes)."""
+        for viewer in tuple(self._viewers):
+            viewer.drop()
 
     def _unpend_targets(self) -> None:
-        for target in (self._diff, self._files, self._details):
-            target.pending = False
+        for viewer in self._viewers:
+            viewer.unpend()
 
     def _start_next(self) -> None:
         assert self._repo is not None  # each caller starts a job only while a repo is open
         parts, self._pending = self._pending, Refresh(0)
         more, self._more_pending = self._more_pending, False
-        diff, _ = self._diff.take(parts)
-        files, _ = self._files.take(parts)
-        files_sha, files_stash = files if files is not None else (None, None)
 
         if parts & (Refresh.BRANCHES | Refresh.HISTORY):
             parts |= Refresh.REFS  # whatever moves a branch or HEAD may move a ref (spec §4.1)
 
-        # A ref read again may be a new tag on the commit shown: its %D (RZG-154). Unless
-        # asked for, it is read only if REFS or HEAD come out different (RZG-156).
-        details_sha, asked = self._details.take(parts)
-        details_if_refs_changed = details_sha is not None and not asked
+        viewers = tuple(self._viewers)  # their answers come back in this order
+        targets = tuple(viewer.take(parts) for viewer in viewers)
         commands, self._commands = tuple(self._commands), []
         self._job_commands = commands
 
@@ -853,27 +760,22 @@ class RepoSession(QObject):
         # so does the first in another order.
         fresh = Refresh.HISTORY in self._forced or self._loaded_order is not self._history_order
         loaded = () if fresh else self.history
-        known = self.commit_files or ()
         job = SessionJob(repo=self._repo, generation=self._generation, parts=parts,
-                         loaded=loaded, more=more, diff=diff,
-                         diff_generation=self._diff.generation, status=self.status,
+                         loaded=loaded, more=more, status=self.status,
                          status_digest=self._known_status_digest(),
-                         diff_digest=self._known_diff_digest(diff),
-                         commands=commands, files_sha=files_sha,
-                         files_generation=self._files.generation, commit_files=known,
-                         details_sha=details_sha, details_generation=self._details.generation,
-                         files_stash=files_stash, history_order=self._history_order,
-                         count_at=count_at, known_branches=branches,
-                         details_if_refs_changed=details_if_refs_changed, refs=self.refs,
+                         commands=commands, targets=targets,
+                         history_order=self._history_order,
+                         count_at=count_at, known_branches=branches, refs=self.refs,
                          head=self._values[Refresh.HEAD],  # type: ignore[arg-type]
                          history=self._history_reader)
         self._running = True
         self._loading_more = more
         self._set_busy(True)
-        self._worker.start(lambda: run_job(job), self._on_done,
-                           failed=lambda exc: self._on_done(failed_job(job, exc)))
+        self._worker.start(lambda: run_job(job), lambda result: self._on_done(result, viewers),
+                           failed=lambda exc: self._on_done(failed_job(job, exc), viewers))
 
-    def _on_done(self, result: JobResult) -> None:
+    def _on_done(self, result: JobResult, viewers: tuple[SessionViewer, ...] = ()) -> None:
+        """``viewers``: the job's, in its targets' order."""
         # _running stays True while the results are emitted: a listener that
         # asks for more (a refresh, the next page) only queues it, and it
         # starts below. Otherwise it would start mid-way and busy would lie.
@@ -896,11 +798,10 @@ class RepoSession(QObject):
             if result.status_digest is not None:
                 self._status_digest = (result.status_digest, self._values[Refresh.STATUS])
 
-            self._files.settle(result.files)
-            self._details.settle(result.details)
-            # After the parts: a listener of status_changed may have changed the target.
-            self._diff.settle(result.diff)
-            self._note_diff_digest(result.diff)
+            # After the parts: a listener of status_changed may have changed a target.
+            for viewer, answers in zip(viewers, result.targets):
+                if viewer in self._viewers:  # not closed meanwhile
+                    viewer.settle(answers)
 
             if result.error is not None:
                 self.error_occurred.emit(result.error)
@@ -948,22 +849,6 @@ class RepoSession(QObject):
         digest, value = known
         return digest if value is self._values[Refresh.STATUS] else None
 
-    def _known_diff_digest(self, request: DiffRequest | None) -> bytes | None:
-        """The digest a job may skip ``request``'s diff for: the one its value sent was
-        read from, while that value is still the one sent."""
-        known = self._diff_digest
-
-        if known is None or request is None:
-            return None
-
-        asked, digest, value = known
-        return digest if asked == request and value is self._diff.value else None
-
-    def _note_diff_digest(self, answer: Answer[FileDiff]) -> None:
-        if (answer.generation == self._diff.generation and self._diff.request is not None
-                and isinstance(answer.value, FileDiff)):
-            self._diff_digest = (self._diff.request, answer.value.digest, self._diff.value)
-
     def _set_busy(self, busy: bool) -> None:
         if busy != self._busy:
             self._busy = busy
@@ -1010,13 +895,3 @@ class RepoSession(QObject):
 
         return stored
 
-
-_DiffValue = tuple[FileSelection | None, FileDiff | None, bool, int | None]
-_FilesRequest = tuple[str, Stash | None]
-_FilesValue = tuple[str | None, tuple[FileStatus, ...] | None]
-_DetailsValue = tuple[str | None, CommitDetails | None]
-
-
-def _diff_value(request: DiffRequest, diff: FileDiff | None) -> _DiffValue:
-    """What ``diff_changed`` sends for a diff read for ``request``."""
-    return request.file, diff, request.whole, None if request.whole else request.context

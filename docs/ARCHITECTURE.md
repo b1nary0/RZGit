@@ -126,8 +126,8 @@ cue to split.
 is one per main window (§8.1); what one window does never reaches another's session. Its
 signals, methods and latest values are listed in the class; how each part and command
 behaves is in the docstrings of `repo_session.py`, `session_job.py` (a job's work, with no
-QObject), `refresh.py`, `request_target.py`, `git_commands.py`, `network_worker.py`,
-`history_search.py`, `diff_request.py` and `diff_patch.py`.
+QObject), `refresh.py`, `request_target.py`, `session_viewer.py`, `git_commands.py`,
+`network_worker.py`, `history_search.py`, `diff_request.py` and `diff_patch.py`.
 
 **Principles**
 - **Push, not pull.** Panels never ask for data and wait for a return value. They read the
@@ -145,10 +145,14 @@ QObject), `refresh.py`, `request_target.py`, `git_commands.py`, `network_worker.
 - **Values are immutable.** Tuples of frozen dataclasses. Every panel shares the session's
   copy, so none can change it behind the others' backs.
 - **Asked-for targets.** Data for one thing the user chose (a file's diff, a commit's
-  files, a commit's details, the last commit for Amend) isn't a part: a panel asks
-  (`request_diff`, `request_commit_files`, …), the session reads it in the background,
-  and a `*_changed` signal carries the target with the result, so a result for a target
-  since replaced is dropped. A refresh reads the current target again; when git's output
+  files, a commit's details) isn't a part: a panel asks its window's viewer
+  (`ctx.viewer.request_diff`, `request_commit_files`, …), the session reads it in the
+  background, and the viewer's `*_changed` signal carries the target with the result, so
+  a result for a target since replaced is dropped. The targets belong to a
+  `SessionViewer` (`core/session_viewer.py`), one per window: a main window and its
+  commit windows view one session, each with targets of its own, and a job reads every
+  viewer's. A target that can't be read sends the viewer's `error_occurred`, for the
+  window that asked (RZG-170). A refresh reads the current target again; when git's output
   is the same as last time (by its digest), nothing is parsed, compared or sent, and the
   status works the same way. **Why:** most refreshes change neither (RZG-160). A panel
   that goes away clears its target (the Diff panel's `destroyed` → `clear_diff`), so
@@ -527,13 +531,17 @@ is shown in at most one. Objects are composed at three levels:
    boxes' `Prompts`, and `AppWindows`.
 2. **`AppWindows`** (`ui/app_windows.py`), besides the app's one `TrustGate` and
    `SettingsWindow`, makes each main window's state: its
-   `RepoSession`, `RepoWatcher`, `WorktreeReader`, `Selection`, `AppActions`, `VSCode`
-   service, and the `PanelContext` that carries them with the shared objects. Staging,
+   `RepoSession` and its `SessionViewer`, `RepoWatcher`, `WorktreeReader`, `Selection`,
+   `AppActions`, `VSCode` service, and the `PanelContext` that carries them with the
+   shared objects. Staging,
    committing and switching in one window never touch another.
 3. **Each window** makes its own UI from its context: menus, controllers, its
    `LayoutHost`, and child windows. **A child window derives its context from its
-   parent's**, replacing only what is its own (a commit window has its own session,
-   selection and actions), so every per-window service in the context reaches it.
+   parent's**, replacing only what is its own (a commit window has its own viewer,
+   pinned selection and actions, on its main window's session, RZG-170), so every
+   per-window service in the context reaches it. A child's objects are deleted before
+   its parent's session, so they connect to the session only through bound methods of
+   QObjects: Qt drops the connections of a receiver that is gone, never a lambda's.
 
 A window's objects are its children, so closing it deletes them with it; the app ends
 when the last window closes. `test_app_windows.py`, `test_commit_window.py`.

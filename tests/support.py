@@ -226,7 +226,7 @@ class Clones:
 
 
 class SignalRecorder:
-    """Records emissions of several signals of one object, in order.
+    """Records emissions of several signals of one object (or more, ``listen``), in order.
 
     ``calls`` is a list of ``(signal_name, args)``, every argument kept;
     ``events`` is the same with only the first argument (None for none).
@@ -234,9 +234,15 @@ class SignalRecorder:
 
     def __init__(self, obj: QObject, *names: str):
         self.calls: list[tuple[str, tuple[object, ...]]] = []
+        self.listen(obj, *names)
 
+    def listen(self, obj: QObject, *names: str) -> SignalRecorder:
+        """Record ``obj``'s signals ``names`` too, in the same order (a session's and
+        its viewer's, RZG-170). Returns the recorder."""
         for name in names:
             getattr(obj, name).connect(lambda *args, name=name: self.calls.append((name, args)))
+
+        return self
 
     @property
     def events(self) -> list[tuple[str, object]]:
@@ -389,6 +395,7 @@ def make_panel_context(test: unittest.TestCase, settings: AppSettings | None = N
     from rzgit.core.recent_repos import RecentRepos
     from rzgit.core.repo_session import RepoSession
     from rzgit.core.selection import Selection
+    from rzgit.core.session_viewer import SessionViewer
     from rzgit.core.sort_prefs import SortPrefs
     from rzgit.core.worktree_reader import WorktreeReader
     from rzgit.ui.app_actions import AppActions
@@ -408,6 +415,7 @@ def make_panel_context(test: unittest.TestCase, settings: AppSettings | None = N
     test.addCleanup(worktrees.shutdown)
     return PanelContext(
         session=session,
+        viewer=SessionViewer(session),
         selection=selection,
         theme=ThemeManager(qt_app(), LIGHT_THEME),
         actions=AppActions(session, selection, confirm_amend=amend_yes),

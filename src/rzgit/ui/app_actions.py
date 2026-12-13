@@ -264,13 +264,14 @@ class AppActions(QObject):
                                                          FileSource.WORKTREE))
         self.stage_all.triggered.connect(lambda: session.stage_all())
         self.unstage_all.triggered.connect(lambda: session.unstage_all())
+        # Bound methods, not lambdas, on the session: a commit window's actions are
+        # deleted before the main window's session, and Qt drops only the connections
+        # of a receiver that is gone (RZG-170).
         # Another repository, or HEAD moved (session.amend_target): Amend turns off.
-        session.repo_changed.connect(lambda _repo: self.amend.setChecked(False))
-        session.head_sha_changed.connect(lambda _sha: self.amend.setChecked(False))
-
+        session.repo_changed.connect(self._amend_off)
+        session.head_sha_changed.connect(self._amend_off)
         # The session's parts once per job (RZG-149); the rest as they happen.
-        session.job_applied.connect(
-            lambda parts: self._update_enabled() if parts & _ENABLING_PARTS else None)
+        session.job_applied.connect(self._on_job_applied)
 
         for signal in (session.repo_changed, selection.files_changed, session.network_changed):
             signal.connect(self._update_enabled)
@@ -381,6 +382,13 @@ class AppActions(QObject):
             action.setShortcuts(shortcut)  # every platform binding, e.g. F5 and the Refresh key
 
         return action
+
+    def _amend_off(self, _value: object = None) -> None:
+        self.amend.setChecked(False)
+
+    def _on_job_applied(self, parts: Refresh) -> None:
+        if parts & _ENABLING_PARTS:
+            self._update_enabled()
 
     def _update_enabled(self, *_args: object) -> None:
         session = self._session

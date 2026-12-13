@@ -156,8 +156,7 @@ class App:
             for _ in range(2000):
                 self.qt.processEvents()
 
-                if not self.window.session.busy and not any(
-                        w.session.busy for w in self.window.commit_windows):
+                if not self.window.session.busy:  # its commit windows' too (RZG-170)
                     break
 
                 QThread.msleep(2)
@@ -571,7 +570,7 @@ def shot_commit_window(app: App) -> None:
     window = app.window.open_commit_window(app.window.session.history[0])
     window.resize(WINDOW_SIZE)
     app.settle()
-    files = window.session.commit_files or ()
+    files = window.viewer.commit_files or ()
 
     if files:
         file = FileSelection(files[0].path, FileSource.COMMIT, window.commit.sha)
