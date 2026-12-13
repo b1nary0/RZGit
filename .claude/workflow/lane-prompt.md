@@ -29,7 +29,7 @@ First read, in this order:
 3. CLAUDE.md.
 Then:
 1. **Review:** go through the issue's questions with the user, each with a recommendation. Record the answers under **Decisions** in the issue.
-2. **Plan:** a short plan. Wait for the user to say "start".
+2. **Plan:** a short plan that names the verify tier (verify.md, "Tiers"). Wait for the user to say "start".
 3. **Build:** set the issue In Progress, and its parent epic too, if any. Update docs/ARCHITECTURE.md first, then the code and tests.
 4. **Verify:** follow the `verify` skill (/home/JPOD/dev/RZGit/.claude/skills/verify/SKILL.md) with this repository's /home/JPOD/dev/RZGit/.claude/workflow/verify.md. Read both when you get to this step: they're always the current ones.
 5. **Report:** set the issue In Review and add a "**Result (date, uncommitted):**" note.
@@ -37,6 +37,7 @@ Then:
    - Check the main checkout is still on `{{BASE}}` (`git -C /home/JPOD/dev/RZGit branch --show-current`). If it isn't, stop and ask the user.
    - `git rebase {{BASE}}`, resolving conflicts if it moved (other lanes land on it too). Rerun the tests once (verify.md, stage 2: the rerun before landing).
    - One commit titled `{{LANE}}: <issue title without the [Feature]/[Architecture] prefix>`, ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+   - **A bundle** (several small related issues that the coordinator groups, written `[a+b]`): one review, one plan, one verify and one landing for all of them, with one commit per issue, in order, each titled for its own issue. Land them together with one `merge --ff-only`. Then set each issue Done with its own hash.
    - Land it: `git -C /home/JPOD/dev/RZGit merge --ff-only {{LANE}}`. If that fails because `{{BASE}}` moved, rebase again, rerun the suite and retry.
    - Never force anything, never merge non-fast-forward, never commit in the main checkout, never push.
    - Set the issue Done, and replace "uncommitted" with the hash now on `{{BASE}}`. Then run the archive sweep: `python3 /home/JPOD/dev/RZGit/.claude/skills/linear/archive_closed.py --team RZG`.

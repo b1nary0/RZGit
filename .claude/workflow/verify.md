@@ -2,6 +2,11 @@
 
 Read by the `verify` skill (`.claude/skills/verify/SKILL.md`), which holds the general rules and the order of the stages. Per repository, never synced. Commands run from the worktree root; the shared venv's editable install points at the main checkout, so put your own `src` first (`PYTHONPATH=src`).
 
+**Tiers** (the user's choice, 2026-12-12). Pick one at the Plan step, say which in the plan and why, and name it in the Result note. If unsure, pick full.
+- **Full:** a change to threads, workers, the watchers, timing, the git runner or anything that starts processes, or a security path (config overrides, trust, `safe.directory`, file modes, sockets). Every stage below, with 3 test runs.
+- **Light:** everything else: docs, type hints, renames, dead code, test-only changes, and refactors that keep behaviour. 1 test run, plus the mutation checks. A bundle is light only if every issue in it is.
+- **Either tier:** the render compare (3) and the real launch (4) run only when the change touches `src/rzgit/ui/`. Otherwise they're `none` (no UI change). The rerun after rebasing is always 1 run.
+
 ## 1. Build
 
 none: Python, nothing to compile. The tests import every module.
@@ -15,8 +20,8 @@ PYTHONPATH=src timeout $((N * 900)) systemd-run --user --scope --quiet -p Memory
 ```
 
 Add `-v` to name each test. N is:
-- **3** for a full check;
-- **2** for a small issue;
+- **3** for the full tier;
+- **1** for the light tier;
 - **1** for the rerun after rebasing, before landing.
 
 **The guard:** every test run, whole suite or named tests, runs under `timeout` and a memory cap, so a runaway or hung run fails and doesn't stall the lanes.
@@ -33,12 +38,16 @@ Check once that `rzgit.__file__` resolves into your worktree.
 
 ## 3. Compare with base
 
+Only when the change touches `src/rzgit/ui/`; otherwise `none` (no UI change).
+
 An offscreen render of the window, compared with the base:
 - a temporary worktree of the base (the skill's rule), and the same render from both;
 - a fresh `mktemp -d` settings folder for each run (`XDG_CONFIG_HOME`);
 - report the pixels that differ, and look at any difference.
 
 ## 4. Real launch
+
+Only when the change touches `src/rzgit/ui/`; otherwise `none` (no UI change).
 
 A real Wayland launch (`QT_QPA_PLATFORM=wayland`) against the test repository, with startup timing:
 - the test repository: `TEST_REPO=$(python3 /home/JPOD/dev/RZGit/.claude/skills/local-settings/local_settings.py get test-repo)`. If that fails, stop and ask the user, then set it with `/local-settings set test-repo <path>`;
@@ -60,4 +69,4 @@ none: RZGit targets Linux only (macOS is RZG-81, outside lanes).
 
 ## 7. Report
 
-The Result note, before the Notes: what was done, any changes from the Decisions, and the test runs (passed out of run), mutation-check results, render difference, and launch timings.
+The Result note, before the Notes: the tier, what was done, any changes from the Decisions, and the test runs (passed out of run), mutation-check results, render difference, and launch timings.
