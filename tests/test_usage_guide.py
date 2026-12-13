@@ -20,7 +20,7 @@ IN_CODE = {
     "Esc": "diff_view.py (clears the selection), find_bar.py (closes the find bar)",
     "Ctrl+A": "diff_view.py (select all of a side); Commit Details' selectable labels",
     "Ctrl+C": "diff_view.py (copy the code); Commit Details' selectable labels",
-    "Ctrl+Home": "history_panel.py (_HistoryView.keyPressEvent: the top, past the pinned row)",
+    "Ctrl+Home": "history_view.py (HistoryView.keyPressEvent: the top, past the pinned row)",
     "Shift+Enter": "find_bar.py (the previous match)",
 }
 # Standard keys whose binding comes from the desktop: the offscreen platform has none
