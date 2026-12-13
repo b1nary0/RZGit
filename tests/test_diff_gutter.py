@@ -25,7 +25,7 @@ class DiffGutterButtonTests(unittest.TestCase):
     def setUp(self):
         self.view = DiffView(Numbers.BOTH)
         self.addCleanup(self.view.deleteLater)
-        self.view.apply_theme(LIGHT_THEME)
+        self.view.set_theme(LIGHT_THEME)
         self.view.resize(500, 200)
         self.view.set_rows(LINKED)
         self.view.show()
@@ -141,7 +141,7 @@ class DiffGutterButtonTests(unittest.TestCase):
     def test_square_green_and_outlined_in_both_themes(self):
         for theme in (LIGHT_THEME, DARK_THEME):
             c = theme.colors
-            self.view.apply_theme(theme)
+            self.view.set_theme(theme)
             self.view.set_line_buttons("Stage")
             self.move(self.view.viewport(), self.text_point(2))
             _n, _row, top, height = self.rows()[2]

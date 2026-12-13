@@ -190,7 +190,7 @@ class HistoryPanel(Panel):
         bar = self._view.verticalScrollBar()
         bar.valueChanged.connect(self._load_more_near_the_end)
         bar.rangeChanged.connect(self._load_more_near_the_end)
-        bar.valueChanged.connect(self._forget_new_commits_at_the_top)
+        bar.valueChanged.connect(self._clear_new_commits_at_the_top)
         self.set_header_actions([self.ctx.actions.topo_order])
         self.ctx.selection.commit_changed.connect(self._follow_selection)
         session = self.ctx.session
@@ -262,7 +262,7 @@ class HistoryPanel(Panel):
         finally:
             self._quiet = False
 
-        self._forget_new_commits_at_the_top()
+        self._clear_new_commits_at_the_top()
 
         if was_empty or not appended:
             self._view.fit_row_height()
@@ -283,7 +283,7 @@ class HistoryPanel(Panel):
             self._new_commits += row - self._model.row_of(self._model.commits[0].sha)
             self._view.back_to_top.set_new_commits(self._new_commits)
 
-    def _forget_new_commits_at_the_top(self, *_args: object) -> None:
+    def _clear_new_commits_at_the_top(self, *_args: object) -> None:
         if not self._quiet and self._view.verticalScrollBar().value() == 0:
             self._new_commits = 0
             self._view.back_to_top.set_new_commits(0)
@@ -1006,15 +1006,16 @@ class _RowHoverDelegate(QStyledItemDelegate):
                 refs = self._view.refs
                 refs.set_font(option.font)
                 refs.paint(painter, option.rect, labels, 0, graph.node_x(0), model.striped(row))
-        elif (commit := model.graph_row(row)) is not None:
-            graph.paint(painter, option.rect, commit, joined_above=model.has_uncommitted and row == 1)
+        elif (graph_row := model.graph_row(row)) is not None:
+            graph.paint(painter, option.rect, graph_row,
+                        joined_above=model.has_uncommitted and row == 1)
             labels = model.ref_labels(row)
 
             if labels:  # over the dot (RZG-86)
                 refs = self._view.refs
                 refs.set_font(option.font)
-                refs.paint(painter, option.rect, labels, commit.color,
-                           graph.node_x(commit.lane), model.striped(row))
+                refs.paint(painter, option.rect, labels, graph_row.color,
+                           graph.node_x(graph_row.lane), model.striped(row))
 
     def _paint_matches(self, painter: QPainter, option: QStyleOptionViewItem,
                        index: QModelIndex | QPersistentModelIndex,

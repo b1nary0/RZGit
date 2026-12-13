@@ -36,7 +36,7 @@ class DiffViewMarkTests(unittest.TestCase):
     def make_view(self, numbers=Numbers.BOTH, rows=UNIFIED, theme=LIGHT_THEME):
         view = DiffView(numbers)
         self.addCleanup(view.deleteLater)
-        view.apply_theme(theme)
+        view.set_theme(theme)
         view.resize(400, 200)
         view.set_rows(rows)
         view.show()
@@ -77,7 +77,7 @@ class DiffViewMarkTests(unittest.TestCase):
 
     def test_the_marks_follow_the_theme(self):
         view = self.make_view()
-        view.apply_theme(DARK_THEME)
+        view.set_theme(DARK_THEME)
         QApplication.processEvents()
         self.assertEqual(self.painted_marks(view, DARK_THEME), ["", "", "−", "+", "", ""])
 
@@ -115,7 +115,7 @@ class DiffViewLinkTests(unittest.TestCase):
     def setUp(self):
         self.view = DiffView(Numbers.BOTH)
         self.addCleanup(self.view.deleteLater)
-        self.view.apply_theme(LIGHT_THEME)
+        self.view.set_theme(LIGHT_THEME)
         self.view.resize(500, 200)
         self.view.set_rows(LINKED)
         self.view.show()
@@ -187,7 +187,7 @@ class DiffViewWordTests(unittest.TestCase):
     def make_view(self, rows=WORDS, partners=WORD_PARTNERS, theme=LIGHT_THEME):
         view = DiffView(Numbers.BOTH)
         self.addCleanup(view.deleteLater)
-        view.apply_theme(theme)
+        view.set_theme(theme)
         view.resize(500, 200)
         view.set_rows(rows, partners=partners)
         view.show()
@@ -246,17 +246,17 @@ class DiffViewWordTests(unittest.TestCase):
 
     def test_unpaired_and_unlike_rows_have_no_words(self):
         view = self.make_view(partners={1: "nothing at all alike here"})
-        self.assertEqual(view.word_spans(1), ())  # too little in common
-        self.assertEqual(view.word_spans(3), ())  # no partner
-        self.assertEqual(view.word_spans(5), ())  # context
+        self.assertEqual(view.word_spans_of(1), ())  # too little in common
+        self.assertEqual(view.word_spans_of(3), ())  # no partner
+        self.assertEqual(view.word_spans_of(5), ())  # context
 
     def test_spans_are_worked_out_once_per_set_rows(self):
         view = self.make_view()
-        self.assertEqual(view.word_spans(1), ((16, 17),))
+        self.assertEqual(view.word_spans_of(1), ((16, 17),))
         self.assertIn(1, view._spans)
         view.set_rows(WORDS)
         self.assertEqual(view._spans, {})
-        self.assertEqual(view.word_spans(1), ())  # no partners now
+        self.assertEqual(view.word_spans_of(1), ())  # no partners now
 
     def test_characters_outside_the_bmp_count_twice_for_qt(self):
         rows = (DiffRow(RowKind.REMOVED, "😀 a = 1", 1, None),
@@ -296,7 +296,7 @@ class DiffViewTextSelectionTests(unittest.TestCase):
     def setUp(self):
         view = self.view = DiffView(Numbers.BOTH)
         self.addCleanup(view.deleteLater)
-        view.apply_theme(LIGHT_THEME)
+        view.set_theme(LIGHT_THEME)
         view.resize(500, 220)
         view.set_rows(WORDS)
         view.set_line_buttons("Stage")

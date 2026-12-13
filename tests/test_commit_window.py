@@ -150,9 +150,15 @@ class CommitWindowTests(unittest.TestCase):
                               hunk_headers=HunkHeaders.OFF, file_tree=False)
         toggles.apply(main)
         window = self.open(self.second)
-        self.assertEqual(ViewToggles.of(window.actions), toggles)
-        window.actions.side_by_side_diff.setChecked(False)
+        self.assertEqual(ViewToggles.of(window.ctx.actions), toggles)
+        window.ctx.actions.side_by_side_diff.setChecked(False)
         self.assertTrue(main.side_by_side_diff.isChecked())
+
+    def test_qwidget_actions_is_not_hidden(self):
+        # RZG-116: an `actions` attribute hid QWidget.actions(), so calling it raised.
+        window = self.open(self.second)
+        self.assertIsInstance(window.actions(), list)
+        self.assertIsNot(window.ctx.actions, self.main.ctx.actions)
 
     def vscode_found(self):
         """VS Code is found, and what it would start is recorded."""
@@ -230,11 +236,11 @@ class CommitWindowTests(unittest.TestCase):
         self.assertIs(window.ctx.find, self.main.ctx.find)
         self.assertEqual(set(window.layout_host.panels),
                          {"commit_files", "commit_details", "diff"})
-        requests = request_signals(window.actions)
+        requests = request_signals(window.ctx.actions)
         self.assertIn("discard_lines_requested", requests)
         self.assertEqual([name for name, connected in requests.items() if connected], [])
         last = LastCommit("a" * 40, "m", True)
-        self.assertFalse(window.actions.confirm_amend(last, window))
+        self.assertFalse(window.ctx.actions.confirm_amend(last, window))
         ask.assert_called_once_with(last, window)
 
     def test_a_commit_not_loaded_yet_isnt_gone(self):

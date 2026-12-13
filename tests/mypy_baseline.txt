@@ -4,7 +4,6 @@
 # listed has none. git/ and core/ are strict; their line is Arch's H4 item (RepoSession._values).
 src/rzgit/core/repo_session.py 4
 src/rzgit/ui/branch_dialogs.py 1
-src/rzgit/ui/commit_window.py 2
 src/rzgit/ui/layout/layout_host.py 24
 src/rzgit/ui/layout/layout_model.py 6
 src/rzgit/ui/layout/saved_layouts.py 2

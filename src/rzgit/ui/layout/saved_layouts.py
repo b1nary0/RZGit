@@ -81,7 +81,7 @@ class SavedLayouts(QObject):
         else:
             self._entries[i] = entry
 
-        self._commit()
+        self._save()
 
     def rename(self, old: str, new: str) -> None:
         """The layout ``old`` is called ``new`` (trimmed), in the same place."""
@@ -94,7 +94,7 @@ class SavedLayouts(QObject):
 
         if self._entries[i][0] != new:
             self._entries[i] = (new, self._entries[i][1])
-            self._commit()
+            self._save()
 
     def delete(self, name: str) -> None:
         """Take the layout ``name`` off the list; nothing if there is none."""
@@ -102,7 +102,7 @@ class SavedLayouts(QObject):
 
         if i is not None:
             del self._entries[i]
-            self._commit()
+            self._save()
 
     # ---- internals -------------------------------------------------------------
 
@@ -111,7 +111,7 @@ class SavedLayouts(QObject):
         return next((i for i, (n, _) in enumerate(self._entries) if n.casefold() == folded),
                     None)
 
-    def _commit(self) -> None:
+    def _save(self) -> None:
         if self._settings is not None:
             self._settings.saved_layouts = list(self._entries)
 

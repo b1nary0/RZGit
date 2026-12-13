@@ -67,4 +67,4 @@ class CommitFilesPanel(Panel):
 
     def apply_theme(self, theme: AppTheme) -> None:
         if self._list is not None:
-            self._list.apply_theme(theme)
+            self._list.set_theme(theme)

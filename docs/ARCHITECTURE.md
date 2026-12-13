@@ -590,6 +590,12 @@ Each convention says whether a test holds it.
   the `safe.directory` list every git process reads. State shared while the app runs is
   an app-wide object passed through the context instead (§8.1). `test_architecture.py` (`ModuleStateTests`).
 - **Private members are `_prefixed`.** Not tested.
+- **Plain names:** a name says what it holds. A pair is unpacked into two names, a bool
+  reads as one (`as_tree`, `with_keys`), and a method doesn't take the name of a function
+  it calls. Plain words over special ones: "clear", "remove" or "reset", not "forget";
+  "save", not "commit", which in a git client means a git commit. `apply_theme` is the
+  Panel contract's hook (§5.2); a widget that isn't a panel takes a theme with `set_theme`.
+  Not tested.
 - **User-visible text** lives in the panel, action or dialog that shows it. A command's
   error or notice may be written where it's raised (`git/`, `core/`), where the failure is
   understood, until i18n is planned. Not tested.

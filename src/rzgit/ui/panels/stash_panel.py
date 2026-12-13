@@ -140,7 +140,7 @@ class StashPanel(Panel):
         self._ages.start()
 
         self.ctx.session.stashes_changed.connect(self._render)
-        self.ctx.session.repo_changed.connect(lambda _repo: self._tree.forget_folded())
+        self.ctx.session.repo_changed.connect(lambda _repo: self._tree.clear_folded())
         self.ctx.selection.commit_changed.connect(self._follow_selection)
         self._render()
 

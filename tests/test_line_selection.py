@@ -36,7 +36,7 @@ class LineSelectionTests(unittest.TestCase):
     def make_view(self, rows, theme=LIGHT_THEME):
         view = DiffView(Numbers.BOTH)
         self.addCleanup(view.deleteLater)
-        view.apply_theme(theme)
+        view.set_theme(theme)
         view.resize(500, 200)
         view.set_rows(rows)
         view.set_line_buttons("Stage")

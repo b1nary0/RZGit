@@ -94,7 +94,7 @@ class GroupedTreeTests(unittest.TestCase):
         tree.topLevelItem(0).setExpanded(False)
         self.fill(tree, (("A", ["a1"]), ("B", ["b1"])))
         self.assertEqual([h.isExpanded() for h in tree.headings()], [False, True])
-        tree.forget_folded()
+        tree.clear_folded()
         self.fill(tree, (("A", ["a1"]), ("B", ["b1"])))
         self.assertEqual([h.isExpanded() for h in tree.headings()], [True, True])
 

@@ -84,7 +84,7 @@ class BranchesPanel(Panel):
         session.branches_changed.connect(self._render)
         session.head_changed.connect(self._render)
         session.head_sha_changed.connect(self._on_head_sha)
-        session.repo_changed.connect(lambda _repo: self._list.forget_folded())
+        session.repo_changed.connect(lambda _repo: self._list.clear_folded())
         self._render()
 
     def _render(self, _value: object = None) -> None:

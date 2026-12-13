@@ -51,12 +51,12 @@ class _Window:
     worktrees: WorktreeReader
     selection: Selection
     actions: AppActions
-    shut_down: bool = False
+    stopped: bool = False
 
     def shutdown(self) -> None:
         """Stop its work: the session waits for a git command still running."""
-        if not self.shut_down:
-            self.shut_down = True
+        if not self.stopped:
+            self.stopped = True
             self.watcher.shutdown()
             self.worktrees.shutdown()
             self.session.shutdown()

@@ -69,7 +69,7 @@ class CommitWindow(QWidget):
 
         self.session = session = RepoSession()
         self.selection = selection = Selection(session)
-        self.actions = actions = AppActions(session, selection, confirm_amend=confirm_pushed_amend)
+        actions = AppActions(session, selection, confirm_amend=confirm_pushed_amend)  # panels: ctx.actions
 
         # The view toggles start from the main window's, then stay this window's.
         ViewToggles.of(main.actions).apply(actions)

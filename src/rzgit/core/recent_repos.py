@@ -64,7 +64,7 @@ class RecentRepos(QObject):
         entry = _Entry(canonical_path(repo.root), canonical_path(repo.main_root),
                        self._clock())
         self._entries = [entry] + [e for e in self._entries if e.root != entry.root]
-        self._commit()
+        self._save()
 
     def remove(self, main_root: str | Path) -> None:
         """Take a repository, with its worktrees, off the list."""
@@ -73,16 +73,16 @@ class RecentRepos(QObject):
 
         if len(kept) != len(self._entries):
             self._entries = kept
-            self._commit()
+            self._save()
 
     def clear(self) -> None:
         if self._entries:
             self._entries = []
-            self._commit()
+            self._save()
 
     # ---- internals -------------------------------------------------------------
 
-    def _commit(self) -> None:
+    def _save(self) -> None:
         mains = set(self.repositories())
         self._entries = [e for e in self._entries if e.main in mains]
 

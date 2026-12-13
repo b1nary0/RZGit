@@ -44,4 +44,4 @@ class FilesPanel(Panel):
         self.set_header(f"{self.title} ({count})" if count else self.title)
 
     def apply_theme(self, theme: AppTheme) -> None:
-        self._list.apply_theme(theme)
+        self._list.set_theme(theme)

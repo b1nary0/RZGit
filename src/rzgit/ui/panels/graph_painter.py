@@ -61,13 +61,13 @@ class GraphPainter:
         if not fade:
             return self._brushes[color]
 
-        colour = self._colors[color]
+        solid = self._colors[color]
         # The last lane drawn fades out: there are more to its right.
         end = rect.left() + self.inset + PADDING_X + GRAPH_MAX_LANES * self._lane
         gradient = QLinearGradient(end - self._lane, 0, end, 0)
-        clear = QColor(colour)
+        clear = QColor(solid)
         clear.setAlpha(0)
-        gradient.setColorAt(0, colour)
+        gradient.setColorAt(0, solid)
         gradient.setColorAt(1, clear)
         return QBrush(gradient)
 

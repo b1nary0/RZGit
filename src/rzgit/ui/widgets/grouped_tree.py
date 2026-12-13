@@ -100,7 +100,7 @@ class GroupedTree(QTreeWidget):
             item.setFirstColumnSpanned(True)
             item.setExpanded(heading_key(item) not in self._folded)
 
-    def forget_folded(self) -> None:
+    def clear_folded(self) -> None:
         """Another repository: every heading starts open."""
         self._folded.clear()
 

@@ -137,10 +137,10 @@ class SortMenu(QMenu):
         self._headers.append(header)
         header.set_sortable(o.column for o in self.options.options if o.column)
         header.sort_clicked.connect(self._on_label_clicked)
-        header.destroyed.connect(lambda _=None, h=header: self._forget(h))
+        header.destroyed.connect(lambda _=None, h=header: self._remove_header(h))
         self._show_order()
 
-    def _forget(self, header: ColumnHeader) -> None:
+    def _remove_header(self, header: ColumnHeader) -> None:
         self._headers = [h for h in self._headers if h is not header]
 
     def _on_label_clicked(self, label: str) -> None:

@@ -89,14 +89,14 @@ def build_patch(diff: FileDiff, lines: Collection[Line], *, reverse: bool = Fals
 
     chosen: dict[int, set[int]] = {}  # by hunk, grouped once: linear time (RZG-132)
 
-    for h, i in lines:
-        chosen.setdefault(h, set()).add(i)
+    for hunk_index, i in lines:
+        chosen.setdefault(hunk_index, set()).add(i)
 
     hunks: list[str] = []
     delta = 0  # how far the side being changed has moved, from the hunks before
 
-    for h, hunk in enumerate(diff.hunks):
-        built = _hunk(hunk, chosen.get(h, set()), reverse, delta, context)
+    for hunk_index, hunk in enumerate(diff.hunks):
+        built = _hunk(hunk, chosen.get(hunk_index, set()), reverse, delta, context)
 
         if built is not None:
             texts, hunk_delta = built
@@ -106,15 +106,15 @@ def build_patch(diff: FileDiff, lines: Collection[Line], *, reverse: bool = Fals
     if not hunks:
         return None
 
-    name = _quote(diff.path, "a/"), _quote(diff.path, "b/")
-    head = [f"diff --git {name[0]} {name[1]}"]
+    old_name, new_name = _quote(diff.path, "a/"), _quote(diff.path, "b/")
+    head = [f"diff --git {old_name} {new_name}"]
 
     if new_file:
-        head += [f"new file mode {mode}", "--- /dev/null", f"+++ {name[1]}"]
+        head += [f"new file mode {mode}", "--- /dev/null", f"+++ {new_name}"]
     elif deleted_file:
-        head += [f"deleted file mode {mode}", f"--- {name[0]}", "+++ /dev/null"]
+        head += [f"deleted file mode {mode}", f"--- {old_name}", "+++ /dev/null"]
     else:
-        head += [f"--- {name[0]}", f"+++ {name[1]}"]
+        head += [f"--- {old_name}", f"+++ {new_name}"]
 
     return "\n".join(head) + "\n" + "".join(hunks)
 

@@ -211,7 +211,7 @@ class AppSettings:
     @saved_layouts.setter
     def saved_layouts(self, layouts: list[tuple[str, dict[str, Any]]]) -> None:
         self._set(_SAVED_LAYOUTS, json.dumps(
-            [{"name": n, "layout": l} for n, l in layouts]) if layouts else None)
+            [{"name": name, "layout": layout} for name, layout in layouts]) if layouts else None)
 
     @property
     def column_prefs(self) -> dict[str, dict[str, Any]]:

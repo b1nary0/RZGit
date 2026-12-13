@@ -552,7 +552,7 @@ class DiffView(QPlainTextEdit):
     def _set_tab_stop(self) -> None:
         self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * self._tab_width)
 
-    def apply_theme(self, theme: AppTheme) -> None:
+    def set_theme(self, theme: AppTheme) -> None:
         c = theme.colors
         self._link_color = QColor(c.accent)
         self._backgrounds = {
@@ -576,7 +576,7 @@ class DiffView(QPlainTextEdit):
         self._outline = {RowKind.ADDED: QColor(theme.status.added),
                          RowKind.REMOVED: QColor(theme.status.deleted)}
         self.setFont(theme.mono_font())
-        self.gutter.apply_theme(theme)
+        self.gutter.set_theme(theme)
         self._set_tab_stop()
         self._color_text()
         self._update_margins()
@@ -632,7 +632,7 @@ class DiffView(QPlainTextEdit):
                 painter.end()
                 return
 
-    def word_spans(self, n: int) -> Spans:
+    def word_spans_of(self, n: int) -> Spans:
         """Row ``n``'s changed character ranges (none if it isn't paired, or its
         pair has too little in common); worked out once per ``set_rows``."""
         spans = self._spans.get(n)
@@ -654,7 +654,7 @@ class DiffView(QPlainTextEdit):
 
     def word_rects(self, n: int, top: float, height: float) -> list[QRectF]:
         """Where row ``n``'s changed words are, in viewport coordinates."""
-        return self.span_rects(n, self.word_spans(n), top, height)
+        return self.span_rects(n, self.word_spans_of(n), top, height)
 
     def span_rects(self, n: int, spans: Spans, top: float, height: float) -> list[QRectF]:
         """Where character ranges ``spans`` of row ``n`` are, in viewport coordinates."""

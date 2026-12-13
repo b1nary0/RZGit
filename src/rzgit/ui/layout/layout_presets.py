@@ -184,15 +184,15 @@ def restore_layout(saved: Any, preset: str | None = None) -> LayoutState:
 
     known = DEFAULT_LAYOUT.panel_ids()
     state = state.normalized(known)  # drops panels this version no longer has
-    current = next((p for p in PRESETS if p.title == preset), None)
+    named = next((p for p in PRESETS if p.title == preset), None)  # the preset saved as in use
 
-    if current is not None:
+    if named is not None:
         hidden_ids = [pid for pid in state.hidden if pid in known]
-        code = _without_panels(current.state, hidden_ids)
+        built_in = _without_panels(named.state, hidden_ids)  # as the code has it now
 
-        if _shape(code) != _shape(state):
+        if _shape(built_in) != _shape(state):
             log.info("The %s layout changed since it was saved; using the new one", preset)
-            return code
+            return built_in
 
     if not state.panel_ids():
         log.info("Saved layout has none of this version's panels; using the default")

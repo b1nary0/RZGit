@@ -61,7 +61,7 @@ class VSCodeExtensionInstaller(QObject):
         try:
             build_vsix(self._folder, vsix)
         except (OSError, ValueError, KeyError) as error:
-            self._done()
+            self._cleanup()
             self.warn("Couldn't pack the extension.", str(error))
             return False
 
@@ -84,7 +84,7 @@ class VSCodeExtensionInstaller(QObject):
 
         output = bytes(self._process.readAll().data()).decode("utf-8", "replace").strip()
         self._process.deleteLater()
-        self._done()
+        self._cleanup()
 
         if ok:
             self.inform(INSTALLED, RELOAD)
@@ -94,7 +94,7 @@ class VSCodeExtensionInstaller(QObject):
 
         self.finished.emit(ok)
 
-    def _done(self) -> None:
+    def _cleanup(self) -> None:
         self._process = None
 
         if self._tmp is not None:

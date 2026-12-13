@@ -145,7 +145,7 @@ class WorktreeReader(QObject):
         self._users = max(0, self._users - 1)
 
         if self._users == 0:
-            self._forget()
+            self._reset()
 
     def refresh(self) -> None:
         """Read the list, then every worktree's state, in the background. Does
@@ -171,7 +171,7 @@ class WorktreeReader(QObject):
 
     def _on_repo_changed(self, repo: Repo | None) -> None:
         had = bool(self._worktrees) or self._error is not None
-        self._forget()
+        self._reset()
         self._set_repo(repo)
 
         if had:
@@ -183,7 +183,7 @@ class WorktreeReader(QObject):
         self._repo = repo
         self._common = str(repo.common_dir) if repo is not None else ""
 
-    def _forget(self) -> None:
+    def _reset(self) -> None:
         """Drop the work, the list and the watches (quietly)."""
         self._worker.drop()
         self._pending, self._pending_paths = False, set()

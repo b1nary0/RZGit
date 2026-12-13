@@ -256,7 +256,7 @@ class FileList(QWidget):
         else:
             session.status_changed.connect(self.render)
 
-        session.repo_changed.connect(self._forget_collapsed)
+        session.repo_changed.connect(self._clear_collapsed)
         self.ctx.selection.files_changed.connect(self._show_selection)
         self.ctx.selection.file_changed.connect(self._show_selection)
 
@@ -273,13 +273,13 @@ class FileList(QWidget):
     def render(self, *_args: object) -> None:
         theme = self._rendered_theme = self.ctx.theme.current
         commit = self.ctx.session.commit_files_sha if self.source is FileSource.COMMIT else None
-        tree = self.ctx.actions.file_tree.isChecked()
+        as_tree = self.ctx.actions.file_tree.isChecked()
 
         def file_item(f: FileStatus, code: str) -> QTreeWidgetItem:
             # Renames are staged, or committed.
             orig = f.orig_path if self.source is not FileSource.WORKTREE else None
 
-            if tree:
+            if as_tree:
                 text = file_label(f.path, orig)
             else:
                 text = f"{orig} → {f.path}" if orig else f.path
@@ -302,7 +302,7 @@ class FileList(QWidget):
 
         def items_of(changes: list[Row], in_order: bool = False) -> list[QTreeWidgetItem]:
             """The rows of ``changes``; ``in_order``: already sorted (a group's)."""
-            if not tree:
+            if not as_tree:
                 ordered = changes if in_order else self.sort.apply(changes)
                 return [file_item(f, code) for f, code in ordered]
 
@@ -326,7 +326,7 @@ class FileList(QWidget):
                 heading.addChildren(items_of(group.items, in_order=True))
                 items.append(heading)
 
-        nested = tree or groups is not None
+        nested = as_tree or groups is not None
         blocked = self._tree.blockSignals(True)
 
         try:
@@ -411,7 +411,7 @@ class FileList(QWidget):
             self._tree.blockSignals(blocked)
             self._showing = False
 
-    def apply_theme(self, theme: AppTheme) -> None:
+    def set_theme(self, theme: AppTheme) -> None:
         self.labels.set_theme(theme)
 
         # Rebuilding is the fast way to recolour (see render); the selection is kept.
@@ -476,9 +476,9 @@ class FileList(QWidget):
         heading = heading_key(top)
         return (heading[1] if heading else None, path)
 
-    def _forget_collapsed(self, _repo: object = None) -> None:
+    def _clear_collapsed(self, _repo: object = None) -> None:
         self._collapsed.clear()
-        self._tree.forget_folded()
+        self._tree.clear_folded()
 
     def _show_menu(self, pos: QPoint) -> None:
         show_menu(self._menu(), self._tree.viewport(), pos)

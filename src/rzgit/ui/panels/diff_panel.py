@@ -276,7 +276,7 @@ class DiffPanel(Panel):
 
             for side in (left, right):
                 split.addWidget(side)
-                side.apply_theme(self.ctx.theme.current)
+                side.set_theme(self.ctx.theme.current)
                 self._connect(side)
 
             for get in (DiffView.verticalScrollBar, DiffView.horizontalScrollBar):
@@ -290,7 +290,7 @@ class DiffPanel(Panel):
         return self._left, self._right
 
     def _add_view(self, view: DiffView) -> DiffView:
-        view.apply_theme(self.ctx.theme.current)
+        view.set_theme(self.ctx.theme.current)
         self._connect(view)
         self._stack.addWidget(view)
         return view
@@ -309,7 +309,7 @@ class DiffPanel(Panel):
     def apply_theme(self, theme: AppTheme) -> None:
         for view in (self._unified, self._left, self._right):
             if view is not None:
-                view.apply_theme(theme)
+                view.set_theme(theme)
 
     def _on_file(self, file: FileSelection | None) -> None:
         old, self._file = self._file, file
@@ -623,7 +623,7 @@ class DiffPanel(Panel):
             reason = can_patch(diff)
             scopes = (("Hunk", hunk_set), ("Selected Lines", chosen), ("File", all_lines(diff)))
 
-            for title, run, suffix, keys in (("Copy as Patch", self.copy_patch, "", True),
+            for title, run, suffix, with_keys in (("Copy as Patch", self.copy_patch, "", True),
                                              ("Save as Patch", self.save_patch, "…", False)):
                 submenu = menu.addMenu(title)
                 submenu.menuAction().setEnabled(reason is None)
@@ -634,7 +634,7 @@ class DiffPanel(Panel):
                 for name, lines in scopes:
                     text = name + suffix
 
-                    if keys and name == "Selected Lines":
+                    if with_keys and name == "Selected Lines":
                         text += f"\t{COPY_PATCH_KEYS}"  # shown, not bound: the panel's shortcut is
 
                     action = submenu.addAction(text)

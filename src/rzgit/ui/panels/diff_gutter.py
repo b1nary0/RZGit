@@ -54,7 +54,7 @@ class DiffGutter(QWidget):
 
     # ---- set by the view -------------------------------------------------------
 
-    def apply_theme(self, theme: AppTheme) -> None:
+    def set_theme(self, theme: AppTheme) -> None:
         c = theme.colors
         self._text = QColor(c.diff_gutter_text)
         self._button = QColor(c.diff_line_button)
