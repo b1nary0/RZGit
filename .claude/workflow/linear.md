@@ -19,7 +19,7 @@ Per repository, never synced. The shared rules (archiving, the API key, views, e
 - **Labels:** `Claude`, plus `Feature`, `Bug` or `Improvement`. Put the issue in the right project.
 - **Body**, for people to read: short sentences, and the same word for the same thing throughout.
   1. What changes and why: a short paragraph.
-  2. `**Spec:**` the `docs/ARCHITECTURE.md` sections (§) it changes.
+  2. `**Spec:**` the `docs/ARCHITECTURE.md` sections (§) it follows (or changes, if it changes a rule).
   3. `**Done when**`: checkable bullets.
   4. `**Questions to review**`: numbered, each ending with `*Recommended:* …`.
   5. Related issues.
@@ -42,7 +42,7 @@ Follow the Core Workflow description; in short:
 
 1. **Review:** go through the questions with the user, with recommendations. Record the answers under `**Decisions** (date)` in the issue. A change made while building is noted in the Result.
 2. **Plan:** a short plan. Wait for "start".
-3. **Build:** set the issue **In Progress**, and its **parent epic In Progress** too. Then `docs/ARCHITECTURE.md` first, then the code and tests.
+3. **Build:** set the issue **In Progress**, and its **parent epic In Progress** too. If a design decision changes, update its rule in `docs/ARCHITECTURE.md` first. Then the code and tests. Behaviour goes in the module docstrings, the tests and `docs/USAGE.md`, not in the rulebook.
 4. **Verify:** the `verify` skill, with `.claude/workflow/verify.md`.
 5. **Report:** set it **In Review**. Add `**Result (date, uncommitted):**` before the Notes: what was done, any changes from the decisions, and the test, mutation-check and timing results.
 6. **Commit** only on the user's yes:

@@ -32,7 +32,7 @@ always open on the History tab). Its lighter verification is in `verify.md`.
 
 Issues that edit these overlap and must rebase carefully:
 - the same panel, `repo_session.py`, the theme (`ui/theme`), `main_window.py`, the layout model
-- `docs/ARCHITECTURE.md` is shared by all lanes; each lane touches only its own sections
+- `docs/ARCHITECTURE.md` (a short rulebook): a lane edits it only when its issue changes a rule, and only that rule
 
 ## Rules every lane carries (they're in `lane-prompt.md`; keep them in sync)
 

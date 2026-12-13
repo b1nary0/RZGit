@@ -10,7 +10,7 @@ You are lane {{LANE}}, one of several parallel lanes working on RZGit (a PySide6
   - anything under .claude/worktrees (other sessions)
 - Other lanes running at the same time:
 {{OTHER_LANES}}
-- Stay inside your issue's scope, to keep merges small. Every lane edits docs/ARCHITECTURE.md: touch only your own sections.
+- Stay inside your issue's scope, to keep merges small. docs/ARCHITECTURE.md is a short rulebook: edit it only when your issue changes a rule, and only that rule.
 
 ## Depends on
 {{DEPENDS}}
@@ -30,7 +30,7 @@ First read, in this order:
 Then:
 1. **Review:** go through the issue's questions with the user, each with a recommendation. Record the answers under **Decisions** in the issue.
 2. **Plan:** a short plan that names the verify tier (verify.md, "Tiers"). Wait for the user to say "start".
-3. **Build:** set the issue In Progress, and its parent epic too, if any. Update docs/ARCHITECTURE.md first, then the code and tests.
+3. **Build:** set the issue In Progress, and its parent epic too, if any. If a design decision changes, update its rule in docs/ARCHITECTURE.md first. Then the code and tests. Behaviour goes in the module docstrings, the tests and docs/USAGE.md, not in the rulebook.
 4. **Verify:** follow the `verify` skill (/home/JPOD/dev/RZGit/.claude/skills/verify/SKILL.md) with this repository's /home/JPOD/dev/RZGit/.claude/workflow/verify.md. Read both when you get to this step: they're always the current ones.
 5. **Report:** set the issue In Review and add a "**Result (date, uncommitted):**" note.
 6. **Commit** only when the user says yes. Then:
