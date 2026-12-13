@@ -803,6 +803,8 @@ class _HistoryView(QTableView):
 
         return super().eventFilter(watched, event)
 
+    # ---- the view's own behaviour ------------------------------------------
+
     def updateGeometries(self) -> None:
         super().updateGeometries()
         self._place_pinned()
@@ -819,7 +821,7 @@ class _HistoryView(QTableView):
         super().scrollTo(index, hint)
         bar = self.verticalScrollBar()
 
-        if pinned and index.isValid() and 0 < bar.value() >= index.row():
+        if pinned and index.isValid() and bar.value() > 0 and index.row() <= bar.value():
             bar.setValue(index.row() - 1)  # it would be under the pinned row
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -1000,22 +1002,23 @@ class _RowHoverDelegate(QStyledItemDelegate):
         if model.has_uncommitted and row == 0:
             graph.paint_uncommitted(painter, option.rect, model.graph_row(1))
         elif model.filtered:  # no graph (RZG-88): the label at the first lane
-            labels = model.ref_labels(row)
-
-            if labels:
-                refs = self._view.refs
-                refs.set_font(option.font)
-                refs.paint(painter, option.rect, labels, 0, graph.node_x(0), model.striped(row))
+            self._paint_refs(painter, option, model, row, 0, graph.node_x(0))
         elif (graph_row := model.graph_row(row)) is not None:
             graph.paint(painter, option.rect, graph_row,
                         joined_above=model.has_uncommitted and row == 1)
-            labels = model.ref_labels(row)
+            # over the dot (RZG-86)
+            self._paint_refs(painter, option, model, row, graph_row.color,
+                             graph.node_x(graph_row.lane))
 
-            if labels:  # over the dot (RZG-86)
-                refs = self._view.refs
-                refs.set_font(option.font)
-                refs.paint(painter, option.rect, labels, graph_row.color,
-                           graph.node_x(graph_row.lane), model.striped(row))
+    def _paint_refs(self, painter: QPainter, option: QStyleOptionViewItem, model: HistoryModel,
+                    row: int, lane_color: int, centre: float) -> None:
+        """Row ``row``'s ref labels, if it has any, centred on ``centre``."""
+        labels = model.ref_labels(row)
+
+        if labels:  # the font is set only for a row that has some
+            refs = self._view.refs
+            refs.set_font(option.font)
+            refs.paint(painter, option.rect, labels, lane_color, centre, model.striped(row))
 
     def _paint_matches(self, painter: QPainter, option: QStyleOptionViewItem,
                        index: QModelIndex | QPersistentModelIndex,

@@ -127,8 +127,8 @@ def sync_tooltip(state: WorktreeState | None) -> str:
 NEVER_USED = float("-inf")  # sorts after every used worktree, most recent first
 
 
-def worktree_sorts(last_used: Callable[[Worktree], float],
-                   is_owner: Callable[[Worktree], bool]) -> SortOptions[Worktree]:
+def _worktree_sorts(last_used: Callable[[Worktree], float],
+                    is_owner: Callable[[Worktree], bool]) -> SortOptions[Worktree]:
     """Sort By (spec §5.4): this window's worktree (``is_owner``) is first in every
     order, then the main one (RZG-99). ``last_used`` gives a worktree's time for
     Recently Used (the default; ``NEVER_USED`` if none)."""
@@ -179,7 +179,7 @@ class WorktreesPanel(Panel):
         self.prune_action = QAction(PRUNE, self)
         self.prune_action.triggered.connect(
             lambda: self.ctx.actions.request_worktree(WorktreeOp.PRUNE))
-        self.sort = SortMenu(self.panel_id, worktree_sorts(self.last_used, self.is_owner),
+        self.sort = SortMenu(self.panel_id, _worktree_sorts(self._last_used, self._is_owner),
                              self.ctx.sorts, self)
         self.sort.order_changed.connect(self._on_sorted)
         self.ctx.recent.changed.connect(self._on_used)
@@ -295,14 +295,14 @@ class WorktreesPanel(Panel):
         if self._tree is not None and (item := self._selected_item()) is not None:
             self._tree.scrollToItem(item)
 
-    def is_owner(self, worktree: Worktree) -> bool:
+    def _is_owner(self, worktree: Worktree) -> bool:
         """Whether ``worktree`` is the one this window shows."""
         return worktree.path == self._owner_path()
 
-    def last_used(self, worktree: Worktree) -> float:
+    def _last_used(self, worktree: Worktree) -> float:
         """Its time for Recently Used. This window's own counts as the most recent, so
         the list doesn't move when the window is activated (spec §5.4)."""
-        if self.is_owner(worktree):
+        if self._is_owner(worktree):
             return float("inf")
 
         at = self.ctx.recent.last_opened(worktree.path)
@@ -424,14 +424,14 @@ class WorktreesPanel(Panel):
                 lambda _=False, op=op: actions.request_worktree(op, worktree.path))
 
         menu.addSeparator()
-        blocked = self.cant_remove(worktree)
+        blocked = self._cant_remove(worktree)
         remove = menu.addAction(REMOVE + (f" ({blocked})" if blocked else ""))
         remove.setEnabled(not blocked)
         remove.triggered.connect(
             lambda _=False: actions.request_worktree(WorktreeOp.REMOVE, worktree.path))
         return menu
 
-    def cant_remove(self, worktree: Worktree) -> str | None:
+    def _cant_remove(self, worktree: Worktree) -> str | None:
         """Why ``worktree`` can't be removed from here, or None (spec §5.4)."""
         if worktree.main:
             return "main worktree"

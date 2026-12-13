@@ -306,23 +306,16 @@ def _name_status(fields: list[str]) -> list[FileStatus]:
     """``--name-status -z`` output, split at its NULs, as ``FileStatus`` rows: like a
     staged change, a code in ``index`` and " " in ``worktree``."""
     result = []
-    i = 0
+    walk = iter(fields)
 
-    while i < len(fields):
-        code = fields[i].strip()
-        i += 1
+    for field in walk:
+        code = field.strip()
 
         if not code:
             continue
 
-        if code[0] in "RC":  # R100 old new
-            orig, path = fields[i], fields[i + 1]
-            i += 2
-        else:
-            orig, path = None, fields[i]
-            i += 1
-
-        result.append(FileStatus(code[0], " ", path, orig))
+        orig = next(walk) if code[0] in "RC" else None  # R100 old new
+        result.append(FileStatus(code[0], " ", next(walk), orig))
 
     return result
 
@@ -335,21 +328,21 @@ def merged_key(branches: Sequence[Branch]) -> tuple[str, tuple[tuple[str, str | 
 
 
 def run_git(
-    cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,), input: str | None = None,
+    cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,), stdin_text: str | None = None,
     fsmonitor: str | None = "false",
 ) -> str:
     """git's output as text (newlines normalised). Raises GitError for any
-    exit code not in ``ok_codes``. ``input`` is written to git's stdin, which
+    exit code not in ``ok_codes``. ``stdin_text`` is written to git's stdin, which
     is otherwise closed. ``fsmonitor``: as ``_git_env``."""
-    data = None if input is None else input.encode("utf-8", "surrogateescape")  # as it came
+    data = None if stdin_text is None else stdin_text.encode("utf-8", "surrogateescape")  # as it came
     return decode(run(cwd, args, env=_git_env(args, fsmonitor), ok_codes=ok_codes, input=data))
 
 
 def run_git_bytes(cwd: str | Path, *args: str, ok_codes: Collection[int] = (0,),
-                  input: bytes | None = None, fsmonitor: str = "false") -> bytes:
+                  stdin_bytes: bytes | None = None, fsmonitor: str = "false") -> bytes:
     """git's output exactly as written, e.g. a diff whose CRLF line ends matter.
-    ``input`` is written to git's stdin as it is."""
-    return run(cwd, args, env=_git_env(args, fsmonitor), ok_codes=ok_codes, input=input)
+    ``stdin_bytes`` is written to git's stdin as it is."""
+    return run(cwd, args, env=_git_env(args, fsmonitor), ok_codes=ok_codes, input=stdin_bytes)
 
 
 def _search_record(fields: list[str]) -> tuple[Commit, str, str, str]:
@@ -389,14 +382,16 @@ class Repo:
                           else self.root)
         self.fsmonitor = fsmonitor_value(self.root)
 
-    def git(self, *args: str, ok_codes: Collection[int] = (0,), input: str | None = None) -> str:
+    def git(self, *args: str, ok_codes: Collection[int] = (0,),
+            stdin_text: str | None = None) -> str:
         """``run_git`` in this repository, with its ``fsmonitor``."""
-        return run_git(self.root, *args, ok_codes=ok_codes, input=input, fsmonitor=self.fsmonitor)
+        return run_git(self.root, *args, ok_codes=ok_codes, stdin_text=stdin_text,
+                       fsmonitor=self.fsmonitor)
 
     def git_bytes(self, *args: str, ok_codes: Collection[int] = (0,),
-                  input: bytes | None = None) -> bytes:
+                  stdin_bytes: bytes | None = None) -> bytes:
         """``run_git_bytes`` in this repository, with its ``fsmonitor``."""
-        return run_git_bytes(self.root, *args, ok_codes=ok_codes, input=input,
+        return run_git_bytes(self.root, *args, ok_codes=ok_codes, stdin_bytes=stdin_bytes,
                              fsmonitor=self.fsmonitor)
 
     @property
@@ -579,24 +574,15 @@ class Repo:
         ``--untracked-files``: every untracked file, an untracked folder as one row, or
         none (no walk for them, the costly part in a big tree: RZG-155)."""
         out = self.git("status", "--porcelain=v1", "-z", f"--untracked-files={untracked}")
-        entries = out.split("\0")
+        entries = iter(out.split("\0"))
         result = []
-        i = 0
 
-        while i < len(entries):
-            entry = entries[i]
-            i += 1
-
+        for entry in entries:
             if len(entry) < 4:
                 continue
 
             x, y, path = entry[0], entry[1], entry[3:]
-            orig = None
-
-            if x in "RC":  # rename/copy: next NUL field is the source path
-                orig = entries[i]
-                i += 1
-
+            orig = next(entries) if x in "RC" else None  # rename/copy: the source path follows
             result.append(FileStatus(x, y, path, orig))
 
         return result
@@ -691,7 +677,7 @@ class Repo:
             return set()
 
         out = self.git("check-ignore", "-z", "--stdin", ok_codes=(0, 1),
-                      input="\0".join(paths) + "\0")
+                      stdin_text="\0".join(paths) + "\0")
         return {p for p in out.split("\0") if p}
 
     # ---- commands: they change the repository ------------------------------
@@ -732,7 +718,7 @@ class Repo:
         editor opens. Hooks run; one that fails raises GitError with its output.
         Only surrounding blank lines and trailing spaces are cleaned up, so a
         line starting with "#" is kept."""
-        self.git("commit", "-q", "--cleanup=whitespace", "-F", "-", input=message)
+        self.git("commit", "-q", "--cleanup=whitespace", "-F", "-", stdin_text=message)
 
     # Branches (spec §4.1, "Branch commands"). Names are git's to check. They go to git
     # exactly (RZG-124): after --end-of-options where git takes a name, as
@@ -861,7 +847,7 @@ class Repo:
         if sha is None:
             args = ["merge", "--no-edit", "--end-of-options", name]
         else:
-            message = self.git("fmt-merge-msg", input=f"{sha}\t\tbranch '{name}' of .\n")
+            message = self.git("fmt-merge-msg", stdin_text=f"{sha}\t\tbranch '{name}' of .\n")
             # --no-log: the message already has merge.log's list, if it's on.
             args = ["merge", "--no-edit", "--no-log", "-m", message.rstrip("\n"), branch]
 
@@ -928,7 +914,7 @@ class Repo:
         """Replace HEAD's commit with the staged changes (if any) and ``message``,
         cleaned up as by ``commit``. git keeps the author and author date."""
         self.git("commit", "-q", "--amend", "--cleanup=whitespace", "-F", "-",
-                input=message)
+                stdin_text=message)
 
     def apply(self, patch: str, *, cached: bool = False, reverse: bool = False) -> None:
         """Apply ``patch`` (a ``core.diff_patch`` patch): to the index with
@@ -942,7 +928,7 @@ class Repo:
         if reverse:
             args.append("--reverse")
 
-        self.git_bytes(*args, "-", input=patch.encode("utf-8"))
+        self.git_bytes(*args, "-", stdin_bytes=patch.encode("utf-8"))
 
     def staged_as_empty_new_file(self, path: str) -> bool:
         """The index holds ``path`` as a new file (not in HEAD) with nothing in it."""

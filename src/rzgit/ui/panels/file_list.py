@@ -457,8 +457,13 @@ class FileList(QWidget):
         its heading (headings remember their own, in GroupedTree)."""
         key = self._folder_key(item)
 
-        if key is not None:
-            (self._collapsed.add if collapsed else self._collapsed.discard)(key)
+        if key is None:
+            return
+
+        if collapsed:
+            self._collapsed.add(key)
+        else:
+            self._collapsed.discard(key)
 
     @staticmethod
     def _folder_key(item: QTreeWidgetItem) -> tuple[str | None, str] | None:
@@ -493,10 +498,10 @@ class FileList(QWidget):
         menu.addSeparator()
         menu.addActions(rest)
         menu.addSeparator()
-        menu.addAction(self.ctx.vscode.open_action(self.selected_file_paths(), menu))
+        menu.addAction(self.ctx.vscode.open_action(self._selected_file_paths(), menu))
         return menu
 
-    def selected_file_paths(self) -> tuple[str, ...]:
+    def _selected_file_paths(self) -> tuple[str, ...]:
         """The paths of the selected file rows, in tree order: not the files under
         a selected folder or heading (Open with VS Code opens files only)."""
         selected = {id(i) for i in self._tree.selectedItems()}

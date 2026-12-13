@@ -56,21 +56,9 @@ QMenu::separator {
     margin: 4px 0;
 }
 
-/* ---- toolbar & buttons --------------------------------------------- */
-QToolBar {
-    background: $toolbar_bg;
-    border: none;
-    border-bottom: 1px solid $border;
-    padding: 3px 6px;
-    spacing: 2px;
-}
+/* ---- chrome & buttons ---------------------------------------------- */
 QWidget[surface="chrome"] {
     background: $toolbar_bg;
-}
-QToolBar::separator {
-    background: $border;
-    width: 1px;
-    margin: 4px 6px;
 }
 QToolButton {
     background: transparent;

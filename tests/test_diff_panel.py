@@ -835,7 +835,6 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         view.fold_clicked.emit((34, 34))
         self.assertEqual([r.text for r in self.fold_rows()], ["⋯ 33 unchanged lines"])
         self.assertNotIn((34, 34), view.fold_marks.values())
-        # Folding is for viewing: Stage Hunk still stages the whole change block.
         view.fold_clicked.emit((34, 34))
         self.assertEqual(self.fold_rows(), [])
 

@@ -39,7 +39,7 @@ def prefix(branch: Branch) -> str:
     return f"{head}/" if slash and head else OTHER
 
 
-def detached_text(sha: str) -> str:
+def _detached_text(sha: str) -> str:
     return f"HEAD (detached at {sha[:8]})"
 
 
@@ -106,7 +106,7 @@ class BranchesPanel(Panel):
 
         # Pinned first (RZG-99): a detached HEAD, else the current branch (in `top`).
         sha = self.ctx.session.head_sha
-        items = [bold(QTreeWidgetItem([detached_text(sha)]))] if head is None and sha else []
+        items = [bold(QTreeWidgetItem([_detached_text(sha)]))] if head is None and sha else []
         groups = self.sort.grouped(branches)
 
         if groups is None:
@@ -148,13 +148,13 @@ class BranchesPanel(Panel):
         if (current := self._list.currentItem()) is not None:
             self._list.scrollToItem(current)
 
+    def apply_theme(self, theme: AppTheme) -> None:
+        self._list.set_theme(theme)
+
     # ---- operations (spec §5.4): asked of AppActions, never run here ------
 
     def _is_current(self, name: str) -> bool:
         return any(b.name == name and b.is_current for b in self.ctx.session.branches)
-
-    def apply_theme(self, theme: AppTheme) -> None:
-        self._list.set_theme(theme)
 
     def _on_double_click(self, item: QTreeWidgetItem, _column: int = 0) -> None:
         name = ExactText.of(item.data(0, _NAME))

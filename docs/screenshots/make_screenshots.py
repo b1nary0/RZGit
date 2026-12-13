@@ -547,9 +547,8 @@ def shot_commit_details(app: App) -> None:
     app.panel("history").request_activation()
     p = picture(app)
 
-    for number, panel_id in ((1, "history"), (2, "commit_details"), (3, "commit_files")):
-        target = pane(app.panel(panel_id))
-        p.outline(target)
+    for panel_id in ("history", "commit_details", "commit_files"):
+        p.outline(pane(app.panel(panel_id)))
 
     p.badge(1, tabs(app, "history"), "right")
     p.badge(2, pane(app.panel("commit_details")), "header")
@@ -616,15 +615,9 @@ def shot_settings(app: App) -> None:
 
 def squeezed(app: App) -> list[str]:
     """The Sidebar panels that can't show all they hold: a scroll bar with somewhere to go."""
-    out = []
-
-    for panel_id in SIDEBAR:
-        bars = pane(app.panel(panel_id)).findChildren(QScrollBar)
-
-        if any(bar.maximum() > bar.minimum() for bar in bars):
-            out.append(panel_id)
-
-    return out
+    return [panel_id for panel_id in SIDEBAR
+            if any(bar.maximum() > bar.minimum()
+                   for bar in pane(app.panel(panel_id)).findChildren(QScrollBar))]
 
 
 def fit(app: App, panel_id: str) -> None:
@@ -662,9 +655,9 @@ def shot_readme(app: App) -> None:
         app.theme.set_mode(mode)
         app.settle()
 
-        if squeezed(app):
+        if short := squeezed(app):
             raise SystemExit(f"{name}: at {README_SIZE.width()}×{README_SIZE.height()}, "
-                             f"{', '.join(squeezed(app))} can't show all they hold; "
+                             f"{', '.join(short)} can't show all they hold; "
                              "make README_SIZE bigger")
 
         bar = app.window.statusBar()

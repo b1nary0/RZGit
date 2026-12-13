@@ -455,10 +455,10 @@ class MainWindow(QMainWindow):
             return
 
         commits = commit_summary(len(s.history), s.history_complete, s.commit_count)
+        count = len(s.status)
+        files = "1 changed file" if count == 1 else f"{count:,} changed files"
         self.statusBar().showMessage(
-            f"{s.repo.root}  ·  {s.head or 'detached HEAD'}  ·  "
-            f"{commits}  ·  {len(s.status)} changed files"
-        )
+            f"{s.repo.root}  ·  {s.head or 'detached HEAD'}  ·  {commits}  ·  {files}")
 
 
 _LISTED = 10  # files named in the discard confirmation

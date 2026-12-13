@@ -107,8 +107,13 @@ class GroupedTree(QTreeWidget):
     def _set_folded(self, item: QTreeWidgetItem, folded: bool) -> None:
         key = heading_key(item)
 
-        if key is not None:
-            (self._folded.add if folded else self._folded.discard)(key)
+        if key is None:
+            return
+
+        if folded:
+            self._folded.add(key)
+        else:
+            self._folded.discard(key)
 
     def headings(self) -> list[QTreeWidgetItem]:
         return [item for i in range(self.topLevelItemCount())

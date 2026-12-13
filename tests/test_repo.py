@@ -435,12 +435,12 @@ class RunGitTests(unittest.TestCase):
         run_git(self.tmp, "--version")
         self.assertIs(self.calls[-1]["stdin"], subprocess.DEVNULL)
 
-    def test_input_is_written(self):
-        out = run_git(self.tmp, "hash-object", "--stdin", input="caf\udce9\n")
+    def test_stdin_text_is_written(self):
+        out = run_git(self.tmp, "hash-object", "--stdin", stdin_text="caf\udce9\n")
         self.assertIs(self.calls[-1]["stdin"], subprocess.PIPE)
         # As it came from git: the same object as the bytes themselves.
         self.assertEqual(out.strip(), run_git_bytes(self.tmp, "hash-object", "--stdin",
-                                                    input=b"caf\xe9\n").decode().strip())
+                                                    stdin_bytes=b"caf\xe9\n").decode().strip())
 
 
 class StartEnvTests(unittest.TestCase):

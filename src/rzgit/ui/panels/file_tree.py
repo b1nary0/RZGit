@@ -14,7 +14,7 @@ from typing import Generic, TypeVar
 T = TypeVar("T")
 
 
-@dataclass
+@dataclass(frozen=True)
 class FileNode(Generic[T]):
     name: str  # the file's name
     path: str  # its full path in the repository

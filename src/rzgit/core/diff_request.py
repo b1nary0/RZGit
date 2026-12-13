@@ -120,7 +120,7 @@ def _split(hunk: Hunk) -> list[Hunk]:
     pieces: list[Hunk] = []
     old_no, new_no = hunk.old_start, hunk.new_start  # the next line's numbers on each side
 
-    for start, end in zip([0, *cuts], [*cuts, len(lines)]):
+    for start, end in pairwise([0, *cuts, len(lines)]):
         part = lines[start:end]
         old_count = sum(line.kind is not LineKind.ADDED for line in part)
         new_count = sum(line.kind is not LineKind.REMOVED for line in part)

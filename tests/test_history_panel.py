@@ -11,7 +11,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
 
 from rzgit.core.commit_graph import CommitGraph
-from rzgit.ui.panels.history_model import (AUTHOR_COLUMN, DATE_COLUMN, GRAPH_COLUMN,
+from rzgit.ui.panels.history_model import (AUTHOR_COLUMN, COLUMNS, DATE_COLUMN, GRAPH_COLUMN,
                                                  HASH_COLUMN, MUTED_COLUMNS, SUBJECT_COLUMN)
 from rzgit.ui.app_actions import OPEN_COMMIT_TEXT
 from rzgit.ui.panels.history_panel import HistoryPanel
@@ -122,7 +122,7 @@ class HistoryPanelTests(unittest.TestCase):
         self.assertEqual(self.subjects()[1], "elsewhere")
         self.assertEqual((header.sectionSize(AUTHOR_COLUMN), header.sectionSize(DATE_COLUMN)),
                          (width, date))
-        self.assertEqual(sum(header.sectionSize(c) for c in range(6)), header.width())
+        self.assertEqual(sum(header.sectionSize(c) for c in range(len(COLUMNS))), header.width())
 
     def test_a_new_panel_gives_the_saved_widths_back(self):
         self.ctx.columns.set_width("history", "Date", 222)

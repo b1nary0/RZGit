@@ -1,4 +1,5 @@
-"""Commit Details: the commit selected in History, in full (spec §5.4).
+"""Commit Details: the commit selected in History, or the stash selected in Stash,
+in full (spec §5.4).
 
 The panel asks the session for the commit's details when ``selection.commit``
 changes, and collapses while it is None (Uncommitted changes). It sits below
@@ -13,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime
 from html import escape
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence, QResizeEvent
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -62,7 +63,7 @@ def full_date(date: datetime) -> str:
     return f"{text[:-2]}:{text[-2:]}"
 
 
-def person(name: str, email: str, date: datetime) -> str:
+def _person(name: str, email: str, date: datetime) -> str:
     return f"{name} <{email}>\n{format_date(date)}"
 
 
@@ -313,12 +314,12 @@ class CommitDetailsPanel(Panel):
         self._sha.setToolTip(plain_tip(details.sha))
         self._set_parents(details.parents[:1] if stash else details.parents)
         self._set_row(self._refs_name, self._refs, ", ".join(details.refs))
-        self._author.setText(person(details.author, details.author_email, details.author_date))
+        self._author.setText(_person(details.author, details.author_email, details.author_date))
         self._author.setToolTip(plain_tip(full_date(details.author_date)))
         same = ((details.committer, details.committer_email, details.committer_date)
                 == (details.author, details.author_email, details.author_date))
-        committer = "" if same else person(details.committer, details.committer_email,
-                                           details.committer_date)
+        committer = "" if same else _person(details.committer, details.committer_email,
+                                            details.committer_date)
         self._set_row(self._committer_name, self._committer, committer)
         self._committer.setToolTip(plain_tip("" if same else full_date(details.committer_date)))
 
@@ -355,7 +356,7 @@ class CommitDetailsPanel(Panel):
 
             label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             label.customContextMenuRequested.connect(
-                lambda pos, lbl=label: show_menu(self._parent_menu(lbl, pos), lbl, pos))
+                lambda pos, lbl=label: show_menu(self._parent_menu(lbl), lbl, pos))
             self._parents_box.insertWidget(i, label)
             self._parents.append(label)
 
@@ -392,7 +393,7 @@ class CommitDetailsPanel(Panel):
         select.setShortcut(QKeySequence(QKeySequence.StandardKey.SelectAll))
         return menu
 
-    def _parent_menu(self, label: QLabel, _pos: QPoint) -> QMenu:
+    def _parent_menu(self, label: QLabel) -> QMenu:
         menu = QMenu(label)
         sha = str(label.property("sha"))
         menu.addAction(COPY_SHA, lambda: QGuiApplication.clipboard().setText(sha))

@@ -101,7 +101,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.choose(self.second)
         self.panel._copy.click()
         self.assertEqual(QGuiApplication.clipboard().text(), self.second.sha)
-        menu = self.panel._parent_menu(self.panel._parents[0], QPoint())
+        menu = self.panel._parent_menu(self.panel._parents[0])
         [action] = menu.actions()
         self.assertEqual(action.text(), commit_details_panel.COPY_SHA)
         action.trigger()

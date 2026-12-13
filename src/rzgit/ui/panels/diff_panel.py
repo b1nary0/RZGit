@@ -177,7 +177,7 @@ class DiffPanel(Panel):
         for keys, slot in ((QKeySequence.StandardKey.Find, self.open_find),
                            (QKeySequence("F3"), lambda: self.find_step(1)),
                            (QKeySequence("Shift+F3"), lambda: self.find_step(-1)),
-                           (QKeySequence(COPY_PATCH_KEYS), self.copy_selected_patch),
+                           (QKeySequence(COPY_PATCH_KEYS), self._copy_selected_patch),
                            (QKeySequence("F12"), self.go_to_definition)):  # RZG-75
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.setContext(context)
@@ -195,7 +195,7 @@ class DiffPanel(Panel):
         ctx.actions.whole_file_diff.toggled.connect(self._on_whole_toggled)
 
         for action in ctx.actions.hunk_headers.values():
-            action.toggled.connect(lambda on: on and self._rerender())
+            action.toggled.connect(self._on_hunk_headers_toggled)
 
         ctx.prefs.changed.connect(self._on_pref_changed)
 
@@ -380,6 +380,10 @@ class DiffPanel(Panel):
         if self._file is not None:
             self._request(self._file, full=True)
             self._loading.start()
+
+    def _on_hunk_headers_toggled(self, on: bool) -> None:
+        if on:  # an exclusive group: the action turned off emits too, so render once
+            self._rerender()
 
     def _on_whole_toggled(self, on: bool) -> None:
         self._headers.setVisible(on)
@@ -624,7 +628,7 @@ class DiffPanel(Panel):
             scopes = (("Hunk", hunk_set), ("Selected Lines", chosen), ("File", all_lines(diff)))
 
             for title, run, suffix, with_keys in (("Copy as Patch", self.copy_patch, "", True),
-                                             ("Save as Patch", self.save_patch, "…", False)):
+                                             ("Save as Patch", self._save_patch, "…", False)):
                 submenu = menu.addMenu(title)
                 submenu.menuAction().setEnabled(reason is None)
 
@@ -665,7 +669,7 @@ class DiffPanel(Panel):
         if (patch := self._patch(lines)) is not None:
             QGuiApplication.clipboard().setText(patch)
 
-    def save_patch(self, lines: frozenset[Line]) -> None:
+    def _save_patch(self, lines: frozenset[Line]) -> None:
         """Ask where to save the patch of ``lines`` of the shown diff, and save it (§8.3)."""
         if (patch := self._patch(lines)) is None or self._diff is None:
             return
@@ -675,7 +679,7 @@ class DiffPanel(Panel):
             suggested_name=f"{PurePosixPath(self._diff.path).name}.patch",
             filters="Patches (*.patch *.diff);;All Files (*)")
 
-    def copy_selected_patch(self) -> None:
+    def _copy_selected_patch(self) -> None:
         """Ctrl+Shift+C: copy the focused view's selected lines as a patch."""
         views = self._shown_views()
         view = next((v for v in views if v.hasFocus()), None)
@@ -685,6 +689,8 @@ class DiffPanel(Panel):
 
         if view is not None:
             self.copy_patch(view.selected_lines())
+
+    # ---- VS Code and messages ----------------------------------------------
 
     def go_to_definition(self) -> bool:
         """F12 (RZG-75): the symbol at the text cursor of the focused view (the

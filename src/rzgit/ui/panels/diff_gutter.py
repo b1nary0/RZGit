@@ -205,7 +205,8 @@ class DiffGutter(QWidget):
         painter.end()
 
     def _paint_button(self, painter: QPainter, rect: QRect, hover: bool) -> None:
-        """Square, green, with a thin outline; another green when the pointer is on it."""
+        """Square, in the theme's button colour, with a thin outline; its hover colour
+        when the pointer is on it."""
         painter.save()
         painter.fillRect(rect, self._button_hover if hover else self._button)
         painter.setPen(QPen(self._button_border, 1))

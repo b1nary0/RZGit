@@ -56,7 +56,7 @@ _KINDS = MappingProxyType({LineKind.CONTEXT: RowKind.CONTEXT, LineKind.ADDED: Ro
           LineKind.REMOVED: RowKind.REMOVED})
 # A text view starts a new row at these; show them as symbols instead, so rows
 # and lines stay one to one (a CRLF line end shows as "␍").
-_VISIBLE = str.maketrans({"\r": "␍", " ": "␤", " ": "¶"})
+_VISIBLE = str.maketrans({"\r": "␍", "\u2028": "␤", "\u2029": "¶"})
 
 
 def unified_rows(diff: FileDiff) -> tuple[DiffRow, ...]:

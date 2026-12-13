@@ -213,7 +213,6 @@ class WorktreeReader(QObject):
         paths, self._pending, self._pending_paths = self._pending_paths, False, set()
         known = frozenset(self._states)
         common = self._common
-        assert self._repo is not None  # _request() checked
         self._worker.start(lambda emit: _read_worktrees(common, paths, known, emit),
                            lambda _: None,  # the next job starts when the worker is idle
                            failed=self._on_failed, item=self._on_read)
@@ -348,7 +347,9 @@ def _watch_folders(common: str) -> tuple[str, ...]:
 
     if os.path.isdir(admin):
         folders.append(admin)
-        folders.extend(e.path for e in os.scandir(admin) if e.is_dir(follow_symlinks=False))
+
+        with os.scandir(admin) as entries:
+            folders.extend(e.path for e in entries if e.is_dir(follow_symlinks=False))
 
     for top, _dirs, _files in os.walk(os.path.join(common, "refs")):
         folders.append(top)
@@ -365,12 +366,13 @@ def _admin_dirs(common: str) -> dict[str, str]:
     if not os.path.isdir(admin):
         return found
 
-    for entry in os.scandir(admin):
-        try:
-            gitdir = Path(entry.path, "gitdir").read_text(encoding="utf-8").strip()
-        except OSError:
-            continue
+    with os.scandir(admin) as entries:
+        for entry in entries:
+            try:
+                gitdir = Path(entry.path, "gitdir").read_text(encoding="utf-8").strip()
+            except OSError:
+                continue
 
-        found[entry.path] = str(canonical_path(Path(gitdir).parent))
+            found[entry.path] = str(canonical_path(Path(gitdir).parent))
 
     return found

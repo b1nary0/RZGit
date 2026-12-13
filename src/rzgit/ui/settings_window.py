@@ -318,28 +318,26 @@ class SettingsWindow(QWidget):
 
     def _show_value(self, setting: Setting, editor: QWidget) -> None:
         value = self._shown(setting)
-        blocker = QSignalBlocker(editor)
 
-        if isinstance(editor, QCheckBox):
-            editor.setChecked(bool(value))
-        elif isinstance(editor, QComboBox):
-            index = editor.findData(value)
+        with QSignalBlocker(editor):
+            if isinstance(editor, QCheckBox):
+                editor.setChecked(bool(value))
+            elif isinstance(editor, QComboBox):
+                index = editor.findData(value)
 
-            if index < 0:  # a font that isn't installed (or isn't fixed-pitch) now
-                editor.addItem(str(value), value)
-                index = editor.count() - 1
+                if index < 0:  # a font that isn't installed (or isn't fixed-pitch) now
+                    editor.addItem(str(value), value)
+                    index = editor.count() - 1
 
-            editor.setCurrentIndex(index)
-        elif isinstance(editor, QSpinBox):
-            assert isinstance(value, int)  # an int setting's
-            editor.setValue(value)
-        elif isinstance(editor, QDoubleSpinBox):
-            assert isinstance(value, (int, float))  # a float setting's
-            editor.setValue(value)
-        elif isinstance(editor, QLineEdit) and editor.text() != value:
-            editor.setText(str(value))
-
-        blocker.unblock()
+                editor.setCurrentIndex(index)
+            elif isinstance(editor, QSpinBox):
+                assert isinstance(value, int)  # an int setting's
+                editor.setValue(value)
+            elif isinstance(editor, QDoubleSpinBox):
+                assert isinstance(value, (int, float))  # a float setting's
+                editor.setValue(value)
+            elif isinstance(editor, QLineEdit) and editor.text() != value:
+                editor.setText(str(value))
 
     def _on_pref_changed(self, key: str, _value: object) -> None:
         setting, editor = self._settings.get(key), self.editors.get(key)

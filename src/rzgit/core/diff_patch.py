@@ -27,7 +27,7 @@ grouped by hunk once, and split pieces are numbered from running counts.
 from __future__ import annotations
 
 from collections.abc import Collection
-from itertools import pairwise
+from itertools import pairwise, zip_longest
 
 from rzgit.git.git_models import FileDiff, Hunk, LineKind
 from rzgit.git.repo import GitError
@@ -138,22 +138,18 @@ def _hunk(hunk: Hunk, chosen: set[int], reverse: bool, delta: int,
         # Pair the k-th removed line with the k-th added one, so a chosen
         # replacement lands where its old line was ("b, c" → "B, C" with only
         # b → B chosen gives "B, c").
-        for k in range(max(len(removed), len(added))):
-            if k < len(removed):
-                i = removed[k]
-
-                if i in chosen:
-                    entries.append(("-", i))
+        for old, new in zip_longest(removed, added):
+            if old is not None:
+                if old in chosen:
+                    entries.append(("-", old))
                 elif not reverse:
-                    entries.append((" ", i))  # it stays in the file the patch is applied to
+                    entries.append((" ", old))  # it stays in the file the patch is applied to
 
-            if k < len(added):
-                i = added[k]
-
-                if i in chosen:
-                    entries.append(("+", i))
+            if new is not None:
+                if new in chosen:
+                    entries.append(("+", new))
                 elif reverse:
-                    entries.append((" ", i))
+                    entries.append((" ", new))
 
     if all(mark == " " for mark, _ in entries):
         return None

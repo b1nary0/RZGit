@@ -135,8 +135,10 @@ class HistoryModel(QAbstractTableModel):
         self.dataChanged.emit(self.index(0, 0), self.index(0, 0), [Qt.ItemDataRole.DisplayRole])
 
     def set_commits(self, commits: tuple[Commit, ...], index: CommitIndex | None = None) -> bool:
-        """Show ``commits``. Returns False if the model was reset. ``index``: the
-        session's ``history_index``, used while it indexes ``commits``.
+        """Show ``commits``. Returns whether they only added to the end of what was
+        there; False means the history was replaced (and, unless filtered, the model
+        reset). ``index``: the session's ``history_index``, used while it indexes
+        ``commits``.
 
         When ``commits`` only adds to the end of what's shown (a page, whose
         first part is the same objects), the new rows are inserted instead.

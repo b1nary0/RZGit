@@ -78,7 +78,7 @@ class ControlsPanel(Panel):
 
     def _render_branch(self, *_args: object) -> None:
         session = self.ctx.session
-        self._label = branch_label(session.repo is not None, session.head, session.head_sha)
+        self._label = _branch_label(session.repo is not None, session.head, session.head_sha)
         self._branch.set_label(self._label)
         self._branch.setToolTip(plain_tip(self._label))
         self._branch.setEnabled(session.repo is not None)
@@ -305,7 +305,7 @@ class _BranchButton(QToolButton):
         return self.fontMetrics().size(Qt.TextFlag.TextShowMnemonic, self.text()).width()
 
 
-def branch_label(has_repo: bool, head: str | None, head_sha: str | None) -> str:
+def _branch_label(has_repo: bool, head: str | None, head_sha: str | None) -> str:
     """The branch button's label: the branch, a detached HEAD, or a fresh repo's branch."""
     if not has_repo:
         return NO_REPO

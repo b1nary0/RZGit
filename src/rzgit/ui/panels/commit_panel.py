@@ -2,8 +2,9 @@
 
 The panel sits below Files and collapses while nothing is staged, unless one
 of its fields has focus (checked after the event loop turns, so moving between
-the fields doesn't count) or Amend is on. The message is the open repository's
-draft (``ctx.drafts``): ``summary``, plus a blank line and the description.
+the fields doesn't count) or Amend is on, and while a commit is selected (Commit
+Files takes its place). The message is the open repository's draft
+(``ctx.drafts``): ``summary``, plus a blank line and the description.
 
 The button says what's needed ("Stage Files to Commit", "Type a Message to
 Commit", "Committing…", "Commit 3 Files"); only the last is enabled. After the

@@ -99,7 +99,7 @@ class UnifiedRowsTests(unittest.TestCase):
         self.assertEqual([r.line for r in right if r.kind is K.ADDED], [3, 5])
 
     def test_characters_that_would_split_a_row_are_shown_as_symbols(self):
-        diff = FileDiff("f", (Hunk(HEADER, 1, 1, (DiffLine(A, None, 1, "a\rb c\r"),)),))
+        diff = FileDiff("f", (Hunk(HEADER, 1, 1, (DiffLine(A, None, 1, "a\rb\u2029c\r"),)),))
         self.assertEqual(unified_rows(diff)[1].text, "a␍b¶c␍")
 
     def test_no_hunks_no_rows(self):
@@ -250,11 +250,11 @@ class WholeRowsTests(unittest.TestCase):
         found = stretches(left)
         self.assertEqual(found, stretches(right))
         keys = {s.key for s in found}
-        (a, marks_a), (b, _marks_b) = fold(left, found, keys), fold(right, found, keys)
+        (a, marks_a), (b, marks_b) = fold(left, found, keys), fold(right, found, keys)
         self.assertEqual(len(a), len(b))
         self.assertEqual([n for n, r in enumerate(a) if r.kind is K.FOLD],
                          [n for n, r in enumerate(b) if r.kind is K.FOLD])
-        self.assertEqual(marks_a, {})
+        self.assertEqual((marks_a, marks_b), ({}, {}))
 
 
 class CopyTextTests(unittest.TestCase):

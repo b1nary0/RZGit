@@ -774,6 +774,20 @@ class MainWindowTests(unittest.TestCase):
         self.assertEqual(len(window.session.history), 2)  # one page loaded…
         self.assertIn("  ·  5 commits  ·  ", window.statusBar().currentMessage())  # …all counted
 
+    def test_status_bar_counts_changed_files_in_words(self):
+        repo = make_repo(self.tmp / "repo")
+        commit_file(repo, "a.txt", "1", "first")
+        (repo / "b.txt").write_text("new\n")
+        window = self.start()
+        window.session.open(repo)
+        wait_idle(window.session)
+        self.assertTrue(window.statusBar().currentMessage().endswith("  ·  1 changed file"))
+
+        (repo / "c.txt").write_text("new\n")
+        window.session.refresh()
+        wait_idle(window.session)
+        self.assertTrue(window.statusBar().currentMessage().endswith("  ·  2 changed files"))
+
     def test_a_save_from_this_window_shows_in_its_status_bar_for_a_while(self):
         """RZG-76, spec §8.3: the summary is held back while the notice shows."""
         repo = make_repo(self.tmp / "repo")

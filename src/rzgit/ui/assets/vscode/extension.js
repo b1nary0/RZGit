@@ -93,15 +93,21 @@ function createHandler(vscode, { retryMs = RETRY_MS, stepMs = STEP_MS } = {}) {
       && a.full.start.line <= b.full.end.line && b.full.start.line <= a.full.end.line;
   }
 
-  function unique(places) {
+  // The first of each key, in order.
+  function unique(items, keyOf) {
     const seen = new Set();
-    return places.filter((p) => !seen.has(key(p)) && seen.add(key(p)));
+    return items.filter((item) => {
+      const k = keyOf(item);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
   }
 
   // The definitions to go to: not the declarations, and not headers when
   // something else is left (a C++ function is declared in one, defined elsewhere).
   function definitionsOnly(definitions, declarations) {
-    let chosen = unique(definitions);
+    let chosen = unique(definitions, key);
     const notDeclared = chosen.filter((d) => !declarations.some((x) => overlaps(d, x)));
     if (notDeclared.length) chosen = notDeclared;
     const notHeaders = chosen.filter((d) => !HEADER.test(filePath(d)));
@@ -159,8 +165,7 @@ function createHandler(vscode, { retryMs = RETRY_MS, stepMs = STEP_MS } = {}) {
       const own = { uri: s.location.uri, range: s.location.range, full: s.location.range };
       places.push({ symbol: s, place: definitions.length ? definitions[0] : own });
     }
-    const seen = new Set();
-    return places.filter((p) => !seen.has(key(p.place)) && seen.add(key(p.place)));
+    return unique(places, (p) => key(p.place));
   }
 
   function show(uri, range) {

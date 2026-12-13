@@ -366,6 +366,8 @@ class DiffView(QPlainTextEdit):
 
         self.setTextCursor(cursor)
 
+    # ---- line buttons, keys and rows ------------------------------------------
+
     def _on_button(self, n: int) -> None:
         """A selected line's button acts on the whole selection; another's on its line."""
         self.lines_clicked.emit(self.selection.lines() if n in self.selection

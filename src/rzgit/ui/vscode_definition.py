@@ -187,11 +187,12 @@ class VSCodeDefinition(QObject):
 
         if self.ask_install():
             self._installer = VSCodeExtensionInstaller(self._window, self._launcher.command())
-            self._installer.finished.connect(lambda ok: ok and self._set_installed())
+            self._installer.finished.connect(self._on_install_finished)
             self._installer.install()
 
-    def _set_installed(self) -> None:
-        self._installed = True
+    def _on_install_finished(self, ok: bool) -> None:
+        if ok:
+            self._installed = True
 
     def ask_install(self) -> bool:
         box = MessageBox(QMessageBox.Icon.Question, "Go to Definition in VS Code", OFFER,
@@ -236,9 +237,12 @@ class VSCodeDefinition(QObject):
             out = bytes(process.readAllStandardOutput().data()).decode("utf-8", "replace")
             answer(EXTENSION_ID in out.lower().split())
 
+        def on_error(error: QProcess.ProcessError) -> None:
+            if error is QProcess.ProcessError.FailedToStart:
+                answer(None)
+
         process.finished.connect(on_finished)
-        process.errorOccurred.connect(
-            lambda error: error is QProcess.ProcessError.FailedToStart and answer(None))
+        process.errorOccurred.connect(on_error)
         timer.timeout.connect(lambda: answer(None))
         timer.start(LIST_MS)
         process.start(argv[0], [*argv[1:], "--list-extensions"])
