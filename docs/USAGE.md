@@ -408,7 +408,9 @@ own language support:
 - Without the extension, VS Code opens the file with the cursor on the name. Pressing F12
   there goes to its definition.
 - The extension listens only for RZGit, on a socket that only your user can open, and
-  only opens files of its own workspace.
+  only opens files of its own workspace. If the socket's folder belongs to another user,
+  or other users could open it, neither side uses it: VS Code opens the file at the name
+  instead, and the log says why.
 
 **Selecting and copying text.** You can select the diff's text like text in an editor:
 drag to select, double-click a word, or triple-click a line. Ctrl+A selects all the text

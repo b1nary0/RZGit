@@ -15,7 +15,9 @@ definition: the definition provider less the declaration provider (and less
 headers when something else is left), else the workspace symbols of that name,
 each resolved the same way; different symbols get a pick list. Both retry about
 5 s while a language server starts. The socket is tried every 250 ms for up to
-10 s (a window that is opening). On KDE Wayland KWin won't raise the window
+10 s (a window that is opening), each time only if its folder is safe
+(``unsafe_folder``): else the file opens at the symbol, with a warning in the log.
+A reply over ``MAX_REPLY`` bytes counts as none. On KDE Wayland KWin won't raise the window
 without an activation token and only marks it as wanting attention; that is
 accepted (decided 2026-11-18).
 """
@@ -34,10 +36,12 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from rzgit.core.symbol_at import find_symbol_near
 from rzgit.core.vscode_socket import (
     EXTENSION_ID,
+    MAX_REPLY,
     Reply,
     definition_request,
     parse_reply,
     socket_path,
+    unsafe_folder,
 )
 from rzgit.ui.vscode_extension_installer import VSCodeExtensionInstaller
 from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCodeLauncher
@@ -256,7 +260,7 @@ class _Exchange(QObject):
     def __init__(self, parent: QObject, path: Path, request: DefinitionRequest,
                  done: Callable[[Reply | None], None]):
         super().__init__(parent)
-        self._path, self._data = str(path), request.data()
+        self._folder, self._path, self._data = path.parent, str(path), request.data()
         self._done: Callable[[Reply | None], None] | None = done  # None once called
         self._connect_ms, self._buffer = CONNECT_MS, b""
         self._socket = QLocalSocket(self)
@@ -275,6 +279,13 @@ class _Exchange(QObject):
 
     def _connect(self) -> None:
         if self._done is None:
+            return
+
+        problem = unsafe_folder(self._folder)
+
+        if problem is not None:  # another user may be listening there
+            log.warning("VS Code extension not used: %s", problem)
+            self._finish(None)
             return
 
         self._socket.abort()
@@ -297,7 +308,9 @@ class _Exchange(QObject):
     def _on_ready_read(self) -> None:
         self._buffer += bytes(self._socket.readAll().data())
 
-        if b"\n" in self._buffer:
+        if len(self._buffer) > MAX_REPLY:
+            self._finish(None)
+        elif b"\n" in self._buffer:
             self._finish(parse_reply(self._buffer))
 
     def _on_disconnected(self) -> None:

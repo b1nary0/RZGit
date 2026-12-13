@@ -28,7 +28,7 @@ class FakeExtension:
     answers with ``reply``."""
 
     def __init__(self, path: Path, reply: bytes = b'{"ok": true, "how": "definition"}\n'):
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # as the extension makes it
         self.path, self.reply, self.requests = path, reply, []
         self.server = QLocalServer()
 
@@ -164,6 +164,30 @@ class VSCodeDefinitionTests(unittest.TestCase):
     def test_an_extension_that_doesnt_answer(self):
         self.open_repo()
         fake = self.extension(reply=b"")
+        fake.listen()
+        self.vscode.go_to_definition("helper", "a.py", 8)
+        self.assertIsNone(self.wait_reply())
+        self.assertEqual(self.started[-1][-1], f"{self.file}:8:9")
+
+    def test_a_socket_folder_other_users_can_open_isnt_used(self):
+        # Another user could listen there and answer ok, so --goto never ran (RZG-126).
+        self.open_repo()
+        fake = self.extension()
+        fake.listen()
+        fake.path.parent.chmod(0o755)
+
+        with self.assertLogs("rzgit.ui.vscode_definition", "WARNING") as logs:
+            self.vscode.go_to_definition("helper", "a.py", 8)
+            self.assertIsNone(self.wait_reply())
+
+        self.assertIn("other users", logs.output[0])
+        self.assertEqual(fake.requests, [])
+        self.assertEqual(self.started[-1][-1], f"{self.file}:8:9")
+
+    def test_a_reply_over_the_cap_counts_as_none(self):
+        self.open_repo()
+        message = "x" * vscode_definition.MAX_REPLY
+        fake = self.extension(reply=json.dumps({"ok": True, "message": message}).encode() + b"\n")
         fake.listen()
         self.vscode.go_to_definition("helper", "a.py", 8)
         self.assertIsNone(self.wait_reply())

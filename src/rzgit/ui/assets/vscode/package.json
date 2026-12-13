@@ -3,7 +3,7 @@
   "publisher": "rzgit",
   "displayName": "RZGit",
   "description": "Lets RZGit open a symbol's definition in this window (Go to Definition in VS Code).",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "UNLICENSED",
   "engines": {
     "vscode": "^1.80.0"

@@ -242,3 +242,36 @@ test('the socket: one request and one reply per connection, only for its user', 
   fs.rmdirSync(path.dirname(file));
   fs.rmdirSync(runtime);
 });
+
+test('the socket: not in a folder that is a link, or another user\'s', () => {
+  const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'rzgit-ext-test-'));
+  const env = { XDG_RUNTIME_DIR: runtime };
+  const folder = extension.socketFolder(env);
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'rzgit-ext-other-'));
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (text) => warned.push(text);
+  try {
+    fs.symlinkSync(elsewhere, folder); // someone else's folder, under our name
+    assert.equal(extension.serve(async () => null, ROOT, env), null);
+    assert.deepEqual(fs.readdirSync(elsewhere), []);
+    fs.unlinkSync(folder);
+
+    const getuid = process.getuid;
+    process.getuid = () => getuid() + 1; // the folder now belongs to "another user"
+    try {
+      assert.equal(extension.serve(async () => null, ROOT, env), null);
+    } finally {
+      process.getuid = getuid;
+    }
+    assert.deepEqual(fs.readdirSync(folder), []);
+    assert.equal(warned.length, 2);
+    assert.match(warned[1], /belongs to another user/);
+    assert.equal(extension.unsafeFolder(folder), null);
+  } finally {
+    console.warn = warn;
+  }
+  fs.rmdirSync(folder);
+  fs.rmdirSync(elsewhere);
+  fs.rmdirSync(runtime);
+});

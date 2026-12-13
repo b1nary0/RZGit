@@ -95,6 +95,31 @@ class InstallDesktopTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.data.exists())
 
+    def program_in(self, folder_name):
+        program = Path(self._tmp.name) / folder_name / "rzgit"
+        program.parent.mkdir()
+        shutil.copy2(self.exec_path, program)
+        return program
+
+    def test_an_ampersand_and_a_percent_in_the_path(self):
+        # bash 5.2 read an unquoted & as the matched text; Exec writes % as %% (RZG-126).
+        program = self.program_in("a&b 100%u")
+        result = self.run_script(exec_path=program)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        field = str(program).replace("%", "%%")
+        self.assertIn(f'Exec="{field}" %f\n', self.entry.read_text())
+
+        if shutil.which("desktop-file-validate"):
+            check = subprocess.run(["desktop-file-validate", str(self.entry)],
+                                   capture_output=True, text=True)
+            self.assertEqual((check.returncode, check.stdout), (0, ""))
+
+    def test_refuses_a_path_with_a_newline(self):
+        result = self.run_script(exec_path=self.program_in("two\nlines"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("newline", result.stderr)
+        self.assertFalse(self.data.exists())
+
     @unittest.skipUnless(shutil.which("desktop-file-validate"), "desktop-file-validate not installed")
     def test_entries_validate(self):
         self.run_script()

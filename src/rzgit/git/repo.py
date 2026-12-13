@@ -1006,7 +1006,8 @@ class Repo:
             case _:
                 raise ValueError(f"not a diff source: {source!r}")
 
-        raw = self.git_bytes(*args, ok_codes=ok_codes)
+        # A path means itself: a tracked "*" doesn't diff every file (RZG-126).
+        raw = self.git_bytes("--literal-pathspecs", *args, ok_codes=ok_codes)
 
         if source is DiffSource.UNTRACKED and not raw:
             # Exit code 1 also means "can't read it"; a readable file always has a header.

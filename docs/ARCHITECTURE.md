@@ -182,7 +182,8 @@ on the main thread only (`core/gc_on_main_thread.py` says why).
 - **No prompt can hang:** no editor, no terminal prompt (`GIT_TERMINAL_PROMPT=0`); a
   network command may use a desktop askpass. `test_network_worker.py`.
 - **Reads write nothing** (`GIT_OPTIONAL_LOCKS=0`: `test_repo.py`), and paths go with
-  `--literal-pathspecs` (`test_git_env.py`).
+  `--literal-pathspecs`, diff reads included, so a tracked `*` means itself
+  (`test_git_env.py`, `test_repo.py`).
 - **A repository's own config runs nothing on reads:** command-scope overrides beat its
   local config for every key that would run a program on `status`, `log` or `diff`
   (`repo.py`'s docstring lists them), and git older than 2.31, which can't take them, is
@@ -376,6 +377,9 @@ part (`ColumnPrefs`, `SortPrefs`, `CommitDrafts`, `Preferences`, `FileSaver`).
   result, such as the commit drafts, is in files of its own, owned by that feature.
 - **One path per folder:** every stored folder goes through `canonical_path`, so every
   caller agrees.
+- **Only the user reads it:** it holds repository paths and tool commands, so its folder
+  is `0700` and the file `0600`, made before `QSettings` first writes it (`QSettings`
+  keeps a file's mode when it saves). `test_app_settings.py`.
 - **Each change is written at once,** not on close, except the window's layout and
   geometry, which each window saves as it closes.
 - **Built-in layouts follow the code; custom ones stay:** a saved layout that was a preset

@@ -1,3 +1,4 @@
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +25,37 @@ class AppSettingsTests(unittest.TestCase):
     def reopen(self):
         self.settings.sync()
         return AppSettings(self.path)
+
+    def mode(self, path):
+        return stat.S_IMODE(path.stat().st_mode)
+
+    def test_only_the_user_reads_a_new_settings_file(self):
+        path = Path(self._tmp.name) / "new" / "settings.ini"
+        settings = AppSettings(path)
+        self.assertEqual((self.mode(path.parent), self.mode(path)), (0o700, 0o600))
+        settings.last_repo = "/repos/one"
+        settings.sync()  # QSettings replaces the file: the mode stays
+        self.assertEqual(self.mode(path), 0o600)
+        self.assertEqual(AppSettings(path).last_repo, str(Path("/repos/one").resolve()))
+
+    def test_an_existing_settings_file_is_made_private(self):
+        folder = Path(self._tmp.name) / "old"
+        folder.mkdir(mode=0o755)
+        path = folder / "settings.ini"
+        path.write_text("[recent]\nkept=1\n")
+        path.chmod(0o644)
+        settings = AppSettings(path)
+        self.assertEqual((self.mode(folder), self.mode(path)), (0o700, 0o600))
+        self.assertEqual(settings._settings.value("recent/kept"), "1")
+
+    def test_settings_that_cant_be_made_private_still_open(self):
+        folder = Path(self._tmp.name) / "a-file"
+        folder.write_text("")  # its "folder" can't be made
+
+        with self.assertLogs("rzgit.core.app_settings", "WARNING"):
+            settings = AppSettings(folder / "settings.ini")
+
+        self.assertIsNone(settings.last_repo)
 
     def test_empty_by_default(self):
         self.assertIsNone(self.settings.last_repo)

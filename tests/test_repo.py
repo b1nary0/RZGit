@@ -576,6 +576,29 @@ class RepoCommandTests(unittest.TestCase):
         self.repo.stage([":x", "*.c"])
         self.assertEqual(self.status(), {":x": "A ", "*.c": "A ", "b.c": "??"})
 
+    def test_a_diff_reads_only_the_path_it_names(self):
+        # A tracked file named "*" was a pattern, so its diff took in every file (RZG-126).
+        commit_file(self.path, "*", "star\n", "first")
+        commit_file(self.path, "a.txt", "a\n", "second")
+        (self.path / "*").write_text("star 2\n")
+        (self.path / "a.txt").write_text("a 2\n")
+        git(self.path, "add", "-A")
+        git(self.path, "commit", "-q", "-m", "third")
+        sha = git(self.path, "rev-parse", "HEAD").strip()
+        (self.path / "*").write_text("star 3\n")
+        (self.path / "a.txt").write_text("a 3\n")
+        git(self.path, "add", "-A")
+        (self.path / "*").write_text("star 4\n")
+        (self.path / "a.txt").write_text("a 4\n")
+
+        for source, commit, new in ((DiffSource.WORKTREE, None, "star 4"),
+                                    (DiffSource.INDEX, None, "star 3"),
+                                    (DiffSource.COMMIT, sha, "star 2")):
+            diff = self.repo.diff("*", source, commit=commit)
+            texts = [line.text for hunk in diff.hunks for line in hunk.lines]
+            self.assertEqual(texts[-1], new, source)
+            self.assertFalse([t for t in texts if t.startswith("a")], source)
+
     def test_failure_raises(self):
         commit_file(self.path, "a.txt", "1", "first")
 

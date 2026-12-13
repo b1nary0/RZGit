@@ -62,6 +62,11 @@ install_all() {
         echo "or point RZGIT_EXEC at the rzgit to start." >&2
         exit 1
     fi
+    # An entry is one line per key: a newline (or any control character) would end Exec early.
+    if [[ "$exec_path" == *[[:cntrl:]]* ]]; then
+        echo "install-desktop: can't write $exec_path into the entry (it has a newline or another control character)." >&2
+        exit 1
+    fi
     # Exec's quoting rules: a path with any of these can't be written in plainly.
     if [[ "$exec_path" == *[\"\`\$\\]* ]]; then
         echo "install-desktop: can't write $exec_path into the entry (it has \" \` \$ or \\)." >&2
@@ -74,7 +79,10 @@ install_all() {
 
     local template
     template="$(< "$here/$app_id.desktop")"
-    printf '%s\n' "${template//@EXEC@/$exec_path}" > "$entry"
+    # Exec writes a literal % as %%. The replacement is quoted, so bash 5.2's
+    # patsub_replacement can't read an & in the path as "the matched text".
+    local exec_field="${exec_path//"%"/%%}"
+    printf '%s\n' "${template//@EXEC@/"$exec_field"}" > "$entry"
     listed+=("$entry")
 
     local png name size target

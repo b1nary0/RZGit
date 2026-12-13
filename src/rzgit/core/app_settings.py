@@ -9,12 +9,17 @@ explicitly preserves as its own result, such as the commit drafts, is in files o
 One AppSettings is shared by every window; panels don't get it, only small objects
 that hold their part (``ColumnPrefs``, ``SortPrefs``, ``CommitDrafts``, ``FileSaver``).
 QSettings is ``~/.config/RZGit/RZGit.conf`` (app.py names organisation and app).
+
+**Only the user reads it** (RZG-126): it holds repository paths and tool commands.
+The folder is made ``0700`` and the file ``0600`` before QSettings first writes it;
+QSettings keeps a file's mode when it saves.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -53,6 +58,7 @@ class AppSettings:
         self._settings = (
             QSettings(str(path), QSettings.Format.IniFormat) if path is not None else QSettings()
         )
+        _keep_private(Path(self._settings.fileName()))
 
     @property
     def last_repo(self) -> str | None:
@@ -311,3 +317,15 @@ class AppSettings:
             self._settings.remove(key)
         else:
             self._settings.setValue(key, value)
+
+
+def _keep_private(file: Path) -> None:
+    """Make ``file``'s folder ``0700`` and ``file`` ``0600``, creating them if needed, so
+    QSettings' first save is already private. A failure is logged: the app still runs."""
+    try:
+        file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        file.parent.chmod(0o700)
+        os.close(os.open(file, os.O_WRONLY | os.O_CREAT, 0o600))
+        file.chmod(0o600)  # one made before this
+    except OSError as exc:
+        log.warning("Can't make the settings private (%s): %s", file, exc)

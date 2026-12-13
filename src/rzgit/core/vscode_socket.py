@@ -7,7 +7,11 @@ One JSON line goes each way. Plain Python.
 
 The path is ``<base>/vscode-<h>.sock``: ``<base>`` is ``$XDG_RUNTIME_DIR/rzgit``
 (else ``<tmp>/rzgit-<uid>``), made ``0700`` so no other user can connect, and
-``<h>`` the first 16 hex digits of the SHA-256 of the target. RZGit sends
+``<h>`` the first 16 hex digits of the SHA-256 of the target. Both sides use the
+folder only if it is a real folder, the user's own and ``0700`` (``unsafe_folder``):
+another user could make ``/tmp/rzgit-<uid>`` first, listen there, read the paths and
+symbols sent, and answer ``ok`` so the ``--goto`` fallback never runs (RZG-126). A
+reply is at most ``MAX_REPLY`` bytes. RZGit sends
 ``{"cmd": "definition", "symbol", "file", "line", "col"}`` (``col`` in UTF-16
 units, 1-based); the extension accepts nothing else, and no file outside its
 workspace folders.
@@ -18,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -25,6 +30,7 @@ from pathlib import Path
 
 EXTENSION_ID = "rzgit.rzgit-vscode"  # publisher.name, in assets/vscode/package.json
 HOW = ("definition", "symbol", "pick", "none")  # how the extension found it
+MAX_REPLY = 64 * 1024  # a longer reply isn't one
 
 
 def socket_folder(env: Mapping[str, str] | None = None) -> Path:
@@ -36,6 +42,26 @@ def socket_folder(env: Mapping[str, str] | None = None) -> Path:
         return Path(runtime) / "rzgit"
 
     return Path(tempfile.gettempdir()) / f"rzgit-{os.getuid()}"
+
+
+def unsafe_folder(folder: Path) -> str | None:
+    """Why the socket folder can't be used, or None: it is a real folder (not a
+    link), the user's own, and ``0700``; or it doesn't exist yet (a window opening)."""
+    try:
+        info = os.lstat(folder)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        return f"{folder}: {exc.strerror or exc}"
+
+    if not stat.S_ISDIR(info.st_mode):
+        return f"{folder} isn't a folder"
+    if info.st_uid != os.getuid():
+        return f"{folder} belongs to another user"
+    if stat.S_IMODE(info.st_mode) != 0o700:
+        return f"{folder} can be opened by other users (mode {stat.S_IMODE(info.st_mode):o})"
+
+    return None
 
 
 def socket_path(target: Path | str, env: Mapping[str, str] | None = None) -> Path:

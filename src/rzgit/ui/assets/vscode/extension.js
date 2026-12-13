@@ -30,6 +30,25 @@ function socketFolder(env = process.env) {
   return path.join(os.tmpdir(), `rzgit-${process.getuid()}`);
 }
 
+// Why the socket folder can't be used, or null: it must be a real folder (not a
+// link) of this user. Another user could make /tmp/rzgit-<uid> first and read
+// what is sent. RZGit checks the same, and that it is 0700 (unsafe_folder).
+function unsafeFolder(folder) {
+  let info = null;
+  try {
+    info = fs.lstatSync(folder);
+  } catch (error) {
+    return `${folder}: ${error.message}`;
+  }
+  if (!info.isDirectory()) {
+    return `${folder} isn't a folder`;
+  }
+  if (info.uid !== process.getuid()) {
+    return `${folder} belongs to another user`;
+  }
+  return null;
+}
+
 function socketPath(target, env = process.env) {
   const digest = crypto.createHash('sha256').update(target, 'utf8').digest('hex');
   return path.join(socketFolder(env), `vscode-${digest.slice(0, 16)}.sock`);
@@ -251,11 +270,17 @@ function createHandler(vscode, { retryMs = RETRY_MS, stepMs = STEP_MS } = {}) {
   };
 }
 
-// Listen on the window's socket; one request per connection.
+// Listen on the window's socket; one request per connection. null, with a
+// warning, if its folder isn't this user's own (unsafeFolder).
 function serve(handle, target, env = process.env) {
   const file = socketPath(target, env);
   const folder = path.dirname(file);
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const problem = unsafeFolder(folder);
+  if (problem) {
+    console.warn(`RZGit: not listening: ${problem}`);
+    return null;
+  }
   fs.chmodSync(folder, 0o700);
   try {
     fs.unlinkSync(file); // a window that didn't close cleanly
@@ -319,13 +344,15 @@ function serve(handle, target, env = process.env) {
 function activate(context) {
   const vscode = require('vscode'); // eslint-disable-line global-require
   const target = workspaceTarget(vscode);
-  if (target) {
-    context.subscriptions.push(serve(createHandler(vscode), target));
+  const served = target ? serve(createHandler(vscode), target) : null;
+  if (served) {
+    context.subscriptions.push(served);
   }
 }
 
 function deactivate() {}
 
 module.exports = {
-  activate, deactivate, createHandler, serve, socketFolder, socketPath, workspaceTarget,
+  activate, deactivate, createHandler, serve, socketFolder, socketPath, unsafeFolder,
+  workspaceTarget,
 };
