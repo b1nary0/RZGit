@@ -1,14 +1,14 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QWidget
 
 from rzgit.core.file_saver import FileSaver
 from rzgit.ui.save_dialog import SaveDialog
-from tests.support import SignalRecorder, memory_settings, qt_app
+from rzgit.ui.widgets.message_box import Prompts
+from tests.support import SignalRecorder, fake_prompts, memory_settings, qt_app
 
 
 class SaveDialogTests(unittest.TestCase):
@@ -22,7 +22,8 @@ class SaveDialogTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.dir = Path(self._tmp.name)
-        self.dialog = SaveDialog(FileSaver(memory_settings()))
+        self.prompts = fake_prompts()
+        self.dialog = SaveDialog(FileSaver(memory_settings()), self.prompts)
         self.parent = QWidget()
         self.addCleanup(self.parent.deleteLater)
         self.asked: list[tuple[str, Path, str]] = []
@@ -66,14 +67,13 @@ class SaveDialogTests(unittest.TestCase):
     def test_a_failed_write_is_shown_and_gives_none(self):
         self.answer = self.dir / "missing" / "out.patch"
 
-        with mock.patch("rzgit.ui.save_dialog.MessageBox.warning") as warning:
-            self.assertIsNone(self.save())
-
-        parent, title, text = warning.call_args.args
-        self.assertIs(parent, self.parent)
-        self.assertEqual(title, "Couldn't save")
-        self.assertIn(str(self.answer), text)
-        self.assertIn("No such file or directory", text)
+        self.assertIsNone(self.save())
+        [box] = self.prompts.asked
+        self.assertIs(box.parent, self.parent)
+        self.assertEqual((box.kind, box.title, box.options["warn"]),
+                         ("tell", "Couldn't save", True))
+        self.assertIn(str(self.answer), box.text)
+        self.assertIn("No such file or directory", box.text)
 
 
     # ---- a chosen path that is a symlink (RZG-123) -----------------------------------
@@ -93,6 +93,8 @@ class SaveDialogTests(unittest.TestCase):
         return seen
 
     def test_an_existing_link_names_its_target_and_cancel_keeps_it(self):
+        self.dialog = SaveDialog(FileSaver(memory_settings()), Prompts())  # the real box
+        self.dialog.ask_path = self.ask_path
         target = self.dir / "bashrc"
         target.write_text("keep\n")
         self.answer = self.dir / "a.patch"
@@ -110,8 +112,12 @@ class SaveDialogTests(unittest.TestCase):
         target.write_text("old\n")
         self.answer = self.dir / "a.patch"
         self.answer.symlink_to(target)
-        self.answer_link_box("Replace")
+        self.prompts.answers = [True]
         self.assertEqual(self.save(), target.resolve())
+        [box] = self.prompts.asked
+        # Replace isn't destructive: the box is the warning, Cancel its default.
+        self.assertEqual((box.kind, box.title, box.options["yes"], box.options["destructive"]),
+                         ("confirm", "Save Patch", "Replace", False))
         self.assertEqual(target.read_text(), "data\n")
         self.assertTrue(self.answer.is_symlink())
 
@@ -120,9 +126,8 @@ class SaveDialogTests(unittest.TestCase):
         target.parent.mkdir()
         self.answer = self.dir / "a.patch"
         self.answer.symlink_to(target)
-        seen = self.answer_link_box("Cancel")
         self.assertIsNone(self.save())
-        self.assertIn(f"is a link to {target.resolve()}", seen[0])
+        self.assertIn(f"is a link to {target.resolve()}", self.prompts.asked[0].text)
         self.assertFalse(target.exists())
 
     def test_a_plain_file_or_a_folder_link_on_the_path_doesnt_ask(self):
@@ -130,10 +135,9 @@ class SaveDialogTests(unittest.TestCase):
         real.mkdir()
         (self.dir / "linked").symlink_to(real)
 
-        with mock.patch("rzgit.ui.save_dialog.MessageBox.exec") as shown:
-            for answer in (self.dir / "plain.patch", self.dir / "linked" / "in.patch"):
-                self.answer = answer
-                self.assertIsNotNone(self.save())
+        for answer in (self.dir / "plain.patch", self.dir / "linked" / "in.patch"):
+            self.answer = answer
+            self.assertIsNotNone(self.save())
 
-        shown.assert_not_called()
+        self.assertEqual(self.prompts.asked, [])
         self.assertEqual((real / "in.patch").read_text(), "data\n")

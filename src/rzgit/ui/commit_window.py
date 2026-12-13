@@ -18,6 +18,7 @@ title ends "(no longer in history)", by ``CommitPresence``, Selection's rule.
 from __future__ import annotations
 
 import dataclasses
+from functools import partial
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QCloseEvent
@@ -33,7 +34,6 @@ from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_model import Area, Arrangement, LayoutState, Orientation, PanelNode, SplitNode
 from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.widgets.amend_box import confirm_pushed_amend
-from rzgit.ui.widgets.message_box import MessageBox
 
 GONE = " (no longer in history)"
 DEFAULT_SIZE = (900, 600)
@@ -69,7 +69,8 @@ class CommitWindow(QWidget):
 
         self.session = session = RepoSession()
         self.selection = selection = Selection(session)
-        actions = AppActions(session, selection, confirm_amend=confirm_pushed_amend)  # panels: ctx.actions
+        actions = AppActions(session, selection,  # panels: ctx.actions
+                             confirm_amend=partial(confirm_pushed_amend, main.prompts))
 
         # The view toggles start from the main window's, then stay this window's.
         ViewToggles.of(main.actions).apply(actions)
@@ -126,7 +127,7 @@ class CommitWindow(QWidget):
         self.setWindowTitle(commit_window_title(self.commit, self._repo_name, self._gone))
 
     def _show_error(self, message: str) -> None:
-        MessageBox.error(self, "Git error", message)
+        self.ctx.prompts.error(self, "Git error", message)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self.settings.commit_window_geometry = self.saveGeometry()

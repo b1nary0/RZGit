@@ -5,7 +5,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QTimer
 from PySide6.QtWidgets import QMenu, QMessageBox, QPushButton, QWidget
 
 from rzgit.ui.widgets.context_menu import show_menu
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import ButtonRole, MessageBox, Prompts
 from tests.support import qt_app
 
 _Button = QMessageBox.StandardButton
@@ -100,10 +100,16 @@ class MessageBoxFreedTests(unittest.TestCase):
         free_deleted()
         self.assertFalse(shiboken6.isValid(box))
 
-    def test_the_static_calls_free_their_boxes(self):
-        self.answer(_Button.Yes)
-        self.assertEqual(MessageBox.question(self.window, "Title", "Text"), _Button.Yes)
+    def test_prompts_free_their_boxes(self):
+        prompts = Prompts()
+        self.answer(_Button.Cancel)
+        self.assertIsNone(prompts.ask(self.window, "Title", "Text",
+                                      buttons=[("Go", ButtonRole.AcceptRole)]))
+        self.answer(_Button.Cancel)
+        self.assertFalse(prompts.confirm(self.window, "Title", "Text", yes="Drop"))
         self.answer(_Button.Ok)
-        MessageBox.error(self.window, "Title", "a git error")
+        prompts.tell(self.window, "Title", "Text")
+        self.answer(_Button.Ok)
+        prompts.error(self.window, "Title", "a git error")
         free_deleted()
         self.assertEqual(self.window.findChildren(MessageBox), [])

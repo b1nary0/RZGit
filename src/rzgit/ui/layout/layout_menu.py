@@ -5,19 +5,21 @@ It follows ``SavedLayouts.changed``, so a layout saved in another window is list
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QInputDialog, QLineEdit, QMenu, QMessageBox, QWidget
+from PySide6.QtWidgets import QMenu, QWidget
 
 from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_model import to_dict
 from rzgit.ui.layout.layout_presets import PRESETS, Preset, restore_layout
 from rzgit.ui.layout.manage_layouts_dialog import ManageLayoutsDialog
 from rzgit.ui.layout.saved_layouts import SavedLayouts
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import Prompts
 
 
 class LayoutMenu(QMenu):
-    def __init__(self, host: LayoutHost, layouts: SavedLayouts, parent: QWidget | None = None):
+    def __init__(self, host: LayoutHost, layouts: SavedLayouts, prompts: Prompts,
+                 parent: QWidget | None = None):
         super().__init__("&Layout", parent)
+        self._prompts = prompts
         self._host = host
         self._layouts = layouts
         layouts.changed.connect(self.rebuild)
@@ -57,44 +59,29 @@ class LayoutMenu(QMenu):
             self._host.apply(restore_layout(data))
 
     def save_as(self) -> None:
-        name = self.ask_name()
+        answer = self._prompts.ask_line(self._host.window(), "Save Layout", "Name of the layout:",
+                                        ok="Save")
 
-        if name is not None:
-            self.save(name)
+        if answer is not None:
+            self.save(answer[0])
 
     def save(self, name: str) -> bool:
         """Save the current layout as ``name``; ``False`` if refused or not confirmed."""
         state = self._host.state()
 
         if problem := self._layouts.save_problem(name):
-            self.show_problem(problem)
+            self._prompts.tell(self._host.window(), "Save Layout", problem, warn=True)
             return False
 
-        if (old := self._layouts.existing(name)) is not None and not self.confirm_replace(old):
+        if (old := self._layouts.existing(name)) is not None and not self._prompts.confirm(
+                self._host.window(), "Replace Layout",
+                f"A saved layout is already called “{old}”. Replace it?", yes="Replace"):
             return False
 
         self._layouts.save(name, to_dict(state))
         return True
 
     def manage(self) -> None:
-        dialog = ManageLayoutsDialog(self._layouts, self._host.window())
+        dialog = ManageLayoutsDialog(self._layouts, self._prompts, self._host.window())
         dialog.exec()
         dialog.deleteLater()  # else it stays, following every change, until the window goes
-
-    # ---- prompts (replaced in tests) ----------------------------------
-
-    def ask_name(self) -> str | None:
-        name, ok = QInputDialog.getText(self._host.window(), "Save Layout",
-                                        "Name of the layout:", QLineEdit.EchoMode.Normal)
-        return name if ok else None
-
-    def confirm_replace(self, name: str) -> bool:
-        answer = MessageBox.question(
-            self._host.window(), "Replace Layout",
-            f"A saved layout is already called “{name}”. Replace it?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel)
-        return answer == QMessageBox.StandardButton.Yes
-
-    def show_problem(self, text: str) -> None:
-        MessageBox.warning(self._host.window(), "Save Layout", text)

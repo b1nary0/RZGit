@@ -31,7 +31,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QTimer, Signal
 from PySide6.QtNetwork import QLocalSocket
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QWidget
 
 from rzgit.core.symbol_at import find_symbol_near
 from rzgit.core.vscode_socket import (
@@ -45,7 +45,7 @@ from rzgit.core.vscode_socket import (
 )
 from rzgit.ui.vscode_extension_installer import VSCodeExtensionInstaller
 from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCodeLauncher
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import ButtonRole, Prompts
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +55,7 @@ REPLY_MS = 20_000  # the extension retries for a while (a language server starti
 LIST_MS = 10_000  # code --list-extensions
 MAX_FILE = 8 * 1024 * 1024  # larger working-tree files aren't read for the position
 OFFER = "Install the RZGit extension in VS Code?"
+INSTALL = "Install"
 OFFER_INFO = ("With it, F12 goes straight to the definition. Without it, VS Code opens "
               "the file at the symbol, and F12 there goes to its definition.")
 
@@ -86,11 +87,12 @@ def read_lines(file: Path) -> list[str]:
 class VSCodeDefinition(QObject):
     finished = Signal(object)  # Reply | None: the extension's, or None (it opened the file)
 
-    def __init__(self, launcher: VSCodeLauncher, env: Mapping[str, str] | None = None,
-                 parent: QObject | None = None):
-        """``env``: where the sockets are (``$XDG_RUNTIME_DIR``); os.environ if None."""
+    def __init__(self, launcher: VSCodeLauncher, prompts: Prompts,
+                 env: Mapping[str, str] | None = None, parent: QObject | None = None):
+        """``prompts``: its boxes; ``env``: where the sockets are (``$XDG_RUNTIME_DIR``);
+        os.environ if None."""
         super().__init__(parent)
-        self._launcher, self._env = launcher, env
+        self._launcher, self._prompts, self._env = launcher, prompts, env
         self._window: QWidget | None = None  # the last caller's, for the install box
         self._installed = False  # found once: not asked again
         self._offered = False  # the install box, once per session
@@ -190,7 +192,8 @@ class VSCodeDefinition(QObject):
         self._offered = True
 
         if self.ask_install():
-            self._installer = VSCodeExtensionInstaller(self._window, self._launcher.command())
+            self._installer = VSCodeExtensionInstaller(self._window, self._launcher.command(),
+                                                       self._prompts)
             self._installer.finished.connect(self._on_install_finished)
             self._installer.install()
 
@@ -199,12 +202,8 @@ class VSCodeDefinition(QObject):
             self._installed = True
 
     def ask_install(self) -> bool:
-        box = MessageBox(QMessageBox.Icon.Question, "Go to Definition in VS Code", OFFER,
-                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                          self._window)
-        box.setInformativeText(OFFER_INFO)
-        box.setDefaultButton(QMessageBox.StandardButton.Yes)
-        return box.exec() == QMessageBox.StandardButton.Yes
+        return self._prompts.ask(self._window, "Go to Definition in VS Code", OFFER, OFFER_INFO,
+                                 [(INSTALL, ButtonRole.AcceptRole)], default=INSTALL) == INSTALL
 
     def list_extensions(self, done: Callable[[bool | None], None]) -> None:
         """``done(installed)``, from ``code --list-extensions`` in the background:

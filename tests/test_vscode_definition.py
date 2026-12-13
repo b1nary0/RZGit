@@ -16,8 +16,8 @@ from rzgit.ui.vscode import NO_SYMBOL, VSCode
 from rzgit.ui.vscode_definition import DefinitionRequest, VSCodeDefinition
 from rzgit.ui.vscode_extension_installer import VSCodeExtensionInstaller
 from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCODE_COMMAND
-from tests.support import (FAKE_CODE, commit_file, make_repo, memory_settings, pump, qt_app,
-                           wait_idle, wait_until)
+from tests.support import (FAKE_CODE, commit_file, fake_prompts, make_repo, memory_settings, pump,
+                           qt_app, wait_idle, wait_until)
 
 
 SOURCE = "import os\n\n\ndef helper():\n    return 1\n\n\nvalue = helper()\n"
@@ -74,15 +74,14 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.addCleanup(self.window.deleteLater)
         self.prefs = Preferences(memory_settings())
         self.prefs.set(VSCODE_COMMAND, sys.executable)  # found: an absolute path
-        self.vscode = VSCode(self.session, self.prefs, self.env)
+        self.prompts = fake_prompts()
+        self.vscode = VSCode(self.session, self.prefs, self.prompts, self.env)
         self.launcher = self.vscode.launcher
         self.started = []
         self.launcher.start_detached = lambda argv, folder: self.started.append(argv) or True
         self.definition = self.vscode.definition
         self.installed = True  # what --list-extensions says (None: it couldn't run)
         self.definition.list_extensions = lambda done: done(self.installed)
-        self.asked = []
-        self.definition.ask_install = lambda: self.asked.append(True) or False
         self.replies = []
         self.definition.finished.connect(self.replies.append)
 
@@ -141,7 +140,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.assertEqual(self.started, [[sys.executable, str(self.root)]])  # no --goto
         self.assertEqual(fake.requests, [{"cmd": "definition", "symbol": "helper",
                                           "file": str(self.file), "line": 8, "col": 9}])
-        self.assertEqual(self.asked, [])
+        self.assertEqual(self.prompts.asked, [])
 
     def test_a_window_that_is_opening_is_waited_for(self):
         self.open_repo()
@@ -204,12 +203,15 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.assertEqual(self.started[-1][-1], f"{self.file}:6")  # no column
         self.vscode.go_to_definition("helper", "gone.py", 6)
         self.assertEqual(self.started[-1], [sys.executable, str(self.root)])  # the window only
-        self.assertEqual(self.asked, [True])
+        [offer] = self.prompts.asked
+        self.assertEqual((offer.kind, offer.text, offer.options["default"]),
+                         ("ask", vscode_definition.OFFER, vscode_definition.INSTALL))
+        self.assertEqual(offer.info, vscode_definition.OFFER_INFO)
 
     def test_installing_when_offered(self):
         self.open_repo()
         self.installed = False
-        self.definition.ask_install = lambda: True
+        self.prompts.answers = [vscode_definition.INSTALL]
 
         with mock.patch.object(VSCodeExtensionInstaller, "install") as install:
             self.vscode.go_to_definition("helper", "a.py", 8)

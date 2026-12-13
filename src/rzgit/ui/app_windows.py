@@ -9,6 +9,7 @@ A worktree is shown in at most one window: opening it again raises that one.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, QSize, Qt
@@ -37,7 +38,7 @@ from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.trust_dialog import TrustDialog
 from rzgit.ui.vscode import VSCode
 from rzgit.ui.widgets.amend_box import confirm_pushed_amend
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import Prompts
 
 
 @dataclass(eq=False)
@@ -66,13 +67,14 @@ class AppWindows(QObject):
                  drafts: CommitDrafts, columns: ColumnPrefs, sorts: SortPrefs,
                  parent: QObject | None = None, *, prefs: Preferences,
                  recent: RecentRepos, saver: SaveDialog, layouts: SavedLayouts,
-                 find: FindOptions):
+                 find: FindOptions, prompts: Prompts):
         """``prefs``: the app's settings (§8.2); ``recent``: the repositories opened
         recently (§6.3); ``saver``: saving files (§8.3); ``layouts``: the saved layouts
-        (§6.3); ``find``: the find bars' toggles (§5.4). app.py makes one of each."""
+        (§6.3); ``find``: the find bars' toggles (§5.4); ``prompts``: every box (§8).
+        app.py makes one of each."""
         super().__init__(parent)
         self._prefs, self._recent, self._saver = prefs, recent, saver
-        self._layouts, self._find = layouts, find
+        self._layouts, self._find, self._prompts = layouts, find, prompts
         self._settings_window: SettingsWindow | None = None
         self._app = app
         self._settings = settings
@@ -110,9 +112,10 @@ class AppWindows(QObject):
         opened on it. None if ``path`` isn't a repository (the error is shown), or
         the user doesn't trust it (spec §4.1)."""
         try:
-            repo = self.gate.repo(path, lambda request: TrustDialog.ask(from_window, request))
+            repo = self.gate.repo(
+                path, lambda request: TrustDialog.ask(self._prompts, from_window, request))
         except GitError as exc:
-            MessageBox.error(from_window, "Git error", str(exc))
+            self._prompts.error(from_window, "Git error", str(exc))
             return None
 
         if repo is None:
@@ -137,13 +140,14 @@ class AppWindows(QObject):
         watcher = RepoWatcher(session)
         worktrees = WorktreeReader(session)
         selection = Selection(session)
-        actions = AppActions(session, selection, confirm_amend=confirm_pushed_amend)
-        vscode = VSCode(session, self._prefs)  # shared by its commit windows (spec §8)
+        actions = AppActions(session, selection,
+                             confirm_amend=partial(confirm_pushed_amend, self._prompts))
+        vscode = VSCode(session, self._prefs, self._prompts)  # its commit windows share it
         ctx = PanelContext(session=session, selection=selection, theme=self._theme,
                            actions=actions, drafts=self._drafts, columns=self._columns,
                            sorts=self._sorts, vscode=vscode, worktrees=worktrees,
                            prefs=self._prefs, recent=self._recent, saver=self._saver,
-                           find=self._find)
+                           find=self._find, prompts=self._prompts)
         window = MainWindow(ctx, self._settings, self, restore_geometry=anchor is None,
                             layouts=self._layouts)
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -168,7 +172,8 @@ class AppWindows(QObject):
     def show_settings(self) -> None:
         """Show the app's one Settings window, raised (spec §8.2)."""
         if self._settings_window is None:
-            self._settings_window = SettingsWindow(self._prefs, self._theme)
+            self._settings_window = SettingsWindow(self._prefs, self._theme,
+                                                   prompts=self._prompts)
 
         show_window(self._settings_window)
 

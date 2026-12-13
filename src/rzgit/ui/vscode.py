@@ -19,6 +19,7 @@ from rzgit.core.preferences import Preferences
 from rzgit.core.repo_session import RepoSession
 from rzgit.ui.vscode_definition import VSCodeDefinition
 from rzgit.ui.vscode_launcher import VSCodeLauncher
+from rzgit.ui.widgets.message_box import Prompts
 from rzgit.ui.widgets.plain_text import plain_tip
 
 OPEN_IN_VSCODE_TEXT = "Open with &VS Code"  # a context menu entry (spec §8, RZG-96)
@@ -28,14 +29,14 @@ NO_SYMBOL = "No symbol here."
 
 
 class VSCode(QObject):
-    def __init__(self, session: RepoSession, prefs: Preferences,
+    def __init__(self, session: RepoSession, prefs: Preferences, prompts: Prompts,
                  env: Mapping[str, str] | None = None, parent: QObject | None = None):
         """``session``: the main window's (its worktree is the one VS Code opens);
-        ``prefs``: the VS Code command setting's; ``env``: where the extension's
-        sockets are (os.environ if None)."""
+        ``prefs``: the VS Code command setting's; ``prompts``: its boxes; ``env``:
+        where the extension's sockets are (os.environ if None)."""
         super().__init__(parent)
-        self.launcher = VSCodeLauncher(session, prefs, self)
-        self.definition = VSCodeDefinition(self.launcher, env, self)
+        self.launcher = VSCodeLauncher(session, prefs, prompts, self)
+        self.definition = VSCodeDefinition(self.launcher, prompts, env, self)
 
     # ---- Open with VS Code ------------------------------------------------------
 

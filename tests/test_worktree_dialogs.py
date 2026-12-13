@@ -27,7 +27,7 @@ from rzgit.ui.worktree_dialogs import (
     find_terminal,
     folder_problem,
 )
-from tests.support import amend_yes, memory_settings, qt_app, wait_until
+from tests.support import amend_yes, fake_prompts, memory_settings, qt_app, wait_until
 
 
 class TerminalTests(unittest.TestCase):
@@ -235,22 +235,25 @@ class WorktreeDialogsTests(unittest.TestCase):
         self.calls = []  # the order of closing and removing
         self.other_window.close.side_effect = lambda: self.calls.append("close")
         self.session.remove_worktree.side_effect = lambda *a, **k: self.calls.append("remove")
+        self.prompts = fake_prompts()
         self.dialogs = WorktreeDialogs(self.window, self.session, self.actions, self.reader,
                                        open_in_window=self.opened.append,
                                        window_for=self.windows.get,
-                                       prefs=Preferences(memory_settings()))
-        self.asked = []  # (title, text, info, labels, default, warn)
-        self.answers = []
+                                       prefs=Preferences(memory_settings()),
+                                       prompts=self.prompts)
 
-    def fake_ask(self, title, text, info, buttons, *, default=None, warn=False):
-        self.asked.append((title, text, info, [b for b, _ in buttons], default, warn))
-        return self.answers.pop(0) if self.answers else None
+    @property
+    def asked(self):
+        return self.prompts.asked
 
     def request(self, op, target="", *answers):
-        self.answers = list(answers)
+        """``answers``: each confirmation's, True to go ahead."""
+        self.prompts.answers = list(answers)
+        self.actions.request_worktree(op, target)
 
-        with mock.patch.object(self.dialogs, "ask", side_effect=self.fake_ask):
-            self.actions.request_worktree(op, target)
+    def told(self):
+        """The ``tell`` boxes shown: (text, info, warn)."""
+        return [(a.text, a.info, a.options["warn"]) for a in self.asked if a.kind == "tell"]
 
     # ---- New --------------------------------------------------------------
 
@@ -305,52 +308,55 @@ class WorktreeDialogsTests(unittest.TestCase):
     # ---- Remove ----------------------------------------------------------
 
     def test_remove_a_clean_worktree_asks_once_and_closes_its_window_first(self):
-        self.request(WorktreeOp.REMOVE, self.SIDE.path, None)
+        self.request(WorktreeOp.REMOVE, self.SIDE.path, False)
         self.session.remove_worktree.assert_not_called()
-        self.request(WorktreeOp.REMOVE, self.SIDE.path, REMOVE)
+        self.request(WorktreeOp.REMOVE, self.SIDE.path, True)
         self.session.remove_worktree.assert_called_once_with(self.SIDE.path, force=False)
         self.assertEqual(self.calls, ["close", "remove"])
-        _title, text, info, labels, default, warn = self.asked[0]
-        self.assertEqual((text, labels, default, warn),
-                         ("Remove worktree app-side?", [REMOVE], None, True))
+        box = self.asked[0]
+        info = box.info
+        self.assertEqual((box.kind, box.text, box.options["yes"]),
+                         ("confirm", "Remove worktree app-side?", REMOVE))
         self.assertIn("deleted, with any ignored files", info)
         self.assertIn("The branch side is kept.", info)
         self.assertEqual(len(self.asked), 2)  # no second box
 
     def test_remove_with_changes_needs_remove_anyway(self):
         self.reader.states[self.SIDE.path] = WorktreeState(3)
-        self.request(WorktreeOp.REMOVE, self.SIDE.path, REMOVE, None)
+        self.request(WorktreeOp.REMOVE, self.SIDE.path, True, False)
         self.session.remove_worktree.assert_not_called()
         self.other_window.close.assert_not_called()
-        self.assertEqual(self.asked[1][1], "app-side has 3 changed files.")
-        self.assertEqual(self.asked[1][3], [REMOVE_ANYWAY])
-        self.request(WorktreeOp.REMOVE, self.SIDE.path, REMOVE, REMOVE_ANYWAY)
+        self.assertEqual(self.asked[1].text, "app-side has 3 changed files.")
+        self.assertEqual(self.asked[1].options["yes"], REMOVE_ANYWAY)
+        self.request(WorktreeOp.REMOVE, self.SIDE.path, True, True)
         self.session.remove_worktree.assert_called_once_with(self.SIDE.path, force=True)
 
     def test_remove_a_missing_worktree_removes_only_its_record(self):
         self.reader.states[self.GONE.path] = WorktreeState(3)  # stale: not asked again
-        self.request(WorktreeOp.REMOVE, self.GONE.path, REMOVE)
-        self.assertIn("already gone: only git's record", self.asked[0][2])
+        self.request(WorktreeOp.REMOVE, self.GONE.path, True)
+        self.assertIn("already gone: only git's record", self.asked[0].info)
         self.assertEqual(len(self.asked), 1)
         self.session.remove_worktree.assert_called_once_with(self.GONE.path, force=False)
 
     def test_remove_refuses_the_main_a_locked_and_this_window_s_worktree(self):
         for worktree in (self.MAIN, self.LOCKED, self.OWN):
-            self.request(WorktreeOp.REMOVE, worktree.path, REMOVE, REMOVE_ANYWAY)
+            self.request(WorktreeOp.REMOVE, worktree.path, True, True)
 
-        self.request(WorktreeOp.REMOVE, "/w/unknown", REMOVE)
+        self.request(WorktreeOp.REMOVE, "/w/unknown", True)
         self.assertEqual(self.asked, [])
         self.session.remove_worktree.assert_not_called()
 
     # ---- Prune -----------------------------------------------------------
 
     def test_prune_lists_the_missing_and_names_the_locked_as_kept(self):
-        self.request(WorktreeOp.PRUNE, "", None)
+        self.request(WorktreeOp.PRUNE, "", False)
         self.session.prune_worktrees.assert_not_called()
-        self.request(WorktreeOp.PRUNE, "", PRUNE)
+        self.request(WorktreeOp.PRUNE, "", True)
         self.session.prune_worktrees.assert_called_once_with()
-        _title, text, info, labels, _default, warn = self.asked[0]
-        self.assertEqual((text, labels, warn), ("Prune 1 missing worktree?", [PRUNE], True))
+        box = self.asked[0]
+        info = box.info
+        self.assertEqual((box.kind, box.text, box.options["yes"]),
+                         ("confirm", "Prune 1 missing worktree?", PRUNE))
         listed, kept = info.split("Locked, so kept:")
         self.assertIn("app-gone  (/w/app-gone)", listed)
         self.assertNotIn("usb", listed)
@@ -358,50 +364,48 @@ class WorktreeDialogsTests(unittest.TestCase):
 
     def test_prune_with_nothing_to_prune_asks_nothing(self):
         self.reader.worktrees = (self.MAIN, self.GONE_LOCKED)
-        self.request(WorktreeOp.PRUNE, "", PRUNE)
+        self.request(WorktreeOp.PRUNE, "", True)
         self.assertEqual(self.asked, [])
         self.session.prune_worktrees.assert_not_called()
 
     # ---- Folder and terminal -------------------------------------------
 
     def test_open_folder(self):
-        with mock.patch.object(self.dialogs, "open_url", return_value=True) as open_url, \
-                mock.patch.object(self.dialogs, "warn") as warn:
+        with mock.patch.object(self.dialogs, "open_url", return_value=True) as open_url:
             self.actions.request_worktree(WorktreeOp.OPEN_FOLDER, "/w/app-side")
 
         self.assertEqual(open_url.call_args.args[0].toLocalFile(), "/w/app-side")
-        warn.assert_not_called()
+        self.assertEqual(self.told(), [])
 
-        with mock.patch.object(self.dialogs, "open_url", return_value=False), \
-                mock.patch.object(self.dialogs, "warn") as warn:
+        with mock.patch.object(self.dialogs, "open_url", return_value=False):
             self.actions.request_worktree(WorktreeOp.OPEN_FOLDER, "/w/app-side")
 
-        warn.assert_called_once()
+        self.assertEqual(self.told(), [("Couldn't open /w/app-side.",
+                                        "No file manager is set up to open folders.", True)])
 
     def test_open_terminal_starts_it_in_the_folder(self):
         with mock.patch.object(self.dialogs, "terminal", return_value=["kitty", "-1"]), \
-                mock.patch.object(self.dialogs, "start_detached", return_value=True) as start, \
-                mock.patch.object(self.dialogs, "warn") as warn:
+                mock.patch.object(self.dialogs, "start_detached", return_value=True) as start:
             self.actions.request_worktree(WorktreeOp.OPEN_TERMINAL, "/w/app-side")
 
         start.assert_called_once_with(["kitty", "-1"], "/w/app-side")
-        warn.assert_not_called()
+        self.assertEqual(self.told(), [])
 
     def test_open_terminal_says_when_there_is_none_or_it_fails(self):
         with mock.patch.object(self.dialogs, "terminal", return_value=None), \
-                mock.patch.object(self.dialogs, "start_detached") as start, \
-                mock.patch.object(self.dialogs, "warn") as warn:
+                mock.patch.object(self.dialogs, "start_detached") as start:
             self.actions.request_worktree(WorktreeOp.OPEN_TERMINAL, "/w/app-side")
 
         start.assert_not_called()
-        self.assertIn("$TERMINAL", warn.call_args.args[2])
+        [(text, info, warn)] = self.told()
+        self.assertEqual((text, warn), ("No terminal found.", True))
+        self.assertIn("$TERMINAL", info)
 
         with mock.patch.object(self.dialogs, "terminal", return_value=["konsole"]), \
-                mock.patch.object(self.dialogs, "start_detached", return_value=False), \
-                mock.patch.object(self.dialogs, "warn") as warn:
+                mock.patch.object(self.dialogs, "start_detached", return_value=False):
             self.actions.request_worktree(WorktreeOp.OPEN_TERMINAL, "/w/app-side")
 
-        self.assertEqual(warn.call_args.args[1], "Couldn't start konsole in /w/app-side.")
+        self.assertEqual(self.told()[-1][0], "Couldn't start konsole in /w/app-side.")
 
     def test_start_detached_really_starts_a_program_in_the_folder(self):
         with tempfile.TemporaryDirectory() as tmp:

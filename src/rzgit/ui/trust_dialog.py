@@ -3,10 +3,10 @@ programs, or a folder another user owns (spec §4.1, RZG-122)."""
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QWidget
 
 from rzgit.core.trust_gate import TrustRequest
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import Prompts
 
 TRUST = "Trust and Open"
 
@@ -35,18 +35,8 @@ class TrustDialog:
         return question, details
 
     @staticmethod
-    def ask(parent: QWidget | None, request: TrustRequest) -> bool:
+    def ask(prompts: Prompts, parent: QWidget | None, request: TrustRequest) -> bool:
         """Whether the user trusts ``request``'s repository; Cancel is the default."""
         question, details = TrustDialog.text(request)
-        box = MessageBox(QMessageBox.Icon.Warning, "Open Repository?", question,
-                         QMessageBox.StandardButton.NoButton, parent)
-
-        if details:
-            box.setInformativeText(details)
-
-        trust = box.addButton(TRUST, QMessageBox.ButtonRole.AcceptRole)
-        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(cancel)
-        box.setEscapeButton(cancel)
-        box.exec()
-        return box.clickedButton() is trust
+        return prompts.confirm(parent, "Open Repository?", question, details, yes=TRUST,
+                               destructive=False)

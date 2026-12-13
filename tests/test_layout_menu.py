@@ -18,7 +18,7 @@ from rzgit.ui.layout.layout_model import (
 )
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT, PRESETS, matching_preset
 from rzgit.ui.layout.saved_layouts import SavedLayouts
-from tests.support import make_panel_context, qt_app
+from tests.support import fake_prompts, make_panel_context, qt_app
 
 
 V = Orientation.VERTICAL
@@ -36,7 +36,8 @@ class LayoutMenuTests(unittest.TestCase):
         self.host = LayoutHost(make_panel_context(self))
         self.host.apply(DEFAULT_LAYOUT)
         self.layouts = SavedLayouts(self.settings)
-        self.menu = LayoutMenu(self.host, self.layouts)
+        self.prompts = fake_prompts()
+        self.menu = LayoutMenu(self.host, self.layouts, self.prompts)
 
     def seed(self, layouts):
         for name, data in layouts:
@@ -66,16 +67,18 @@ class LayoutMenuTests(unittest.TestCase):
     def test_save_as_saves_the_current_layout_with_hidden_panels_and_lists_it(self):
         self.host.hide_panel("branches")
 
-        with mock.patch.object(self.menu, "ask_name", return_value="  Review "):
-            self.action("&Save Layout As…").trigger()
+        self.prompts.answers = [("  Review ", False)]
+        self.action("&Save Layout As…").trigger()
+        [box] = self.prompts.asked
+        self.assertEqual((box.kind, box.title, box.text, box.options["ok"]),
+                         ("ask_line", "Save Layout", "Name of the layout:", "Save"))
 
         self.assertEqual(self.settings.saved_layouts, [("Review", to_dict(self.host.state()))])
         self.assertIn("branches", self.settings.saved_layouts[0][1]["hidden"])
         self.assertIn("Review", self.texts())
 
     def test_cancelling_the_name_prompt_saves_nothing(self):
-        with mock.patch.object(self.menu, "ask_name", return_value=None):
-            self.menu.save_as()
+        self.menu.save_as()
 
         self.assertEqual(self.settings.saved_layouts, [])
 
@@ -99,23 +102,26 @@ class LayoutMenuTests(unittest.TestCase):
     def test_saving_over_a_saved_name_asks_and_keeps_its_place(self):
         self.seed([("Review", {"old": 1}), ("Other", {})])
 
-        with mock.patch.object(self.menu, "confirm_replace", return_value=False) as confirm:
-            self.assertFalse(self.menu.save("review"))
-            confirm.assert_called_once_with("Review")
-
+        self.assertFalse(self.menu.save("review"))
+        [box] = self.prompts.asked
+        self.assertEqual((box.kind, box.text, box.options["yes"]),
+                         ("confirm", "A saved layout is already called “Review”. Replace it?",
+                          "Replace"))
         self.assertEqual(self.settings.saved_layouts[0], ("Review", {"old": 1}))
-
-        with mock.patch.object(self.menu, "confirm_replace", return_value=True):
-            self.assertTrue(self.menu.save("review"))
+        self.prompts.answers = [True]
+        self.assertTrue(self.menu.save("review"))
 
         self.assertEqual([n for n, _ in self.settings.saved_layouts], ["review", "Other"])
         self.assertEqual(self.settings.saved_layouts[0][1], to_dict(self.host.state()))
 
     def test_builtin_and_empty_names_are_refused(self):
         for name in ("Standard", "sidebar tabs", "   "):
-            with self.subTest(name), mock.patch.object(self.menu, "show_problem") as problem:
+            with self.subTest(name):
+                self.prompts.asked.clear()
                 self.assertFalse(self.menu.save(name))
-                problem.assert_called_once()
+                [box] = self.prompts.asked
+                self.assertEqual((box.kind, box.title, box.options["warn"]),
+                                 ("tell", "Save Layout", True))
 
         self.assertEqual(self.settings.saved_layouts, [])
 
@@ -128,7 +134,7 @@ class LayoutMenuTests(unittest.TestCase):
                                                                                "Renamed")
             self.action("&Manage Layouts…").trigger()
 
-        dialog.assert_called_once_with(self.layouts, self.host.window())
+        dialog.assert_called_once_with(self.layouts, self.prompts, self.host.window())
         dialog.return_value.deleteLater.assert_called_once_with()
         self.assertIn("Renamed", self.texts())
         self.assertNotIn("Review", self.texts())
@@ -137,7 +143,7 @@ class LayoutMenuTests(unittest.TestCase):
                          + ["", "&Save Layout As…", "&Manage Layouts…"])
 
     def test_a_save_in_one_menu_is_listed_in_another_on_the_same_layouts(self):
-        other = LayoutMenu(self.host, self.layouts)
+        other = LayoutMenu(self.host, self.layouts, self.prompts)
         self.addCleanup(other.deleteLater)
         self.menu.save("Review")
         self.assertIn("Review", [a.text() for a in other.actions()])

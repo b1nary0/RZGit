@@ -62,6 +62,7 @@ from rzgit.ui.save_dialog import SaveDialog  # noqa: E402
 from rzgit.ui.settings_window import SettingsWindow  # noqa: E402
 from rzgit.ui.theme.app_theme import LIGHT_THEME  # noqa: E402
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode  # noqa: E402
+from rzgit.ui.widgets.message_box import Prompts  # noqa: E402
 
 WINDOW_SIZE = QSize(1280, 860)  # big enough for every panel, small enough to read
 README_SIZE = QSize(1600, 1000)  # the README's pictures: every Sidebar panel shows all it holds
@@ -133,11 +134,13 @@ class App:
         settings = AppSettings(_SCRATCH / "settings.ini")
         self.prefs = Preferences(settings)
         self.theme = ThemeManager(self.qt, LIGHT_THEME, mode=ThemeMode.LIGHT, prefs=self.prefs)
+        self.prompts = prompts = Prompts()
         self.windows = AppWindows(self.qt, settings, self.theme, CommitDrafts(_SCRATCH / "drafts"),
                                   ColumnPrefs(settings), SortPrefs(settings), prefs=self.prefs,
                                   recent=RecentRepos(settings),
-                                  saver=SaveDialog(FileSaver(settings)),
-                                  layouts=SavedLayouts(settings), find=FindOptions())
+                                  saver=SaveDialog(FileSaver(settings), prompts),
+                                  layouts=SavedLayouts(settings), find=FindOptions(),
+                                  prompts=prompts)
         self.window: MainWindow = self.windows.new_window()
         self.window.resize(WINDOW_SIZE)
         self.window.show()
@@ -611,7 +614,7 @@ def shot_worktrees(app: App) -> None:
 
 
 def shot_settings(app: App) -> None:
-    window = SettingsWindow(app.prefs, app.theme)
+    window = SettingsWindow(app.prefs, app.theme, prompts=app.prompts)
     window.resize(720, 460)
     window.show()
     app.settle()

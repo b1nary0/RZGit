@@ -17,12 +17,12 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QProcess, Signal
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QWidget
 
 from rzgit.core.vsix_builder import build_vsix
 from rzgit.ui.settings_window import PageButton, SettingsWindow, declare_page_button
 from rzgit.ui.vscode_launcher import NO_COMMAND, VSCODE_COMMAND, find_vscode
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import Prompts
 
 EXTENSION_FOLDER = Path(__file__).resolve().parent / "assets" / "vscode"
 TITLE = "Install VS Code Extension"
@@ -34,11 +34,13 @@ RELOAD = ("Windows already open start it at once. If it was installed before, th
 class VSCodeExtensionInstaller(QObject):
     finished = Signal(bool)  # installed
 
-    def __init__(self, parent: QWidget, command: list[str] | None,
+    def __init__(self, parent: QWidget | None, command: list[str] | None, prompts: Prompts,
                  folder: Path = EXTENSION_FOLDER):
-        """``command``: the VS Code command line (``find_vscode``); None: not found."""
+        """``command``: the VS Code command line (``find_vscode``); None: not found.
+        ``prompts``: its boxes."""
         super().__init__(parent)
         self._window, self._command, self._folder = parent, command, folder
+        self._prompts = prompts
         self._process: QProcess | None = None
         self._tmp: tempfile.TemporaryDirectory | None = None
 
@@ -52,7 +54,7 @@ class VSCodeExtensionInstaller(QObject):
             return False
 
         if self._command is None:
-            self.warn(NO_COMMAND, "")
+            self._warn(NO_COMMAND)
             return False
 
         self._tmp = tempfile.TemporaryDirectory(prefix="rzgit-vsix-")
@@ -62,7 +64,7 @@ class VSCodeExtensionInstaller(QObject):
             build_vsix(self._folder, vsix)
         except (OSError, ValueError, KeyError) as error:
             self._cleanup()
-            self.warn("Couldn't pack the extension.", str(error))
+            self._warn("Couldn't pack the extension.", str(error))
             return False
 
         process = self._process = QProcess(self)
@@ -87,10 +89,10 @@ class VSCodeExtensionInstaller(QObject):
         self._cleanup()
 
         if ok:
-            self.inform(INSTALLED, RELOAD)
+            self._prompts.tell(self._window, TITLE, INSTALLED, RELOAD)
         else:
-            self.warn("Couldn't install the RZGit extension in VS Code.",
-                      output or "Check the VS Code command in Settings (Tools).")
+            self._warn("Couldn't install the RZGit extension in VS Code.",
+                       output or "Check the VS Code command in Settings (Tools).")
 
         self.finished.emit(ok)
 
@@ -101,16 +103,8 @@ class VSCodeExtensionInstaller(QObject):
             self._tmp.cleanup()
             self._tmp = None
 
-    def inform(self, text: str, info: str) -> None:
-        self._box(QMessageBox.Icon.Information, text, info)
-
-    def warn(self, text: str, info: str) -> None:
-        self._box(QMessageBox.Icon.Warning, text, info)
-
-    def _box(self, icon: QMessageBox.Icon, text: str, info: str) -> None:
-        box = MessageBox(icon, TITLE, text, parent=self._window)
-        box.setInformativeText(info)
-        box.exec()
+    def _warn(self, text: str, info: str = "") -> None:
+        self._prompts.tell(self._window, TITLE, text, info, warn=True)
 
 
 def _install_from_settings(window: SettingsWindow) -> None:
@@ -118,7 +112,7 @@ def _install_from_settings(window: SettingsWindow) -> None:
         return  # one at a time
 
     command = find_vscode(window.prefs.value(VSCODE_COMMAND))
-    VSCodeExtensionInstaller(window, command).install()  # the window keeps it
+    VSCodeExtensionInstaller(window, command, window.prompts).install()  # the window keeps it
 
 
 INSTALL_BUTTON = declare_page_button(PageButton(

@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QListWidget,
-    QMessageBox,
     QPushButton,
     QSpinBox,
     QStackedWidget,
@@ -36,7 +35,7 @@ from rzgit.core.preferences import Preferences, Setting, Value, declared
 from rzgit.ui.theme.app_theme import FontKind
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import ButtonRole, Prompts
 from rzgit.ui.widgets.plain_text import plain_tip
 
 APPEARANCE = "Appearance"
@@ -106,15 +105,17 @@ class _SizeBox(QDoubleSpinBox):
 class SettingsWindow(QWidget):
     def __init__(self, prefs: Preferences, theme: ThemeManager,
                  settings: Sequence[Setting] | None = None, parent: QWidget | None = None,
-                 buttons: Sequence[PageButton] | None = None):
+                 buttons: Sequence[PageButton] | None = None, *, prompts: Prompts):
         """``settings``: the ones to show (every declared one if None). ``buttons``:
         the page buttons (every declared one if None and ``settings`` is). ``theme``:
         Appearance's Theme and Colour-blind rows drive it, and the font settings
-        show its font while they are at their default."""
+        show its font while they are at their default. ``prompts``: its boxes, and its
+        page buttons' (§8)."""
         super().__init__(parent, Qt.WindowType.Window)
         self.setWindowTitle("Settings")
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)  # §8.2
         self._prefs, self._theme = prefs, theme
+        self.prompts = prompts
         self._settings = {s.key: s for s in (declared() if settings is None else settings)}
         self.editors: dict[str, QWidget] = {}  # by setting key
 
@@ -376,17 +377,13 @@ class SettingsWindow(QWidget):
 
     def ask_restore(self, page: str) -> Restore | None:
         """Restore All Settings, Restore <page> Settings, or Cancel (None)."""
-        box = MessageBox(QMessageBox.Icon.Question, RESTORE,
-                          "Restore the default settings?", parent=self)
-        box.setInformativeText(f"Restore every setting, or only those on the {page} page.")
-        everything = box.addButton(RESTORE_ALL, QMessageBox.ButtonRole.DestructiveRole)
-        this_page = box.addButton(f"Restore {page} Settings", QMessageBox.ButtonRole.AcceptRole)
-        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(cancel)
-        box.exec()
-        clicked = box.clickedButton()
+        this_page = f"Restore {page} Settings"
+        clicked = self.prompts.ask(
+            self, RESTORE, "Restore the default settings?",
+            f"Restore every setting, or only those on the {page} page.",
+            [(RESTORE_ALL, ButtonRole.DestructiveRole), (this_page, ButtonRole.AcceptRole)])
 
-        if clicked is everything:
+        if clicked == RESTORE_ALL:
             return Restore.ALL
 
-        return Restore.PAGE if clicked is this_page else None
+        return Restore.PAGE if clicked == this_page else None

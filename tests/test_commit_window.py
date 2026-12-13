@@ -228,9 +228,7 @@ class CommitWindowTests(unittest.TestCase):
         worktree lines, and it has no Branches, Stashes or Worktrees (ARCH-12)."""
         from rzgit.git.git_models import LastCommit
 
-        with mock.patch("rzgit.ui.commit_window.confirm_pushed_amend",
-                        return_value=False) as ask:
-            window = self.open(self.second)
+        window = self.open(self.second)
 
         self.assertIs(window.ctx.find, self.main.ctx.find)
         self.assertEqual(set(window.layout_host.panels),
@@ -240,7 +238,9 @@ class CommitWindowTests(unittest.TestCase):
         self.assertEqual([name for name, connected in requests.items() if connected], [])
         last = LastCommit("a" * 40, "m", True)
         self.assertFalse(window.ctx.actions.confirm_amend(last, window))
-        ask.assert_called_once_with(last, window)
+        [box] = window.ctx.prompts.asked  # the main window's prompts
+        self.assertIs(window.ctx.prompts, self.main.ctx.prompts)
+        self.assertEqual((box.kind, box.title, box.parent), ("confirm", "Amend", window))
 
     def test_a_commit_not_loaded_yet_isnt_gone(self):
         """RZG-88, RZG-128: one opened from History's filter may be older than the

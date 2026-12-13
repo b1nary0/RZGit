@@ -14,12 +14,12 @@ import shutil
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QProcess
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QWidget
 
 from rzgit.core.preferences import Preferences, Setting, declare
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.vscode_target import VSCodeTarget
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import Prompts
 
 DEFAULT_COMMAND = "code"
 NO_COMMAND = "No VS Code command found. Set it in Settings (Tools)."
@@ -46,11 +46,11 @@ def find_vscode(command: str = "",
 
 
 class VSCodeLauncher(QObject):
-    def __init__(self, session: RepoSession, prefs: Preferences,
+    def __init__(self, session: RepoSession, prefs: Preferences, prompts: Prompts,
                  parent: QObject | None = None):
-        """``prefs``: the VS Code command setting's (§8.2)."""
+        """``prefs``: the VS Code command setting's (§8.2); ``prompts``: its boxes."""
         super().__init__(parent)
-        self._session, self._prefs = session, prefs
+        self._session, self._prefs, self._prompts = session, prefs, prompts
 
     def command(self) -> list[str] | None:
         setting = self._prefs.value(VSCODE_COMMAND)
@@ -87,14 +87,9 @@ class VSCodeLauncher(QObject):
             return
 
         if not self.start_detached(target.argv(argv, present, line), str(target.root)):
-            self.warn("Open with VS Code", f"Couldn't start {argv[0]}.",
-                      "Check the VS Code command in Settings (Tools).", parent)
+            self._prompts.tell(parent, "Open with VS Code", f"Couldn't start {argv[0]}.",
+                               "Check the VS Code command in Settings (Tools).", warn=True)
 
     def start_detached(self, argv: list[str], folder: str) -> bool:
         started = QProcess.startDetached(argv[0], argv[1:], folder)
         return started[0] if isinstance(started, tuple) else bool(started)
-
-    def warn(self, title: str, text: str, info: str, parent: QWidget | None = None) -> None:
-        box = MessageBox(QMessageBox.Icon.Warning, title, text, parent=parent)
-        box.setInformativeText(info)
-        box.exec()

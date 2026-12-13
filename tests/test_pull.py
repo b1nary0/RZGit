@@ -29,6 +29,7 @@ from tests.support import (
     SignalRecorder,
     amend_yes,
     commit_file,
+    fake_prompts,
     git,
     make_repo,
     qt_app,
@@ -444,25 +445,22 @@ class PullDialogsTests(unittest.TestCase):
                                         behind=3, remote="origin"),)
         self.window = QWidget()
         self.addCleanup(self.window.deleteLater)
-        self.dialogs = PullDialogs(self.window, self.session, self.actions)
-        self.asked = []  # (title, text, info, labels, default)
-        self.answers = []
+        self.prompts = fake_prompts()
+        self.dialogs = PullDialogs(self.window, self.session, self.actions, self.prompts)
 
-    def fake_ask(self, title, text, info, buttons, *, default):
-        self.asked.append((title, text, info, [b for b, _ in buttons], default))
-        return self.answers.pop(0) if self.answers else None
+    @property
+    def asked(self):
+        """(title, text, info, labels, default) of each box asked."""
+        return [(a.title, a.text, a.info, [b for b, _role in a.options["buttons"]],
+                 a.options["default"]) for a in self.prompts.asked]
 
     def run_pull(self, *answers):
-        self.answers = list(answers)
-
-        with mock.patch.object(self.dialogs, "ask", side_effect=self.fake_ask):
-            self.actions.pull_requested.emit()
+        self.prompts.answers = list(answers)
+        self.actions.pull_requested.emit()
 
     def run_diverged(self, command, diverged, *answers):
-        self.answers = list(answers)
-
-        with mock.patch.object(self.dialogs, "ask", side_effect=self.fake_ask):
-            self.dialogs.diverged(command, diverged)
+        self.prompts.answers = list(answers)
+        self.dialogs.diverged(command, diverged)
 
     def test_no_changes_pulls_at_once(self):
         self.run_pull()
@@ -508,7 +506,7 @@ class PullDialogsTests(unittest.TestCase):
         self.addCleanup(session.shutdown)
 
         with mock.patch.object(PullDialogs, "diverged") as diverged:
-            PullDialogs(self.window, session, self.actions)
+            PullDialogs(self.window, session, self.actions, self.prompts)
             command, result = GitCommand(CommandKind.PULL, branch="main"), PullDiverged(1, 1, False)
             session.pull_diverged.emit(command, result)
 

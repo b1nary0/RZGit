@@ -28,7 +28,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
     QRadioButton,
     QVBoxLayout,
@@ -42,10 +41,9 @@ from rzgit.core.worktree_reader import WorktreeReader
 from rzgit.git.git_models import Branch, Worktree
 from rzgit.ui.app_actions import AppActions, WorktreeOp
 from rzgit.ui.theme.style_roles import Role, set_role
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import Prompts
 from rzgit.ui.widgets.plain_text import plain_label
 
-_Role = QMessageBox.ButtonRole
 REMOVE, REMOVE_ANYWAY, PRUNE = "Remove", "Remove Anyway", "Prune"
 CREATE = "Create"
 TERMINALS = ("konsole", "gnome-terminal", "xfce4-terminal", "x-terminal-emulator")
@@ -277,12 +275,12 @@ class WorktreeDialogs(QObject):
                  reader: WorktreeReader, *,
                  open_in_window: Callable[[str], object],
                  window_for: Callable[[str], QWidget | None],
-                 prefs: Preferences):
+                 prefs: Preferences, prompts: Prompts):
         """``open_in_window``: show a worktree in a window of its own (§8.1).
         ``window_for``: the window showing a worktree, if any. ``prefs``: the
         terminal command setting's (§8.2)."""
         super().__init__(window)
-        self._prefs = prefs
+        self._prefs, self._prompts = prefs, prompts
         self._window, self._session, self._reader = window, session, reader
         self._open_in_window, self._window_for = open_in_window, window_for
         self._open_after: dict[GitCommand, str] = {}  # add commands, and what to open
@@ -344,8 +342,8 @@ class WorktreeDialogs(QObject):
         if worktree.branch is not None:
             info += f" The branch {worktree.branch} is kept."
 
-        if self.ask("Remove Worktree", f"Remove worktree {worktree.name}?", info,
-                    [(REMOVE, _Role.DestructiveRole)], warn=True) != REMOVE:
+        if not self._prompts.confirm(self._window, "Remove Worktree",
+                                     f"Remove worktree {worktree.name}?", info, yes=REMOVE):
             return
 
         state = self._reader.state(path)
@@ -355,10 +353,10 @@ class WorktreeDialogs(QObject):
             files = ("1 changed file" if state.changed == 1
                      else f"{state.changed:,} changed files")
 
-            if self.ask("Remove Worktree", f"{worktree.name} has {files}.",
-                        "Its uncommitted changes, new files included, will be lost. "
-                        "Remove it anyway?",
-                        [(REMOVE_ANYWAY, _Role.DestructiveRole)], warn=True) != REMOVE_ANYWAY:
+            if not self._prompts.confirm(self._window, "Remove Worktree",
+                                         f"{worktree.name} has {files}.",
+                                         "Its uncommitted changes, new files included, will be "
+                                         "lost. Remove it anyway?", yes=REMOVE_ANYWAY):
                 return
 
             force = True
@@ -384,26 +382,27 @@ class WorktreeDialogs(QObject):
         if kept:
             info += f"\n\nLocked, so kept:\n{_listed(kept)}"
 
-        if self.ask("Prune Worktrees", f"Prune {count}?", info,
-                    [(PRUNE, _Role.DestructiveRole)], warn=True) == PRUNE:
+        if self._prompts.confirm(self._window, "Prune Worktrees", f"Prune {count}?", info,
+                                 yes=PRUNE):
             self._session.prune_worktrees()
 
     def open_folder(self, path: str) -> None:
         if not self.open_url(QUrl.fromLocalFile(path)):
-            self.warn("Open Folder", f"Couldn't open {path}.",
-                      "No file manager is set up to open folders.")
+            self._prompts.tell(self._window, "Open Folder", f"Couldn't open {path}.",
+                               "No file manager is set up to open folders.", warn=True)
 
     def open_terminal(self, path: str) -> None:
         argv = self.terminal()
 
         if argv is None:
-            self.warn("Open Terminal", "No terminal found.",
-                      "Set the terminal command in Settings (Tools), or $TERMINAL, "
-                      "or install one of " + ", ".join(TERMINALS) + ".")
+            self._prompts.tell(self._window, "Open Terminal", "No terminal found.",
+                               "Set the terminal command in Settings (Tools), or $TERMINAL, "
+                               "or install one of " + ", ".join(TERMINALS) + ".", warn=True)
             return
 
         if not self.start_detached(argv, path):
-            self.warn("Open Terminal", f"Couldn't start {argv[0]} in {path}.", "")
+            self._prompts.tell(self._window, "Open Terminal",
+                               f"Couldn't start {argv[0]} in {path}.", warn=True)
 
     def _on_command_finished(self, command: GitCommand, ok: bool) -> None:
         if command.kind not in WORKTREE_COMMANDS:
@@ -418,22 +417,6 @@ class WorktreeDialogs(QObject):
 
     # ---- the outside world (tests replace these) -------------------------
 
-    def ask(self, title: str, text: str, info: str, buttons: list[tuple[str, _Role]],
-            *, default: str | None = None, warn: bool = False) -> str | None:
-        """A box with ``buttons`` and Cancel; the label clicked, or None.
-        Cancel is the default unless ``default`` names a button."""
-        icon = QMessageBox.Icon.Warning if warn else QMessageBox.Icon.Question
-        box = MessageBox(icon, title, text, parent=self._window)
-
-        if info:
-            box.setInformativeText(info)
-
-        made = {box.addButton(label, role): label for label, role in buttons}
-        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(next((b for b, label in made.items() if label == default), cancel))
-        box.exec()
-        return made.get(box.clickedButton())
-
     def ask_new(self, branches: Sequence[Branch], used: Mapping[str, str],
                 main_root: str | Path, head: str | None, start: str) -> NewWorktree | None:
         dialog = NewWorktreeDialog(self._window, branches, used, main_root, head, start)
@@ -441,14 +424,6 @@ class WorktreeDialogs(QObject):
         answer = dialog.result_value()
         dialog.deleteLater()
         return answer if accepted else None
-
-    def warn(self, title: str, text: str, info: str) -> None:
-        box = MessageBox(QMessageBox.Icon.Warning, title, text, parent=self._window)
-
-        if info:
-            box.setInformativeText(info)
-
-        box.exec()
 
     def open_url(self, url: QUrl) -> bool:
         return QDesktopServices.openUrl(url)

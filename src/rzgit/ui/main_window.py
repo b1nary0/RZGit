@@ -26,7 +26,6 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QLabel,
     QMainWindow,
-    QMessageBox,
     QWidget,
 )
 
@@ -54,7 +53,6 @@ from rzgit.ui.recent_repos_menu import RecentReposMenu
 from rzgit.ui.settings_window import show_window
 from rzgit.ui.stash_dialogs import StashDialogs
 from rzgit.ui.trust_dialog import TrustDialog
-from rzgit.ui.widgets.message_box import MessageBox
 from rzgit.ui.widgets.plain_text import plain_label
 from rzgit.ui.worktree_dialogs import WorktreeDialogs
 
@@ -83,7 +81,7 @@ class MainWindow(QMainWindow):
         self.ctx = ctx
         self.session = session = ctx.session
         # A repository the user doesn't trust is asked about here (spec §4.1).
-        session.ask_trust = lambda request: TrustDialog.ask(self, request)
+        session.ask_trust = lambda request: TrustDialog.ask(ctx.prompts, self, request)
         self.settings = settings
         self.windows = windows
         self.layouts = layouts
@@ -136,7 +134,7 @@ class MainWindow(QMainWindow):
 
         actions.discard.triggered.connect(self.discard_selected)
         actions.discard_lines_requested.connect(self.discard_lines)
-        self.branch_dialogs = BranchDialogs(self, self.session, actions)
+        self.branch_dialogs = BranchDialogs(self, self.session, actions, self.ctx.prompts)
         repo_menu = self.menuBar().addMenu("&Repository")
         repo_menu.addActions([actions.stage, actions.unstage, actions.discard])
         repo_menu.addSeparator()
@@ -147,24 +145,24 @@ class MainWindow(QMainWindow):
         repo_menu.addAction(actions.stash_changes)
         repo_menu.addSeparator()
         repo_menu.addActions([actions.fetch, actions.pull, actions.push])
-        self.pull_dialogs = PullDialogs(self, self.session, actions)
-        self.push_dialogs = PushDialogs(self, self.session, actions)
+        self.pull_dialogs = PullDialogs(self, self.session, actions, self.ctx.prompts)
+        self.push_dialogs = PushDialogs(self, self.session, actions, self.ctx.prompts)
         repo_menu.addSeparator()
         repo_menu.addActions([actions.worktrees, actions.new_worktree])
         actions.worktrees.triggered.connect(self.show_worktrees)
         actions.open_worktree_requested.connect(self.open_in_window)
         actions.open_worktree_here_requested.connect(self.open_repo)
         actions.open_commit_requested.connect(self.open_commit_window)
-        self.stash_dialogs = StashDialogs(self, self.session, actions)
+        self.stash_dialogs = StashDialogs(self, self.session, actions, self.ctx.prompts)
         self.worktree_dialogs = WorktreeDialogs(
             self, self.session, actions, self.ctx.worktrees,
             open_in_window=self.open_in_window,
             window_for=self.windows.window_for,
-            prefs=self.ctx.prefs)
+            prefs=self.ctx.prefs, prompts=self.ctx.prompts)
 
         actions.reset_layout.triggered.connect(self.reset_layout)
         view_menu = self.menuBar().addMenu("&View")
-        view_menu.addMenu(LayoutMenu(self.layout_host, self.layouts, view_menu))
+        view_menu.addMenu(LayoutMenu(self.layout_host, self.layouts, self.ctx.prompts, view_menu))
         view_menu.addMenu(PanelsMenu(self.layout_host, view_menu))
         view_menu.addSeparator()
         view_menu.addActions([actions.file_tree, actions.side_by_side_diff,
@@ -281,15 +279,10 @@ class MainWindow(QMainWindow):
 
     def confirm_discard_lines(self, path: str, count: int) -> bool:
         lines = "1 changed line" if count == 1 else f"{count:,} changed lines"
-        box = MessageBox(QMessageBox.Icon.Warning, "Discard Lines",
-                          f"Discard {lines} of {path}?", parent=self)
-        box.setInformativeText("They are removed from the file in the working tree. "
-                               "This can't be undone.")
-        discard = box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
-        box.exec()
-        return box.clickedButton() is discard
+        return self.ctx.prompts.confirm(
+            self, "Discard Lines", f"Discard {lines} of {path}?",
+            "They are removed from the file in the working tree. This can't be undone.",
+            yes="Discard")
 
     def confirm_discard(self, paths: tuple[str, ...]) -> bool:
         shown = "\n".join(paths[:_LISTED])
@@ -298,17 +291,10 @@ class MainWindow(QMainWindow):
             shown += f"\n… and {len(paths) - _LISTED:,} more"
 
         files = "1 file" if len(paths) == 1 else f"{len(paths):,} files"
-        box = MessageBox(QMessageBox.Icon.Warning, "Discard Changes",
-                          f"Discard the unstaged changes to {files}?", parent=self)
-        box.setInformativeText(
+        return self.ctx.prompts.confirm(
+            self, "Discard Changes", f"Discard the unstaged changes to {files}?",
             f"{shown}\n\nThis can't be undone. Staged changes are kept, and new "
-            "(untracked) files are moved to the trash."
-        )
-        discard = box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
-        box.exec()
-        return box.clickedButton() is discard
+            "(untracked) files are moved to the trash.", yes="Discard")
 
     def open_last_repo(self) -> None:
         """Reopen the last repository, quietly: if it's gone, say so in the status bar
@@ -414,10 +400,10 @@ class MainWindow(QMainWindow):
         self._update_status_bar()
 
     def _show_error(self, message: str) -> None:
-        MessageBox.error(self, "Git error", message)
+        self.ctx.prompts.error(self, "Git error", message)
 
     def _show_notice(self, message: str) -> None:
-        MessageBox.information(self, "RZGit", message)
+        self.ctx.prompts.tell(self, "RZGit", message)
 
     def _on_saved(self, path: object, origin: object) -> None:
         """A save from this window: say so in the status bar for a while (spec §8.3)."""

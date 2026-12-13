@@ -17,8 +17,9 @@ from rzgit.core.selection import Selection
 from rzgit.git.git_models import Branch
 from rzgit.git.repo import GitError, Repo
 from rzgit.ui.app_actions import AppActions, upstream_count
-from rzgit.ui.push_dialogs import PushDialogs, default_remote
-from tests.support import Clones, SignalRecorder, amend_yes, commit_file, git, qt_app, wait_network
+from rzgit.ui.push_dialogs import PUSH, PushDialogs, default_remote
+from tests.support import (Clones, SignalRecorder, amend_yes, commit_file, fake_prompts, git,
+                           qt_app, wait_network)
 
 
 class PushArgsTests(Clones, unittest.TestCase):
@@ -328,21 +329,29 @@ class PushDialogsTests(unittest.TestCase):
         self.session.push_default = None
         self.window = QWidget()
         self.addCleanup(self.window.deleteLater)
-        self.dialogs = PushDialogs(self.window, self.session, self.actions)
-        self.asked = []  # (branch, remote, remotes, info)
+        self.prompts = fake_prompts()
+        self.dialogs = PushDialogs(self.window, self.session, self.actions, self.prompts)
+        self.asked = []  # (text, remotes, info): the question, or the chooser's remotes
 
     def run_push(self, branch, answer=None):
+        """``answer``: the remote pushed to, or None (Cancel)."""
         self.session.branches = (branch,)
         # The session's own answers, worked out on the mock's values.
         self.session.current_branch = RepoSession.current_branch.fget(self.session)
         self.session.can_push = RepoSession.can_push.fget(self.session)
+        self.prompts.asked.clear()
+        self.prompts.answers = [PUSH if answer else None]
 
-        def fake_ask(name, remote, remotes, info):
-            self.asked.append((name, remote, remotes, info))
+        def choose(name, remotes, info):
+            self.asked.append((f"choose for {name}", remotes, info))
             return answer
 
-        with mock.patch.object(self.dialogs, "ask_track", side_effect=fake_ask):
+        with mock.patch.object(self.dialogs, "ask_remote", side_effect=choose):
             self.actions.push_requested.emit()
+
+        for box in self.prompts.asked:
+            self.assertEqual((box.kind, box.title, box.options["default"]), ("ask", "Push", PUSH))
+            self.asked.append((box.text, None, box.info))
 
     def test_with_an_upstream_it_pushes_at_once(self):
         self.run_push(Branch("main", True, upstream="origin/main", ahead=0, behind=0,
@@ -352,8 +361,8 @@ class PushDialogsTests(unittest.TestCase):
 
     def test_without_one_it_asks_then_pushes_to_track(self):
         self.run_push(Branch("main", True), answer="origin")
-        [(name, remote, remotes, info)] = self.asked
-        self.assertEqual((name, remote, remotes), ("main", "origin", ("origin",)))
+        [(text, _remotes, info)] = self.asked
+        self.assertEqual(text, "Push main to origin and track it?")
         self.assertIn("no upstream", info)
         self.session.push.assert_called_once_with("origin")
 
@@ -364,8 +373,8 @@ class PushDialogsTests(unittest.TestCase):
     def test_a_local_or_gone_upstream_is_named_in_the_box(self):
         self.run_push(Branch("main", True, upstream="dev", ahead=1, behind=0, remote="."))
         self.run_push(Branch("main", True, upstream="origin/main", remote="origin"))
-        self.assertIn("tracks the local branch dev", self.asked[0][3])
-        self.assertIn("origin/main is gone", self.asked[1][3])
+        self.assertIn("tracks the local branch dev", self.asked[0][2])
+        self.assertIn("origin/main is gone", self.asked[1][2])
         self.session.push.assert_not_called()
 
     def test_the_remote_offered(self):
@@ -376,7 +385,7 @@ class PushDialogsTests(unittest.TestCase):
         self.assertIsNone(default_remote(("fork", "mine"), None))  # the box lists them
         self.session.remotes = ("fork", "mine")
         self.run_push(Branch("main", True), answer="mine")
-        self.assertEqual(self.asked[0][1:3], (None, ("fork", "mine")))
+        self.assertEqual(self.asked[0][:2], ("choose for main", ("fork", "mine")))
         self.session.push.assert_called_once_with("mine")
 
     def test_detached_asks_nothing(self):
@@ -397,10 +406,10 @@ class PushDialogsTests(unittest.TestCase):
             dialog.accept()
 
         QTimer.singleShot(0, choose)
-        self.assertEqual(self.dialogs.ask_track("main", None, ("origin", "fork"), "info"), "fork")
+        self.assertEqual(self.dialogs.ask_remote("main", ("origin", "fork"), "info"), "fork")
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.assertEqual(self.window.findChildren(QDialog), [])
         QTimer.singleShot(0, lambda: shown().reject())
-        self.assertIsNone(self.dialogs.ask_track("main", None, ("origin", "fork"), "info"))
+        self.assertIsNone(self.dialogs.ask_remote("main", ("origin", "fork"), "info"))
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.assertEqual(self.window.findChildren(QDialog), [])

@@ -21,8 +21,8 @@ from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.worktree_dialogs import REMOVE, NewWorktree
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
-from tests.support import (commit_file, git, make_app_windows, make_repo, qt_app, request_signals,
-                           wait_idle, wait_until)
+from tests.support import (commit_file, fake_prompts, git, make_app_windows, make_repo, qt_app,
+                           request_signals, wait_idle, wait_until)
 
 # A screen area wide enough that half of it is more than a window's minimum width
 # (the Controls panel's buttons need more than half of the 800 px offscreen screen).
@@ -46,9 +46,10 @@ class AppWindowsTests(unittest.TestCase):
         self.columns = ColumnPrefs(self.settings)
         self.recent = RecentRepos(self.settings, clock=itertools.count(1).__next__)
         self.layouts = SavedLayouts(self.settings)
+        self.prompts = fake_prompts()
         self.windows = make_app_windows(self.settings, self.theme, drafts=self.drafts,
                                         columns=self.columns, recent=self.recent,
-                                        layouts=self.layouts)
+                                        layouts=self.layouts, prompts=self.prompts)
         self.addCleanup(self.close_all)
         self.one = self.repo("one")
         self.two = self.repo("two")
@@ -129,13 +130,11 @@ class AppWindowsTests(unittest.TestCase):
     def test_its_actions_ask_before_amending_a_pushed_commit(self):
         from rzgit.git.git_models import LastCommit
 
-        with mock.patch("rzgit.ui.app_windows.confirm_pushed_amend",
-                        return_value=False) as ask:
-            window = self.open(self.one)
-
+        window = self.open(self.one)
         last = LastCommit("a" * 40, "m", True)
         self.assertFalse(window.ctx.actions.confirm_amend(last, window))
-        ask.assert_called_once_with(last, window)
+        [box] = self.prompts.asked  # through the app's prompts
+        self.assertEqual((box.kind, box.title, box.parent), ("confirm", "Amend", window))
 
     def test_every_window_shares_the_find_toggles(self):
         """One FindOptions for the app (spec §5.4): a new bar starts from the last choice."""
@@ -194,10 +193,8 @@ class AppWindowsTests(unittest.TestCase):
         plain.mkdir()
         window.ctx.recent.touch(mock.Mock(root=plain, main_root=plain))
 
-        with mock.patch("rzgit.ui.app_windows.MessageBox.error") as warning:
-            self.recent_item(window, "plain", "Open in &New Window").trigger()
-
-        warning.assert_called_once()
+        self.recent_item(window, "plain", "Open in &New Window").trigger()
+        self.assertEqual(self.prompts.kinds(), ["error"])
         self.assertEqual(self.windows.windows(), (window,))
 
     def test_new_worktree_with_open_it_opens_it_in_a_window_of_its_own(self):
@@ -228,8 +225,9 @@ class AppWindowsTests(unittest.TestCase):
 
         self.assertIn(str(linked), [w.path for w in reader.worktrees])
 
-        with mock.patch.object(window.worktree_dialogs, "ask", return_value=REMOVE):
-            window.ctx.actions.request_worktree(WorktreeOp.REMOVE, str(linked))
+        self.prompts.answers = [True]  # Remove
+        window.ctx.actions.request_worktree(WorktreeOp.REMOVE, str(linked))
+        self.assertEqual(self.prompts.asked[0].options["yes"], REMOVE)
 
         wait_idle(window.session)
         self.assertEqual(self.windows.windows(), (window,))
@@ -303,11 +301,9 @@ class AppWindowsTests(unittest.TestCase):
         a = self.open(self.one)
         (self.tmp / "plain").mkdir()
 
-        with mock.patch("rzgit.ui.app_windows.MessageBox") as box:
-            self.assertIsNone(self.windows.open(self.tmp / "plain", from_window=a))
-
-        box.error.assert_called_once()
-        self.assertIs(box.error.call_args.args[0], a)
+        self.assertIsNone(self.windows.open(self.tmp / "plain", from_window=a))
+        [box] = self.prompts.asked
+        self.assertEqual((box.kind, box.title, box.parent), ("error", "Git error", a))
         self.assertEqual(self.windows.windows(), (a,))
 
     def test_file_open_of_a_repository_shown_elsewhere_raises_that_window(self):
@@ -415,10 +411,8 @@ class AppWindowsTests(unittest.TestCase):
         plain = self.tmp / "plain"
         plain.mkdir()
 
-        with mock.patch("rzgit.ui.app_windows.MessageBox.error") as warning:
-            self.choose_in_new_window(a, plain)
-
-        warning.assert_called_once()
+        self.choose_in_new_window(a, plain)
+        self.assertEqual(self.prompts.kinds(), ["error"])
         self.assertEqual(len(self.windows.windows()), 1)
         self.assertEqual(a.session.repo.root, self.one)
 

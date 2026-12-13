@@ -9,10 +9,12 @@ on its own. No class in ``src/`` has a mode only tests use.
 
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
 import tempfile
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -307,17 +309,79 @@ def request_signals(actions) -> dict[str, bool]:
             and bytes(m.name()).decode().endswith("_requested")}
 
 
+def fake_prompts(*answers):
+    """``Prompts`` with scripted answers and no box (RZG-141). ``answers`` are taken
+    in order by ``ask`` (a button label or None), ``confirm`` (a bool) and
+    ``ask_line`` ((text, checked) or None); with none left, each says no. Every call,
+    ``tell`` and ``error`` too (which take no answer), is recorded in ``asked``."""
+    return _fake_prompts_class()(*answers)
+
+
+@dataclass(frozen=True)
+class Asked:
+    """One call to a ``fake_prompts``: ``kind`` is the method's name."""
+
+    kind: str
+    title: str
+    text: str
+    info: str = ""
+    options: dict = field(default_factory=dict)  # its other arguments, by name
+    parent: object = field(default=None, compare=False)  # the box's parent
+
+
+@functools.cache
+def _fake_prompts_class():
+    from rzgit.ui.widgets.message_box import Prompts
+
+    class FakePrompts(Prompts):
+        def __init__(self, *answers):
+            self.answers, self.asked = list(answers), []
+
+        def _record(self, parent, kind, title, text, info, /, **options):
+            self.asked.append(Asked(kind, title, text, info, options, parent))
+
+        def _take(self, parent, kind, title, text, info, none, /, **options):
+            self._record(parent, kind, title, text, info, **options)
+            return self.answers.pop(0) if self.answers else none
+
+        def ask(self, parent, title, text, info="", buttons=(), *, default=None, warn=False):
+            return self._take(parent, "ask", title, text, info, None, buttons=list(buttons),
+                              default=default, warn=warn)
+
+        def confirm(self, parent, title, text, info="", *, yes, destructive=True):
+            return self._take(parent, "confirm", title, text, info, False, yes=yes,
+                              destructive=destructive)
+
+        def tell(self, parent, title, text, info="", *, warn=False):
+            self._record(parent, "tell", title, text, info, warn=warn)
+
+        def error(self, parent, title, text):
+            self._record(parent, "error", title, text, "")
+
+        def ask_line(self, parent, title, label, text="", *, check=None, ok="OK",
+                     required=True):
+            return self._take(parent, "ask_line", title, label, "", None, text=text,
+                              check=check, ok=ok, required=required)
+
+        def kinds(self):
+            """The kinds asked, in order."""
+            return [a.kind for a in self.asked]
+
+    return FakePrompts
+
+
 def amend_yes(_last, _parent) -> bool:
     """An amend confirmer that always goes ahead (AppActions needs one)."""
     return True
 
 
-def make_panel_context(test: unittest.TestCase,
-                       settings: AppSettings | None = None) -> PanelContext:
+def make_panel_context(test: unittest.TestCase, settings: AppSettings | None = None,
+                       prompts=None) -> PanelContext:
     """A window's PanelContext, built as AppWindows builds one: a fresh session (no
     repository open), the light theme, and the app's objects on ``settings`` (a fresh
-    ``memory_settings()`` if None) with the drafts in a scratch folder. The worktree
-    reader is shut down when ``test`` ends (it holds an inotify instance)."""
+    ``memory_settings()`` if None) with the drafts in a scratch folder. ``prompts``: a
+    ``fake_prompts()`` with no answers if None (script it as ``ctx.prompts.answers``).
+    The worktree reader is shut down when ``test`` ends (it holds an inotify instance)."""
     from rzgit.core.column_prefs import ColumnPrefs
     from rzgit.core.commit_drafts import CommitDrafts
     from rzgit.core.file_saver import FileSaver
@@ -336,6 +400,7 @@ def make_panel_context(test: unittest.TestCase,
     from rzgit.ui.vscode import VSCode
 
     settings = settings if settings is not None else memory_settings()
+    prompts = prompts if prompts is not None else fake_prompts()
     session = RepoSession()
     selection = Selection(session)
     prefs = Preferences(settings)
@@ -349,20 +414,21 @@ def make_panel_context(test: unittest.TestCase,
         drafts=CommitDrafts(scratch_folder() / "drafts"),
         columns=ColumnPrefs(settings),
         sorts=SortPrefs(settings),
-        vscode=VSCode(session, prefs),
+        vscode=VSCode(session, prefs, prompts),
         worktrees=worktrees,
         prefs=prefs,
         recent=RecentRepos(settings),
-        saver=SaveDialog(FileSaver(settings)),
+        saver=SaveDialog(FileSaver(settings), prompts),
         find=FindOptions(),
+        prompts=prompts,
     )
 
 
 def make_app_windows(settings: AppSettings, theme, **objects):
     """AppWindows as app.py makes it: every app-wide object on ``settings``, the
-    drafts in a scratch folder. ``objects`` replaces any of them by its keyword
-    (``drafts``, ``columns``, ``sorts``, ``prefs``, ``recent``, ``saver``, ``layouts``,
-    ``find``), for a test that holds its own."""
+    drafts in a scratch folder, and a ``fake_prompts()``. ``objects`` replaces any of
+    them by its keyword (``drafts``, ``columns``, ``sorts``, ``prefs``, ``recent``,
+    ``saver``, ``layouts``, ``find``, ``prompts``), for a test that holds its own."""
     from rzgit.core.column_prefs import ColumnPrefs
     from rzgit.core.commit_drafts import CommitDrafts
     from rzgit.core.file_saver import FileSaver
@@ -374,17 +440,19 @@ def make_app_windows(settings: AppSettings, theme, **objects):
     from rzgit.ui.panels.find_query import FindOptions
     from rzgit.ui.save_dialog import SaveDialog
 
+    prompts = objects.get("prompts") or fake_prompts()
     made = {"drafts": lambda: CommitDrafts(scratch_folder() / "drafts"),
             "columns": lambda: ColumnPrefs(settings), "sorts": lambda: SortPrefs(settings),
             "prefs": lambda: Preferences(settings), "recent": lambda: RecentRepos(settings),
-            "saver": lambda: SaveDialog(FileSaver(settings)),
-            "layouts": lambda: SavedLayouts(settings), "find": FindOptions}
+            "saver": lambda: SaveDialog(FileSaver(settings), prompts),
+            "layouts": lambda: SavedLayouts(settings), "find": FindOptions,
+            "prompts": lambda: prompts}
     unknown = set(objects) - set(made)
     assert not unknown, f"not an AppWindows object: {unknown}"
     o = {name: objects[name] if name in objects else make() for name, make in made.items()}
     return AppWindows(qt_app(), settings, theme, o["drafts"], o["columns"], o["sorts"],
                       prefs=o["prefs"], recent=o["recent"], saver=o["saver"],
-                      layouts=o["layouts"], find=o["find"])
+                      layouts=o["layouts"], find=o["find"], prompts=o["prompts"])
 
 
 class FakeWindows:

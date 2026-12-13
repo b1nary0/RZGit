@@ -444,18 +444,21 @@ class App:
         from rzgit.ui.save_dialog import SaveDialog
         from rzgit.ui.theme.app_theme import LIGHT_THEME
         from rzgit.ui.theme.theme_manager import ThemeManager
+        from rzgit.ui.widgets.message_box import Prompts
 
         qapp = QApplication.instance()
         assert isinstance(qapp, QApplication)
         self.settings_path = folder / "settings.ini"
         self.settings = AppSettings(self.settings_path)
         self.theme = ThemeManager(qapp, LIGHT_THEME)
+        prompts = Prompts()
         self.windows = AppWindows(qapp, self.settings, self.theme, CommitDrafts(folder / "drafts"),
                                   ColumnPrefs(self.settings), SortPrefs(self.settings),
                                   prefs=Preferences(self.settings),
                                   recent=RecentRepos(self.settings),
-                                  saver=SaveDialog(FileSaver(self.settings)),
-                                  layouts=SavedLayouts(self.settings), find=FindOptions())
+                                  saver=SaveDialog(FileSaver(self.settings), prompts),
+                                  layouts=SavedLayouts(self.settings), find=FindOptions(),
+                                  prompts=prompts)
 
     def open(self, path: Path) -> Any:
         """A window on ``path``, active, once its first load and watch set are done."""

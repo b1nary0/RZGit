@@ -10,14 +10,14 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QMessageBox, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QDialogButtonBox, QVBoxLayout, QWidget,
 )
 
 from rzgit.core.network_worker import pushes_to_upstream
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import Branch
 from rzgit.ui.app_actions import AppActions
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import ButtonRole, Prompts
 from rzgit.ui.widgets.plain_text import plain_label
 
 PUSH = "Push"
@@ -35,9 +35,10 @@ def default_remote(remotes: tuple[str, ...], push_default: str | None) -> str | 
 
 
 class PushDialogs(QObject):
-    def __init__(self, window: QWidget, session: RepoSession, actions: AppActions):
+    def __init__(self, window: QWidget, session: RepoSession, actions: AppActions,
+                 prompts: Prompts):
         super().__init__(window)
-        self._window, self._session = window, session
+        self._window, self._session, self._prompts = window, session, prompts
         actions.push_requested.connect(self.push)
 
     def push(self) -> None:
@@ -53,28 +54,24 @@ class PushDialogs(QObject):
             session.push()
             return
 
-        remote = self.ask_track(branch.name, default_remote(session.remotes, session.push_default),
-                                session.remotes, _replaces(branch))
+        remote = default_remote(session.remotes, session.push_default)
+        info = _replaces(branch)
+
+        if remote is None:  # no remote to offer: the box lists them
+            remote = self.ask_remote(branch.name, session.remotes, info)
+        elif self._prompts.ask(self._window, "Push",
+                               f"Push {branch.name} to {remote} and track it?", info,
+                               [(PUSH, ButtonRole.AcceptRole)], default=PUSH) != PUSH:
+            remote = None
 
         if remote is not None:
             session.push(remote)
 
-    # ---- the box (tests replace this) -----------------------------------
+    # ---- the remote chooser (tests replace this) ---------------------------
 
-    def ask_track(self, branch: str, remote: str | None, remotes: tuple[str, ...],
-                  info: str) -> str | None:
-        """"Push *branch* to *remote* and track it?": the remote to push to, or
-        None. With no ``remote``, the box lists ``remotes`` to choose from."""
-        if remote is not None:
-            box = MessageBox(QMessageBox.Icon.Question, "Push",
-                              f"Push {branch} to {remote} and track it?", parent=self._window)
-            box.setInformativeText(info)
-            push = box.addButton(PUSH, QMessageBox.ButtonRole.AcceptRole)
-            box.addButton(QMessageBox.StandardButton.Cancel)
-            box.setDefaultButton(push)
-            box.exec()
-            return remote if box.clickedButton() is push else None
-
+    def ask_remote(self, branch: str, remotes: tuple[str, ...], info: str) -> str | None:
+        """"Push *branch* to which remote, and track it?": the one chosen from
+        ``remotes``, or None."""
         dialog = QDialog(self._window)
         dialog.setWindowTitle("Push")
         layout = QVBoxLayout(dialog)

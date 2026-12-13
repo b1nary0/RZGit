@@ -702,14 +702,10 @@ class DiffPanelHunkTests(unittest.TestCase):
         outside = Path(self._tmp.name) / "outside.txt"
         link = self.repo / "a.txt.patch"
         link.symlink_to(os.path.relpath(outside, self.repo))
-        seen = []
-
-        with mock.patch("rzgit.ui.save_dialog.MessageBox.exec",
-                        lambda box: seen.append(box.text())):  # shown, then closed: Cancel
-            self.save_from_menu("File…", link)
-
-        self.assertEqual(len(seen), 1)
-        self.assertIn(f"a.txt.patch is a link to {outside.resolve()}", seen[0])
+        self.save_from_menu("File…", link)  # the fake prompts answer Cancel
+        [box] = self.ctx.prompts.asked
+        self.assertEqual(box.kind, "confirm")
+        self.assertIn(f"a.txt.patch is a link to {outside.resolve()}", box.text)
         self.assertFalse(outside.exists())
         self.assertTrue(link.is_symlink())
 
@@ -723,11 +719,10 @@ class DiffPanelHunkTests(unittest.TestCase):
     def test_a_failed_save_says_why(self):
         self.select("a.txt")
 
-        with mock.patch("rzgit.ui.save_dialog.MessageBox.warning") as warning:
-            self.save_from_menu("File…", Path(self._tmp.name) / "no such folder" / "x.patch")
-
-        self.assertEqual(warning.call_count, 1)
-        self.assertIn("Couldn't save", warning.call_args.args[2])
+        self.save_from_menu("File…", Path(self._tmp.name) / "no such folder" / "x.patch")
+        [box] = self.ctx.prompts.asked
+        self.assertEqual((box.kind, box.title), ("tell", "Couldn't save"))
+        self.assertIn("Couldn't save", box.text)
         self.assertIsNone(self.ctx.saver.saver.folder("patch"))
 
     def test_no_line_buttons_where_there_is_no_link(self):

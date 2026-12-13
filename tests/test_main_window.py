@@ -29,8 +29,8 @@ from rzgit.ui.theme.app_theme import DARK_CB_THEME, DARK_THEME, LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
 from rzgit.ui.vscode import VSCode
 from rzgit.ui.vscode_launcher import NO_REPO
-from tests.support import (commit_file, git, make_main_window, make_panel_context, make_repo,
-                           qt_app, wait_idle)
+from tests.support import (commit_file, fake_prompts, git, make_main_window, make_panel_context,
+                           make_repo, qt_app, wait_idle)
 
 
 def bright_share(image, step=3):
@@ -137,13 +137,10 @@ class MainWindowTests(unittest.TestCase):
             errors = []
             window.session.error_occurred.connect(errors.append)
 
-            with mock.patch("rzgit.ui.main_window.MessageBox") as box:
-                window.open_last_repo()
-
+            window.open_last_repo()
             self.assertIsNone(window.session.repo)
             self.assertEqual(errors, [])
-            box.warning.assert_not_called()
-            box.error.assert_not_called()
+            self.assertEqual(window.ctx.prompts.asked, [])  # no box
             self.assertEqual(window.statusBar().currentMessage(),
                              f"Last repository not found: {missing}")
             self.quit(window)
@@ -483,12 +480,11 @@ class MainWindowTests(unittest.TestCase):
         stashes = window.layout_host.panels["stash"]
         stashes.item_view.setCurrentItem(stashes.item_view.topLevelItem(0))
 
-        with mock.patch("rzgit.ui.main_window.MessageBox.information") as info:
-            window.ctx.actions.request_stash(StashOp.POP, window.session.stashes[0])
-            wait_idle(window.session)
-
-        info.assert_called_once()
-        self.assertIn("unstaged", info.call_args.args[2])
+        window.ctx.actions.request_stash(StashOp.POP, window.session.stashes[0])
+        wait_idle(window.session)
+        [told] = window.ctx.prompts.asked
+        self.assertEqual((told.kind, told.title), ("tell", "RZGit"))
+        self.assertIn("unstaged", told.text)
         self.assertIsNone(window.ctx.selection.commit)
         history = window.layout_host.panels["history"]
         self.assertEqual(history.item_view.currentIndex().row(), 0)  # Uncommitted changes
@@ -686,70 +682,50 @@ class MainWindowTests(unittest.TestCase):
             window.ctx.actions.discard.trigger()
             discard.assert_called_once_with(("a.txt",))
 
-    def test_the_discard_confirmation_names_the_files_and_defaults_to_cancel(self):
-        from PySide6.QtCore import QTimer
-        from PySide6.QtWidgets import QApplication, QMessageBox
+    def test_the_discard_confirmation_names_the_files(self):
         window = self.start()
+        prompts = window.ctx.prompts
         paths = tuple(f"f{n}.txt" for n in range(12))
-        seen = {}
-
-        def answer(discard):
-            box = QApplication.activeModalWidget()
-
-            try:
-                seen["text"], seen["info"] = box.text(), box.informativeText()
-                seen["default_is_cancel"] = (
-                    box.defaultButton() is box.button(QMessageBox.StandardButton.Cancel))
-
-                if discard:
-                    next(b for b in box.buttons()
-                         if box.buttonRole(b) is QMessageBox.ButtonRole.DestructiveRole).click()
-            finally:
-                if box.isVisible():
-                    box.reject()  # never leave the test waiting on a dialog
-
-        QTimer.singleShot(0, lambda: answer(False))
         self.assertFalse(window.confirm_discard(paths))
-        self.assertEqual(seen["text"], "Discard the unstaged changes to 12 files?")
-        self.assertIn("f9.txt\n… and 2 more", seen["info"])
-        self.assertIn("trash", seen["info"])
-        self.assertTrue(seen["default_is_cancel"])
-        QTimer.singleShot(0, lambda: answer(True))
+        [box] = prompts.asked
+        # A confirm: Cancel is the default, Discard destructive.
+        self.assertEqual((box.kind, box.options["yes"], box.options["destructive"]),
+                         ("confirm", "Discard", True))
+        self.assertEqual(box.text, "Discard the unstaged changes to 12 files?")
+        self.assertIn("f9.txt\n… and 2 more", box.info)
+        self.assertIn("trash", box.info)
+        prompts.answers = [True]
         self.assertTrue(window.confirm_discard(paths[:1]))
+
+    def test_the_discard_lines_confirmation_names_the_file(self):
+        window = self.start()
+        self.assertFalse(window.confirm_discard_lines("a.txt", 2))
+        [box] = window.ctx.prompts.asked
+        self.assertEqual((box.kind, box.title, box.text, box.options["yes"]),
+                         ("confirm", "Discard Lines", "Discard 2 changed lines of a.txt?",
+                          "Discard"))
+        self.assertIn("can't be undone", box.info)
 
     def test_branch_requests_reach_the_branch_dialogs(self):
         from rzgit.ui.app_actions import BranchOp
         window = self.start()
 
-        with mock.patch.object(window.branch_dialogs, "ask", return_value=None) as ask:
-            window.ctx.actions.request_branch(BranchOp.MERGE, "feature")
-
-        ask.assert_called_once()
+        window.ctx.actions.request_branch(BranchOp.MERGE, "feature")
+        self.assertEqual([(a.kind, a.title) for a in window.ctx.prompts.asked], [("ask", "Merge")])
 
     def test_amending_asks_only_for_a_pushed_commit(self):
-        from PySide6.QtCore import QTimer
-        from PySide6.QtWidgets import QApplication, QMessageBox
         from rzgit.git.git_models import LastCommit
         from rzgit.ui.widgets.amend_box import confirm_pushed_amend
         window = self.start()
-        self.assertTrue(confirm_pushed_amend(LastCommit("a" * 40, "m", False), window))
-        seen = {}
-
-        def answer():
-            box = QApplication.activeModalWidget()
-
-            try:
-                seen["text"] = box.text()
-                seen["default_is_cancel"] = (
-                    box.defaultButton() is box.button(QMessageBox.StandardButton.Cancel))
-                box.button(QMessageBox.StandardButton.Cancel).click()
-            finally:
-                if box.isVisible():
-                    box.reject()
-        QTimer.singleShot(0, answer)
-        self.assertFalse(confirm_pushed_amend(LastCommit("b" * 40, "m", True), window))
-        self.assertEqual(seen, {"text": f"Amend {'b' * 8}, a pushed commit?",
-                                "default_is_cancel": True})
+        prompts = fake_prompts()
+        self.assertTrue(confirm_pushed_amend(prompts, LastCommit("a" * 40, "m", False), window))
+        self.assertEqual(prompts.asked, [])
+        self.assertFalse(confirm_pushed_amend(prompts, LastCommit("b" * 40, "m", True), window))
+        [box] = prompts.asked
+        self.assertEqual((box.kind, box.text, box.options["yes"], box.parent),
+                         ("confirm", f"Amend {'b' * 8}, a pushed commit?", "Amend", window))
+        prompts.answers = [True]
+        self.assertTrue(confirm_pushed_amend(prompts, LastCommit("b" * 40, "m", True), window))
 
     def test_show_worktrees_shows_the_panel_and_brings_its_tab_forward(self):
         window = self.start()

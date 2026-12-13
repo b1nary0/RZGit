@@ -42,6 +42,7 @@ from rzgit.ui.panels.find_query import FindOptions
 from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Surface, set_surface
+from rzgit.ui.widgets.message_box import Prompts
 from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.vscode import VSCode
 
@@ -64,6 +65,7 @@ class PanelContext:
     recent: RecentRepos  # opened recently (§6.3)
     saver: SaveDialog  # saving files (§8.3)
     find: FindOptions  # the find bars' toggles (§5.4)
+    prompts: Prompts  # every box a controller shows (§8)
 
 
 class Panel(QWidget):

@@ -15,7 +15,8 @@ from rzgit.ui.vscode_launcher import (
     VSCODE_COMMAND,
     find_vscode,
 )
-from tests.support import commit_file, git, make_repo, memory_settings, qt_app, wait_idle
+from tests.support import (commit_file, fake_prompts, git, make_repo, memory_settings, qt_app,
+                           wait_idle)
 
 
 class FindVSCodeTests(unittest.TestCase):
@@ -55,7 +56,8 @@ class VSCodeLauncherTests(unittest.TestCase):
         self.window = QWidget()
         self.addCleanup(self.window.deleteLater)
         self.prefs = Preferences(memory_settings())
-        self.vscode = VSCode(self.session, self.prefs)
+        self.prompts = fake_prompts()
+        self.vscode = VSCode(self.session, self.prefs, self.prompts)
         self.launcher = self.vscode.launcher
         self.started = []
         self.launcher.start_detached = lambda argv, folder: self.started.append((argv, folder)) or True
@@ -107,8 +109,8 @@ class VSCodeLauncherTests(unittest.TestCase):
         self.assertEqual(self.started, [])
         self.launcher.start_detached = lambda argv, folder: False
 
-        with mock.patch.object(self.launcher, "warn") as warn:
-            self.entry("a.txt").trigger()
-
-        warn.assert_called_once()
-        self.assertIs(warn.call_args.args[-1], self.window)  # over the asking window
+        self.entry("a.txt").trigger()
+        [box] = self.prompts.asked
+        self.assertEqual((box.kind, box.title, box.options["warn"]),
+                         ("tell", "Open with VS Code", True))
+        self.assertIs(box.parent, self.window)  # over the asking window

@@ -6,26 +6,23 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
-    QInputDialog,
-    QLineEdit,
     QListWidget,
-    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from rzgit.ui.layout.saved_layouts import SavedLayouts
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import Prompts
 
 
 class ManageLayoutsDialog(QDialog):
     """Each change is saved at once. The list follows ``layouts``, so a layout another
     window saves while this is open shows here too."""
 
-    def __init__(self, layouts: SavedLayouts, parent: QWidget | None = None):
+    def __init__(self, layouts: SavedLayouts, prompts: Prompts, parent: QWidget | None = None):
         super().__init__(parent)
-        self._layouts = layouts
+        self._layouts, self._prompts = layouts, prompts
         self.setWindowTitle("Manage Layouts")
 
         self.list = QListWidget()
@@ -58,13 +55,20 @@ class ManageLayoutsDialog(QDialog):
     def rename_selected(self) -> None:
         row = self.list.currentRow()
 
-        if row >= 0 and (name := self.ask_name(self.names()[row])) is not None:
-            self.rename(self.names()[row], name)
+        if row < 0:
+            return
+
+        old = self.names()[row]
+        answer = self._prompts.ask_line(self, "Rename Layout", "New name of the layout:", old,
+                                        ok="Rename")
+
+        if answer is not None:
+            self.rename(old, answer[0])
 
     def rename(self, old: str, new: str) -> bool:
         """Rename the saved layout ``old``; ``False`` if the name is refused."""
         if problem := self._layouts.rename_problem(old, new):
-            self.show_problem(problem)
+            self._prompts.tell(self, "Rename Layout", problem, warn=True)
             return False
 
         self._layouts.rename(old, new)  # refills the list, the layout in its place
@@ -73,7 +77,13 @@ class ManageLayoutsDialog(QDialog):
     def delete_selected(self) -> None:
         row = self.list.currentRow()
 
-        if row >= 0 and self.confirm_delete(name := self.names()[row]):
+        if row < 0:
+            return
+
+        name = self.names()[row]
+
+        if self._prompts.confirm(self, "Delete Layout", f"Delete the saved layout “{name}”?",
+                                 yes="Delete"):
             self.delete(name)
 
     def delete(self, name: str) -> None:
@@ -96,20 +106,3 @@ class ManageLayoutsDialog(QDialog):
         selected = self.list.currentRow() >= 0
         self.rename_button.setEnabled(selected)
         self.delete_button.setEnabled(selected)
-
-    # ---- prompts (replaced in tests) ----------------------------------
-
-    def ask_name(self, current: str) -> str | None:
-        name, ok = QInputDialog.getText(self, "Rename Layout", "New name of the layout:",
-                                        QLineEdit.EchoMode.Normal, current)
-        return name if ok else None
-
-    def confirm_delete(self, name: str) -> bool:
-        answer = MessageBox.question(
-            self, "Delete Layout", f"Delete the saved layout “{name}”?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel)
-        return answer == QMessageBox.StandardButton.Yes
-
-    def show_problem(self, text: str) -> None:
-        MessageBox.warning(self, "Rename Layout", text)

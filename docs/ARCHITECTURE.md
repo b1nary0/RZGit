@@ -484,12 +484,17 @@ to apply and scatter the rules. `test_theme_manager.py`.
   question before amending a pushed commit (`confirm_pushed_amend`) is a required
   argument, so a window can't leave it out. State a panel reports as the user works
   (`set_commit_ready`) is not wiring. `test_app_actions.py`.
+- **Every box goes through `Prompts`** (`ui/widgets/message_box.py`): `ask`, `confirm`,
+  `tell`, `error` and `ask_line`. The app makes one and passes it down (`AppWindows`,
+  `PanelContext.prompts`), so a test hands in `fake_prompts()` and reads what was asked
+  instead of patching a box. Nothing outside `message_box.py` builds a `MessageBox` or
+  names `QMessageBox` or `QInputDialog`. `test_plain_text_rule.py`.
 - **Repository text is plain text.** Qt reads a string as HTML when it looks like a tag,
-  and a ref name, file name or message can be anything. Every message box is a
-  `MessageBox`, every computed tooltip goes through `plain_tip`, and a label showing
-  repository text is plain. `test_plain_text_rule.py`.
-- **Confirm what loses work or rewrites history,** with Cancel as the default button.
-  Not tested.
+  and a ref name, file name or message can be anything. `Prompts`' boxes are plain,
+  every computed tooltip goes through `plain_tip`, and a label showing repository text
+  is plain. `test_plain_text_rule.py`.
+- **Confirm what loses work or rewrites history** with `Prompts.confirm`: a warning whose
+  Cancel is the default button. `test_prompts.py`.
 - **MainWindow** holds the menus, the status bar and the window's controllers, around a
   `LayoutHost`. The behaviour of each menu and box is in its module's docstring and in
   `docs/USAGE.md`.
@@ -501,8 +506,8 @@ is shown in at most one. Objects are composed at three levels:
 
 1. **`app.py`** makes the app-wide objects, one of each: `AppSettings`, `ThemeManager`,
    `CommitDrafts`, `ColumnPrefs`, `SortPrefs`, `Preferences`, `RecentRepos`,
-   `SavedLayouts`, `FileSaver` with its `SaveDialog`, the find bars' `FindOptions`, and
-   `AppWindows`.
+   `SavedLayouts`, `FileSaver` with its `SaveDialog`, the find bars' `FindOptions`, the
+   boxes' `Prompts`, and `AppWindows`.
 2. **`AppWindows`** (`ui/app_windows.py`), besides the app's one `TrustGate` and
    `SettingsWindow`, makes each main window's state: its
    `RepoSession`, `RepoWatcher`, `WorktreeReader`, `Selection`, `AppActions`, `VSCode`

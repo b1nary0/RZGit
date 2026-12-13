@@ -15,16 +15,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QFileDialog, QWidget
 
 from rzgit.core.file_saver import FileSaver
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import Prompts
 
 
 class SaveDialog:
-    def __init__(self, saver: FileSaver):
-        """``saver``: the app's, which remembers each kind's folder (§8.3)."""
-        self.saver = saver
+    def __init__(self, saver: FileSaver, prompts: Prompts):
+        """``saver``: the app's, which remembers each kind's folder (§8.3);
+        ``prompts``: its boxes."""
+        self.saver, self._prompts = saver, prompts
         self.saved = self.saver.saved  # (Path, origin) after each save
 
     def ask_and_save(self, parent: QWidget | None, data: str | bytes, *, kind: str,
@@ -41,8 +42,8 @@ class SaveDialog:
         try:
             return self.saver.save(path, data, kind=kind, origin=parent)
         except OSError as exc:
-            MessageBox.warning(parent, "Couldn't save",
-                                f"Couldn't save {path}:\n{exc.strerror or exc}")
+            self._prompts.tell(parent, "Couldn't save",
+                               f"Couldn't save {path}:\n{exc.strerror or exc}", warn=True)
             return None
 
     def ask_path(self, parent: QWidget | None, title: str, suggested: Path,
@@ -60,10 +61,7 @@ class SaveDialog:
         if target is None:
             return True
 
-        box = MessageBox(QMessageBox.Icon.Warning, title,
-                         f"{Path(path).name} is a link to {target}.\n\n"
-                         f"Saving writes {target}, not the link.", parent=parent)
-        replace = box.addButton("Replace", QMessageBox.ButtonRole.AcceptRole)
-        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
-        box.exec()
-        return box.clickedButton() is replace
+        return self._prompts.confirm(parent, title,
+                                     f"{Path(path).name} is a link to {target}.\n\n"
+                                     f"Saving writes {target}, not the link.", yes="Replace",
+                                     destructive=False)

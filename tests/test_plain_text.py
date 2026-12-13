@@ -28,7 +28,7 @@ from rzgit.ui.app_actions import AppActions, BranchOp
 from rzgit.ui.branch_dialogs import BranchDialogs
 from rzgit.ui.panels.diff_panel import DiffPanel
 from rzgit.ui.panels.files_panel import FilesPanel
-from rzgit.ui.widgets.message_box import ERROR_LINES, MessageBox, error_text
+from rzgit.ui.widgets.message_box import ERROR_LINES, ButtonRole, MessageBox, Prompts, error_text
 from rzgit.ui.widgets.plain_text import LINE_LIMIT, elide_line, elide_lines, plain_label, plain_tip
 from tests.support import amend_yes, commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
 
@@ -122,7 +122,7 @@ class MessageBoxTests(unittest.TestCase):
         self.addCleanup(box.deleteLater)
         self.assertEqual(len(box.text()), LINE_LIMIT)
 
-    def test_static_calls_are_plain(self):
+    def test_prompts_boxes_are_plain(self):
         seen = {}
 
         def look(box):
@@ -131,11 +131,13 @@ class MessageBoxTests(unittest.TestCase):
             seen["icon"] = box.icon()
 
         answer_later(look)
-        MessageBox.warning(None, "T", IMAGE)
+        Prompts().tell(None, "T", IMAGE, warn=True)
         self.assertEqual(seen, {"format": Qt.TextFormat.PlainText, "text": IMAGE,
                                 "icon": QMessageBox.Icon.Warning})
-        answer_later(lambda box: box.button(QMessageBox.StandardButton.Yes).click())
-        self.assertEqual(MessageBox.question(None, "T", LINK), QMessageBox.StandardButton.Yes)
+        answer_later(look)
+        self.assertIsNone(Prompts().ask(None, "T", LINK, buttons=[("Go", ButtonRole.AcceptRole)]))
+        self.assertEqual(seen, {"format": Qt.TextFormat.PlainText, "text": LINK,
+                                "icon": QMessageBox.Icon.Question})
 
     def test_a_long_error_shows_its_tail_and_the_rest_in_details(self):
         lines = [f"remote: line {n}" for n in range(200)]
@@ -145,7 +147,7 @@ class MessageBoxTests(unittest.TestCase):
             seen["text"], seen["details"] = box.text(), box.detailedText()
 
         answer_later(look)
-        MessageBox.error(None, "Git error", "\n".join(lines))
+        Prompts().error(None, "Git error", "\n".join(lines))
         shown = seen["text"].split("\n")
         self.assertEqual(shown[0], "(180 earlier lines: Show Details)")
         self.assertEqual(shown[1:], lines[-ERROR_LINES:])
@@ -170,7 +172,7 @@ class ConfirmationTests(unittest.TestCase):
         session.branches = (Branch("main", True, True), Branch(HIDING, False, False))
         window = QWidget()
         self.addCleanup(window.deleteLater)
-        BranchDialogs(window, session, actions)
+        BranchDialogs(window, session, actions, Prompts())
         seen = {}
 
         def look(box):

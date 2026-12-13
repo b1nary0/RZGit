@@ -1,5 +1,5 @@
-"""Repository text is plain text (spec §8, RZG-121): the rule holds in the code,
-and each part of it fires."""
+"""Repository text is plain text (spec §8, RZG-121), and every box goes through
+``Prompts`` (RZG-141): the rule holds in the code, and each part of it fires."""
 
 from __future__ import annotations
 
@@ -10,36 +10,42 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "rzgit"
-WIDGETS = SRC / "ui" / "widgets"
-_STATIC_BOXES = {"warning", "information", "question", "critical", "about"}
+BOXES = SRC / "ui" / "widgets" / "message_box.py"
+_QT_BOXES = {"QMessageBox", "QInputDialog"}
 
 
-def plain_text_breaks(source: str, *, in_widgets: bool = False) -> list[str]:
+def plain_text_breaks(source: str, *, in_boxes: bool = False) -> list[str]:
     """Where ``source`` breaks the rule, as "line: what":
-    - no ``QMessageBox(...)`` and no static ``QMessageBox.warning(...)`` (and the
-      like) outside ``ui/widgets/``: use ``MessageBox``;
+    - outside ``message_box.py`` (``in_boxes``), no ``QMessageBox`` or ``QInputDialog``
+      at all, and no ``MessageBox`` built or called: use ``Prompts``;
     - every ``setToolTip()`` text is a string literal or a ``plain_tip(...)`` call."""
     breaks = []
 
     for node in ast.walk(ast.parse(source)):
+        if not in_boxes and isinstance(node, ast.Name) and node.id in _QT_BOXES:
+            breaks.append(f"{node.lineno}: {node.id}: use Prompts")
+
         if not isinstance(node, ast.Call):
             continue
 
         func = node.func
 
-        if not in_widgets:
-            if isinstance(func, ast.Name) and func.id == "QMessageBox":
-                breaks.append(f"{node.lineno}: QMessageBox(...): use MessageBox")
-
-            if (isinstance(func, ast.Attribute) and func.attr in _STATIC_BOXES
-                    and isinstance(func.value, ast.Name) and func.value.id == "QMessageBox"):
-                breaks.append(f"{node.lineno}: QMessageBox.{func.attr}(...): use MessageBox")
+        if not in_boxes and _names_message_box(func):
+            breaks.append(f"{node.lineno}: MessageBox(...): use Prompts")
 
         if (isinstance(func, ast.Attribute) and func.attr == "setToolTip" and node.args
                 and not _plain(node.args[-1])):
             breaks.append(f"{node.lineno}: setToolTip of computed text: use plain_tip()")
 
     return breaks
+
+
+def _names_message_box(func: ast.expr) -> bool:
+    """``MessageBox`` or ``MessageBox.x``."""
+    if isinstance(func, ast.Attribute):
+        func = func.value
+
+    return isinstance(func, ast.Name) and func.id == "MessageBox"
 
 
 def _plain(text: ast.expr) -> bool:
@@ -59,7 +65,7 @@ class PlainTextCodebaseTests(unittest.TestCase):
             f"{path.relative_to(ROOT)}:{line}"
             for path in sorted(SRC.rglob("*.py"))
             for line in plain_text_breaks(path.read_text(encoding="utf-8"),
-                                          in_widgets=path.is_relative_to(WIDGETS))
+                                          in_boxes=path == BOXES)
         ]
         self.assertEqual(found, [])
 
@@ -68,20 +74,26 @@ class PlainTextRuleTests(unittest.TestCase):
     def breaks(self, code: str, **kwargs) -> list[str]:
         return plain_text_breaks(textwrap.dedent(code), **kwargs)
 
-    def test_a_constructed_box(self):
+    def test_a_qt_box_or_input_dialog(self):
         self.assertEqual(self.breaks("box = QMessageBox(icon, title, text)"),
-                         ["1: QMessageBox(...): use MessageBox"])
+                         ["1: QMessageBox: use Prompts"])
+        self.assertEqual(self.breaks("x = QMessageBox.StandardButton.Ok"),
+                         ["1: QMessageBox: use Prompts"])
+        self.assertEqual(self.breaks("from PySide6.QtWidgets import QInputDialog\n"
+                                     "QInputDialog.getText(parent, 'T', 'Name:')"),
+                         ["2: QInputDialog: use Prompts"])
 
-    def test_a_static_box(self):
-        for name in ("warning", "information", "question", "critical"):
-            with self.subTest(name):
-                self.assertEqual(self.breaks(f"QMessageBox.{name}(parent, 'T', text)"),
-                                 [f"1: QMessageBox.{name}(...): use MessageBox"])
+    def test_a_message_box_built_or_called(self):
+        self.assertEqual(self.breaks("box = MessageBox(icon, 'T', text)"),
+                         ["1: MessageBox(...): use Prompts"])
+        self.assertEqual(self.breaks("MessageBox.warning(parent, 'T', text)"),
+                         ["1: MessageBox(...): use Prompts"])
 
-    def test_boxes_are_allowed_in_widgets_and_enums_anywhere(self):
-        self.assertEqual(self.breaks("QMessageBox(icon, title, text)", in_widgets=True), [])
-        self.assertEqual(self.breaks("x = QMessageBox.StandardButton.Ok\n"
-                                     "MessageBox(QMessageBox.Icon.Warning, 'T', text)"), [])
+    def test_boxes_are_allowed_in_message_box_and_prompts_anywhere(self):
+        self.assertEqual(self.breaks("MessageBox(QMessageBox.Icon.Warning, 'T', text)\n"
+                                     "QInputDialog.getText(parent, 'T', 'Name:')",
+                                     in_boxes=True), [])
+        self.assertEqual(self.breaks("prompts.confirm(self, 'T', text, yes='Drop')"), [])
 
     def test_a_computed_tooltip(self):
         self.assertEqual(self.breaks("item.setToolTip(0, path)"),

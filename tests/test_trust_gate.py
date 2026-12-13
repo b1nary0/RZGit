@@ -23,9 +23,10 @@ from rzgit.git.repo_trust import Risk
 from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.trust_dialog import TrustDialog
-from rzgit.ui.widgets.message_box import MessageBox
+from rzgit.ui.widgets.message_box import Prompts
 from tests.support import (SignalRecorder,
                            commit_file,
+                           fake_prompts,
                            git,
                            make_app_windows,
                            make_repo,
@@ -237,21 +238,21 @@ class RoutesTest(GateCase):
 
     def setUp(self):
         super().setUp()
+        self.prompts = fake_prompts()
         self.windows = make_app_windows(
             self.settings, ThemeManager(self.app, LIGHT_THEME),
-            recent=RecentRepos(self.settings, clock=itertools.count(1).__next__))
+            recent=RecentRepos(self.settings, clock=itertools.count(1).__next__),
+            prompts=self.prompts)
         self.addCleanup(self.close_all)
         patcher = mock.patch.object(TrustDialog, "ask", side_effect=self.answer)
         self.dialog = patcher.start()
         self.addCleanup(patcher.stop)
-        # An error box would wait for an answer: recorded instead, and checked none came.
-        patcher = mock.patch.object(MessageBox, "error")
-        self.errors = patcher.start()
-        self.addCleanup(patcher.stop)
-        self.addCleanup(lambda: self.assertEqual(self.errors.call_args_list, []))
+        # Boxes are recorded (fake_prompts): checked no error came.
+        self.addCleanup(lambda: self.assertNotIn("error", self.prompts.kinds()))
         self.trust = False
 
-    def answer(self, parent, request):
+    def answer(self, prompts, parent, request):
+        self.assertIs(prompts, self.prompts)  # the app's
         return self.trust
 
     def close_all(self):
@@ -279,7 +280,7 @@ class RoutesTest(GateCase):
         window = self.windows.open(self.clean)
         self.assertFalse(window.open_repo(self.risky))
         self.assertEqual(window.session.repo.root, self.clean)
-        self.assertIs(self.dialog.call_args.args[0], window)
+        self.assertIs(self.dialog.call_args.args[1], window)
         self.trust = True
         self.assertTrue(window.open_repo(self.risky))
         self.assertEqual(window.session.repo.root, self.risky)
@@ -288,7 +289,7 @@ class RoutesTest(GateCase):
         """The command line, Recent and the Worktrees panel open through the session."""
         window = self.windows.new_window()
         self.assertFalse(window.session.open(self.risky))
-        self.assertIs(self.dialog.call_args.args[0], window)
+        self.assertIs(self.dialog.call_args.args[1], window)
 
     def test_the_last_repository_says_it_wasnt_opened(self):
         self.settings.last_repo = str(self.risky)
@@ -306,7 +307,7 @@ class RoutesTest(GateCase):
         with mock.patch.dict(os.environ, OTHER_OWNER):
             self.assertTrue(window.open_repo(other))
 
-        self.assertTrue(self.dialog.call_args.args[1].other_owner)
+        self.assertTrue(self.dialog.call_args.args[2].other_owner)
         self.assertEqual(window.session.repo.root, other)
 
     def test_open_in_window_asks(self):
@@ -331,7 +332,7 @@ class TrustDialogTest(unittest.TestCase):
             click(box)
 
         QTimer.singleShot(0, press)
-        answer = TrustDialog.ask(None, TrustRequest(Path("/p"), (Risk("r"),)))
+        answer = TrustDialog.ask(Prompts(), None, TrustRequest(Path("/p"), (Risk("r"),)))
         return answer, seen[0]
 
     def test_cancel_is_the_default(self):

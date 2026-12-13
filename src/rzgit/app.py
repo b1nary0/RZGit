@@ -19,6 +19,7 @@ from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.panels.find_query import FindOptions
 from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
+from rzgit.ui.widgets.message_box import Prompts
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,11 +37,13 @@ def main(argv: list[str] | None = None) -> int:
     theme = ThemeManager(app, mode=ThemeMode(settings.theme_mode),
                          colour_blind=settings.colour_blind, prefs=prefs)
     drafts = CommitDrafts(drafts_folder())  # shared by every window (spec §8.1)
+    prompts = Prompts()  # every box (spec §8)
     windows = AppWindows(app, settings, theme, drafts, ColumnPrefs(settings),
                          SortPrefs(settings), prefs=prefs, recent=RecentRepos(settings),
-                         saver=SaveDialog(FileSaver(settings)),  # every save (spec §8.3)
+                         saver=SaveDialog(FileSaver(settings), prompts),  # every save (§8.3)
                          layouts=SavedLayouts(settings),  # every window's (spec §6.3)
-                         find=FindOptions())  # every find bar's toggles (spec §5.4)
+                         find=FindOptions(),  # every find bar's toggles (spec §5.4)
+                         prompts=prompts)
 
     window = windows.new_window()
     window.show()
