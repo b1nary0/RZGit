@@ -17,6 +17,7 @@ from rzgit.core.git_commands import (
     run_command,
 )
 from rzgit.core.network_worker import NetworkCommand, NetworkKind
+from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import Selection
 from rzgit.git.git_models import Branch, FileStatus
@@ -347,7 +348,12 @@ class PullActionTests(unittest.TestCase):
 
     def set_branches(self, *branches):
         with mock.patch.object(type(self.session), "branches", branches):
-            self.session.branches_changed.emit(branches)
+            self.branches_moved(branches)
+
+    def branches_moved(self, branches):
+        """What a job that changed the branches emits (RZG-149)."""
+        self.session.branches_changed.emit(branches)
+        self.session.job_applied.emit(Refresh.BRANCHES)
 
     def test_pull_needs_an_upstream_and_shows_how_far_behind(self):
         pull = self.actions.pull
@@ -359,7 +365,7 @@ class PullActionTests(unittest.TestCase):
         with mock.patch.object(type(self.session), "branches",
                                (Branch("main", True, upstream="origin/main", ahead=0,
                                        behind=3, remote="origin"),)):
-            self.session.branches_changed.emit(())
+            self.branches_moved(())
             self.assertTrue(pull.isEnabled())
             self.assertEqual((pull.text(), pull.toolTip()),
                              ("&Pull ↓3", "Pull origin/main into main"))
@@ -369,13 +375,13 @@ class PullActionTests(unittest.TestCase):
         with mock.patch.object(type(self.session), "branches",
                                (Branch("main", True, upstream="origin/main", ahead=1,
                                        behind=0, remote="origin"),)):
-            self.session.branches_changed.emit(())
+            self.branches_moved(())
             self.assertEqual(pull.text(), "&Pull")
             self.assertEqual((pull.iconText(), upstream_count(pull)), ("Pull", ""))
 
         with mock.patch.object(type(self.session), "branches",  # its upstream is gone
                                (Branch("main", True, upstream="origin/main", remote="origin"),)):
-            self.session.branches_changed.emit(())
+            self.branches_moved(())
             self.assertFalse(pull.isEnabled())
 
     def test_pull_asks_cancels_its_own_fetch_and_waits_for_a_fetch(self):
@@ -390,7 +396,7 @@ class PullActionTests(unittest.TestCase):
         with mock.patch.object(type(self.session), "branches", branches), \
                 mock.patch.object(type(self.session), "remotes", ("origin",)), \
                 mock.patch.object(self.session, "cancel_network") as cancel:
-            self.session.branches_changed.emit(branches)
+            self.branches_moved(branches)
             pull.trigger()
             self.assertEqual(requested, [True])
             pulling = NetworkCommand(NetworkKind.PULL, remote="origin", branch="main")

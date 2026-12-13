@@ -12,6 +12,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QMenu, QTreeWidgetItem, QVBoxLayout
 
+from rzgit.core.refresh import Refresh
 from rzgit.core.sort_options import GroupOption, SortOption, SortOptions
 from rzgit.git.git_models import Branch
 from rzgit.ui.app_actions import BranchOp, WorktreeOp
@@ -81,9 +82,7 @@ class BranchesPanel(Panel):
         layout.addWidget(self._list)
 
         session = self.ctx.session
-        session.branches_changed.connect(self._render)
-        session.head_changed.connect(self._render)
-        session.head_sha_changed.connect(self._on_head_sha)
+        session.job_applied.connect(self._on_job_applied)
         session.repo_changed.connect(lambda _repo: self._list.clear_folded())
         self._render()
 
@@ -138,8 +137,9 @@ class BranchesPanel(Panel):
         finally:
             self._list.blockSignals(blocked)
 
-    def _on_head_sha(self, _sha: object) -> None:
-        if self.ctx.session.head is None:  # the detached row shows the sha
+    def _on_job_applied(self, parts: Refresh) -> None:
+        # The branches and HEAD (its name, and the sha a detached row shows), once per job.
+        if parts & (Refresh.BRANCHES | Refresh.HEAD):
             self._render()
 
     def _on_sorted(self) -> None:

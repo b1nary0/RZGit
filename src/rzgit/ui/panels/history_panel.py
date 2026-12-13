@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
 
 from rzgit.core.history_search import HistoryMatches
 from rzgit.core.ref_labels import labels_by_commit
+from rzgit.core.refresh import Refresh
 from rzgit.core.session_job import HISTORY_PAGE
 from rzgit.git.git_models import Commit, Stash
 from rzgit.ui.app_actions import OPEN_COMMIT_TEXT
@@ -78,6 +79,8 @@ _MEASURED_ROWS = HISTORY_PAGE
 # Graph rows built ahead per slice (RZG-153): ~4 µs each, so ~10 ms on the UI thread,
 # and more than a page, so a page is built at once.
 _GRAPH_SLICE = 2000
+# What the ref labels show: refs, stashes, and HEAD's name and sha.
+_LABEL_PARTS = Refresh.REFS | Refresh.STASHES | Refresh.HEAD
 SEARCHING = "Searching…"
 _SHA_PREFIX = re.compile(r"[0-9a-fA-F]{4,40}")
 
@@ -200,9 +203,7 @@ class HistoryPanel(Panel):
         session.repo_changed.connect(lambda _repo: self.find_bar.close_bar())
         session.history_matches_changed.connect(self._on_matches)
 
-        for signal in (session.refs_changed, session.stashes_changed, session.head_changed,
-                       session.head_sha_changed):
-            signal.connect(self._update_labels)
+        session.job_applied.connect(self._on_job_applied)
 
         self._show_uncommitted()
         self._update_labels()
@@ -324,6 +325,10 @@ class HistoryPanel(Panel):
 
             # Unless the user sized it (spec §5.2); the subject fills the rest.
             self._labels.set_fitted(col, max(width, self._labels.sectionSizeHint(col)))
+
+    def _on_job_applied(self, parts: Refresh) -> None:
+        if parts & _LABEL_PARTS:  # once per job, however many of them changed (RZG-149)
+            self._update_labels()
 
     def _update_labels(self, *_args: object) -> None:
         """Each commit's ref labels, from the session's refs, HEAD and stashes (RZG-77)."""

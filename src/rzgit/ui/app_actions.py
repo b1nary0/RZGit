@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QWidget
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.network_worker import NetworkKind, pushes_to_upstream
+from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import FileSource, Selection
 from rzgit.git.git_models import Commit, FileDiff, HistoryOrder, LastCommit, Stash
@@ -40,6 +41,9 @@ PUSH_TEXT = "Pus&h"  # P, u and s are taken in the Repository menu; Stas&h share
 PUSHING_TEXT = "Pushing…"
 COUNT_PROPERTY = "upstreamCount"  # the ↓n or ↑n on Pull or Push (spec §8, RZG-94)
 OPEN_COMMIT_TEXT = "Open in &New Window"  # History's and Stashes' menus (spec §5.4, RZG-84)
+# The session's parts the actions' states follow (RZG-149).
+_ENABLING_PARTS = (Refresh.STATUS | Refresh.HISTORY | Refresh.REMOTES | Refresh.BRANCHES
+                   | Refresh.HEAD)
 
 
 def upstream_count(action: QAction) -> str:
@@ -264,10 +268,11 @@ class AppActions(QObject):
         session.repo_changed.connect(lambda _repo: self.amend.setChecked(False))
         session.head_sha_changed.connect(lambda _sha: self.amend.setChecked(False))
 
-        for signal in (session.repo_changed, session.status_changed, session.history_changed,
-                       selection.files_changed, session.remotes_changed,
-                       session.network_changed, session.branches_changed,
-                       session.head_changed, session.head_sha_changed):
+        # The session's parts once per job (RZG-149); the rest as they happen.
+        session.job_applied.connect(
+            lambda parts: self._update_enabled() if parts & _ENABLING_PARTS else None)
+
+        for signal in (session.repo_changed, selection.files_changed, session.network_changed):
             signal.connect(self._update_enabled)
 
         self._update_enabled()

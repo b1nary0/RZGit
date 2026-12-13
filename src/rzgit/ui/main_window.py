@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.network_worker import NetworkCommand, NetworkKind
+from rzgit.core.refresh import Refresh
 from rzgit.core.selection import FileSource
 from rzgit.git.git_models import Commit, FileDiff
 from rzgit.git.repo import GitError, Repo
@@ -103,9 +104,7 @@ class MainWindow(QMainWindow):
 
         session.repo_changed.connect(self._on_repo_changed)
 
-        for signal in (session.head_changed, session.history_changed, session.status_changed,
-                       session.commit_count_changed):
-            signal.connect(self._update_status_bar)
+        session.job_applied.connect(self._on_job_applied)
 
         session.error_occurred.connect(self._show_error)
         session.notice_occurred.connect(self._show_notice)
@@ -426,6 +425,10 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Saved {path}")
             self._saved_notice.start()  # then the summary again
 
+    def _on_job_applied(self, parts: Refresh) -> None:
+        if parts & _STATUS_BAR_PARTS:  # once per job (RZG-149)
+            self._update_status_bar()
+
     def _update_status_bar(self, _value: object = None) -> None:
         if self._saved_notice.isActive():
             return  # it comes back when the notice ends
@@ -444,6 +447,8 @@ class MainWindow(QMainWindow):
 
 
 _LISTED = 10  # files named in the discard confirmation
+# What the status bar shows: the branch, the commits loaded and counted, the changes.
+_STATUS_BAR_PARTS = Refresh.HEAD | Refresh.HISTORY | Refresh.COUNT | Refresh.STATUS
 SAVED_NOTICE_MS = 5000  # how long "Saved <path>" shows in the status bar (spec §8.3)
 
 

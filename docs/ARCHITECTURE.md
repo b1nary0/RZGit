@@ -120,6 +120,11 @@ QObject), `refresh.py`, `request_target.py`, `git_commands.py`, `network_worker.
   `Refresh.HEAD`, `BRANCHES`, `HISTORY`, `STATUS`, …), emitted only when the value changed
   (the values are frozen, so `==` is cheap). **Why:** after staging a file only
   `status_changed` fires, and History doesn't rebuild.
+- **One `job_applied(parts)` per job.** After a job's stores, the session emits it once
+  with the parts whose values changed, and not at all if none did. A listener that
+  combines parts (History's labels, Branches, the status bar, the actions' states) renders
+  on it; a listener of one part keeps that part's signal. **Why:** it renders once per
+  job, not once per signal (RZG-149).
 - **Values are immutable.** Tuples of frozen dataclasses. Every panel shares the session's
   copy, so none can change it behind the others' backs.
 - **Asked-for targets.** Data for one thing the user chose (a file's diff, a commit's

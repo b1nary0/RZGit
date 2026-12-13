@@ -56,6 +56,41 @@ class BranchesPanelTests(unittest.TestCase):
         wait_idle(self.ctx.session)
         self.assertEqual(self.rows(), ["main (no commits)"])
 
+    def test_a_switch_renders_once(self):
+        # RZG-149: the branches and HEAD both change, in one job_applied.
+        commit_file(self.repo, "a.txt", "1", "first")
+        git(self.repo, "branch", "feature")
+        self.ctx.session.open(self.repo)
+        wait_idle(self.ctx.session)
+
+        with mock.patch.object(self.panel, "_render", wraps=self.panel._render) as render:
+            self.ctx.session.switch_branch("feature")
+            wait_idle(self.ctx.session)
+
+        self.assertEqual(render.call_count, 1)
+        bold = [self.list.topLevelItem(i).text(0) for i in range(self.list.topLevelItemCount())
+                if self.list.topLevelItem(i).font(0).bold()]
+        self.assertEqual(bold, ["feature"])
+        (self.repo / "a.txt").write_text("changed")  # only the status changes
+
+        with mock.patch.object(self.panel, "_render", wraps=self.panel._render) as render:
+            self.ctx.session.refresh()
+            wait_idle(self.ctx.session)
+
+        self.assertEqual(render.call_count, 0)
+
+    def test_a_detached_head_that_moves_renders_its_sha(self):
+        commit_file(self.repo, "a.txt", "1", "first")
+        commit_file(self.repo, "a.txt", "2", "second")
+        git(self.repo, "switch", "-q", "--detach", "HEAD~1")
+        self.ctx.session.open(self.repo)
+        wait_idle(self.ctx.session)
+        git(self.repo, "switch", "-q", "--detach", "main")  # only HEAD's sha changes
+        self.ctx.session.refresh()
+        wait_idle(self.ctx.session)
+        sha = git(self.repo, "rev-parse", "--short", "HEAD").strip()
+        self.assertIn(sha, self.rows()[0])
+
     def test_lists_branches_with_current_in_bold(self):
         commit_file(self.repo, "a.txt", "1", "first")
         git(self.repo, "branch", "feature")

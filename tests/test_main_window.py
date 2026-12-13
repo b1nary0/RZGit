@@ -149,6 +149,32 @@ class MainWindowTests(unittest.TestCase):
             self.quit(window)
             self.assertEqual(AppSettings(self.settings_path).last_repo, str(missing))  # kept
 
+    def test_the_status_bar_updates_once_per_job(self):
+        # RZG-149: a switch changes HEAD's name and history in one job, the count in the next.
+        repo = make_repo(self.tmp / "repo")
+        commit_file(repo, "a.txt", "1\n", "first")
+        git(repo, "branch", "old")
+        commit_file(repo, "a.txt", "2\n", "second")
+        window = self.start()
+        window.session.open(repo)
+        wait_idle(window.session)
+
+        with mock.patch.object(window, "_update_status_bar",
+                               wraps=window._update_status_bar) as update:
+            window.session.switch_branch("old")
+            wait_idle(window.session)
+
+        self.assertEqual(update.call_count, 2)  # the switch's job, then the count's
+        self.assertIn("old", window.statusBar().currentMessage())
+        git(repo, "tag", "v1")  # only the refs change: nothing the status bar shows
+
+        with mock.patch.object(window, "_update_status_bar",
+                               wraps=window._update_status_bar) as update:
+            window.session.refresh()
+            wait_idle(window.session)
+
+        self.assertEqual(update.call_count, 0)
+
     def test_a_non_ascii_repository_keeps_its_draft_and_is_reopened(self):
         repo = make_repo(self.tmp / "café 日本")
         commit_file(repo, "a.txt", "1\n", "first")

@@ -461,6 +461,80 @@ class SessionQuestionsTests(unittest.TestCase):
         self.assertIsNotNone(self.session.amend_target)
 
 
+class JobAppliedTests(unittest.TestCase):
+    """One job_applied(parts) per job, after the parts' own signals (RZG-149)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = make_repo(Path(self._tmp.name) / "repo")
+        commit_file(self.path, "a.txt", "1", "first")
+        self.session = RepoSession()
+        self.addCleanup(self.session.shutdown)
+        self.rec = SignalRecorder(self.session, *DATA_SIGNALS, "job_applied")
+
+    def applied(self):
+        return self.rec.values("job_applied")
+
+    def test_the_first_jobs_after_open_name_every_part(self):
+        self.session.open(self.path)
+        wait_idle(self.session)
+        # Every part is forced (the last commit is stored empty: not asked for); the count
+        # walks history, so it follows in a job of its own.
+        everything = Refresh.ALL | Refresh.LAST_COMMIT
+        self.assertEqual(self.applied(), [everything & ~Refresh.COUNT, Refresh.COUNT])
+        names = self.rec.names()
+        self.assertEqual(names.index("job_applied"), len(names) - 3)  # after the first job's parts
+        self.assertEqual(names[-2:], ["commit_count_changed", "job_applied"])
+
+    def test_it_names_only_the_parts_that_changed(self):
+        self.session.open(self.path)
+        wait_idle(self.session)
+        self.rec.clear()
+        (self.path / "a.txt").write_text("changed")
+        self.session.refresh()
+        wait_idle(self.session)
+        self.assertEqual(self.applied(), [Refresh.STATUS])
+        self.assertEqual(self.rec.names(), ["status_changed", "job_applied"])
+
+    def test_a_job_that_changed_nothing_emits_nothing(self):
+        self.session.open(self.path)
+        wait_idle(self.session)
+        self.rec.clear()
+        self.session.refresh()
+        wait_idle(self.session)
+        self.assertEqual(self.rec.calls, [])
+
+    def test_a_commit_is_one_job_applied_however_many_parts_moved(self):
+        self.session.open(self.path)
+        wait_idle(self.session)
+        (self.path / "a.txt").write_text("2")
+        self.session.stage(["a.txt"])
+        wait_idle(self.session)
+        self.rec.clear()
+        self.session.commit("second")
+        wait_idle(self.session)
+        moved = Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY | Refresh.STATUS | Refresh.REFS
+        self.assertEqual(self.applied(), [moved, Refresh.COUNT])  # one per job: the commit's, the count's
+        self.assertEqual(self.rec.names().count("job_applied"), 2)
+
+    def test_a_failed_first_load_names_the_parts_it_left_empty(self):
+        other = make_repo(Path(self._tmp.name) / "other")
+        commit_file(other, "b.txt", "1", "other first")
+
+        with mock.patch.object(Repo, "stream_log", side_effect=GitError("boom")):
+            self.session.open(other)
+            wait_idle(self.session)
+
+        parts, = self.applied()  # one job: the count behind the failed load is dropped
+        self.assertIn(Refresh.STATUS, parts)  # stored empty: the load failed before it
+        self.assertEqual(self.session.status, ())
+
+
 class HistoryPagingTests(unittest.TestCase):
     """History in pages of two commits (spec §4.1)."""
 

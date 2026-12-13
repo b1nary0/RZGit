@@ -21,7 +21,10 @@ window shows one until it closes.
 loads its parts and emits them in ``PARTS`` order (``refresh.py``). It stops at the first part
 that fails and sends one error: parts already loaded keep their new values, the
 rest their old ones. Results of a repository closed or replaced meanwhile are
-dropped (``_generation``).
+dropped (``_generation``). After its parts' signals, one ``job_applied(parts)`` names
+the parts whose values changed (none: no signal), for listeners that combine parts:
+they render once per job (RZG-149). Opening stores nothing itself: the values it
+forces arrive in its first job, whose ``job_applied`` names every part it loaded.
 
 **Parts:**
 - HEAD is two values read in one process: ``head_changed`` and
@@ -143,6 +146,7 @@ class RepoSession(QObject):
     network_finished = Signal(object, bool)  # NetworkCommand, whether it ran without error
     pull_diverged = Signal(object, object)  # GitCommand (the PULL), PullDiverged
     history_matches_changed = Signal(object)  # HistoryMatches: History's filter, as it's found (RZG-88)
+    job_applied = Signal(object)  # Refresh: the parts a job changed, after their own signals (RZG-149)
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -886,11 +890,14 @@ class RepoSession(QObject):
                 self._history_complete = result.history_complete
                 self._loaded_order = result.history_order
 
+            changed = Refresh(0)
+
             for part, value in result.values:
                 if part is Refresh.COUNT:
                     self._count_sha = result.count_sha
 
-                self._store(part, value)
+                if self._store(part, value):
+                    changed |= part
 
             if result.status_digest is not None:
                 self._status_digest = (result.status_digest, self._values[Refresh.STATUS])
@@ -908,7 +915,10 @@ class RepoSession(QObject):
                     # A count queued behind a failed load would fail too: one error is enough.
                     self._pending &= ~Refresh.COUNT
 
-            self._store_forced_as_empty()  # parts a failed first load left behind
+            changed |= self._store_forced_as_empty()  # parts a failed first load left behind
+
+            if changed:
+                self.job_applied.emit(changed)
 
             for notice in result.notices:
                 self.notice_occurred.emit(notice)
@@ -965,13 +975,15 @@ class RepoSession(QObject):
             self._busy = busy
             self.busy_changed.emit(busy)
 
-    def _store(self, part: Refresh, value: object) -> None:
+    def _store(self, part: Refresh, value: object) -> bool:
+        """Keep ``value`` and emit ``part``'s signal, if it changed or was forced.
+        Returns whether it did."""
         forced = part in self._forced
         self._forced &= ~part
         old = self._values[part]
 
         if not forced and old == value:
-            return
+            return False
 
         self._values[part] = value
 
@@ -988,13 +1000,21 @@ class RepoSession(QObject):
         else:
             self._signals[part].emit(value)
 
-    def _store_forced_as_empty(self) -> None:
+        return True
+
+    def _store_forced_as_empty(self) -> Refresh:
+        """Store the empty value of each part still forced and not queued. Returns them."""
+        stored = Refresh(0)
+
         for part in PARTS:
             if part in self._forced and part not in self._pending:  # queued: still coming
                 if part is Refresh.HISTORY:
                     self._history_complete = True
 
                 self._store(part, EMPTY[part])
+                stored |= part
+
+        return stored
 
 
 _DiffValue = tuple[FileSelection | None, FileDiff | None, bool, int | None]

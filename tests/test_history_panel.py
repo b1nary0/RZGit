@@ -901,6 +901,16 @@ class HistoryRefLabelTests(unittest.TestCase):
         rect = self.view.visualRect(self.model.index(row, GRAPH_COLUMN))
         return rect, self.panel._graph.node_x(self.model.graph_row(row).lane)
 
+    def test_a_commit_updates_the_labels_once(self):
+        # RZG-149: refs, HEAD's name and its sha all change, in one job_applied.
+        with mock.patch.object(self.panel, "_update_labels",
+                               wraps=self.panel._update_labels) as update:
+            commit_file(self.repo, "a.txt", "new", "on top")
+            self.refresh()
+
+        self.assertEqual(update.call_count, 1)
+        self.assertEqual(self.texts(1), ["main"])  # moved up to the new commit (row 0: Uncommitted)
+
     def test_each_commits_labels_and_no_refs_column(self):
         self.assertNotIn("Refs", [self.header.label(c) for c in range(self.header.count())])
         self.assertEqual(self.model.text(1, GRAPH_COLUMN), "")  # drawn, not written

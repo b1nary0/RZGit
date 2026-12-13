@@ -38,6 +38,21 @@ class AppActionsTests(unittest.TestCase):
         return {name for name in ("stage", "unstage", "discard", "stage_all", "unstage_all")
                 if getattr(a, name).isEnabled()}
 
+    def test_a_commit_updates_the_states_once(self):
+        # RZG-149: HEAD, the branches, history and status change in one job_applied; the
+        # count's job after it changes nothing the states follow.
+        commit_file(self.repo, "a.txt", "1", "first")
+        self.session.open(self.repo)
+        wait_idle(self.session)
+
+        with mock.patch.object(self.actions, "_update_enabled",
+                               wraps=self.actions._update_enabled) as update:
+            commit_file(self.repo, "a.txt", "2", "second")
+            self.session.refresh()
+            wait_idle(self.session)
+
+        self.assertEqual(update.call_count, 1)
+
     def test_topological_order_sets_the_sessions_order(self):
         action = self.actions.topo_order
         self.assertTrue(action.isCheckable())
