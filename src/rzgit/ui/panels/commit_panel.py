@@ -75,7 +75,6 @@ class CommitPanel(Panel):
         self._pending_text = ""
         self._loading = False  # filling the fields: not an edit to save
         self._summary = None
-        self._amend_sha: str | None = None  # amending: the commit Amend was turned on for
         self._amend_message: str | None = None  # its message, once read
 
         layout = QVBoxLayout(self)
@@ -270,18 +269,20 @@ class CommitPanel(Panel):
     # ---- amending (spec §5.4) ---------------------------------------------
 
     def _amending(self) -> bool:
-        return self._amend_sha is not None
+        return self.ctx.actions.amend.isChecked() and self._amend_target() is not None
+
+    def _amend_target(self) -> str | None:
+        """The commit Amend replaces (AppActions unchecks Amend when it moves)."""
+        return self.ctx.session.amend_target
 
     def _on_amend(self, checked: bool) -> None:
         session = self.ctx.session
         self._amend_message = None
-        self._amend_sha = None
 
-        if checked and session.history:
-            self._amend_sha = session.history[0].sha
+        if checked and self._amend_target() is not None:
             last = session.last_commit
 
-            if last is not None and last.sha == self._amend_sha:
+            if last is not None and last.sha == self._amend_target():
                 self._amend_message = last.message
 
             session.refresh(Refresh.LAST_COMMIT)  # again: whether it's pushed may have changed
@@ -298,7 +299,7 @@ class CommitPanel(Panel):
         self._update_ready()
 
     def _on_last_commit(self, last: LastCommit | None) -> None:
-        if (not self._amending() or last is None or last.sha != self._amend_sha
+        if (not self._amending() or last is None or last.sha != self._amend_target()
                 or self._amend_message is not None):
             return
 
@@ -320,8 +321,9 @@ class CommitPanel(Panel):
         if self._amending():
             last = self.ctx.session.last_commit
 
-            if (self._amend_message is None or last is None or last.sha != self._amend_sha
-                    or not self.ctx.actions.confirm_amend(last)):
+            if (self._amend_message is None or last is None
+                    or last.sha != self._amend_target()
+                    or not self.ctx.actions.confirm_amend(last, self)):
                 return
 
             self._pending = self.ctx.session.amend(message)

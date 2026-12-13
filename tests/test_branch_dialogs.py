@@ -9,7 +9,7 @@ from rzgit.core.selection import Selection
 from rzgit.git.git_models import Branch, FileStatus
 from rzgit.ui.app_actions import AppActions, BranchOp
 from rzgit.ui.branch_dialogs import BRING, STASH, BranchDialogs
-from tests.support import qt_app
+from tests.support import amend_yes, qt_app
 
 
 class BranchDialogsTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class BranchDialogsTests(unittest.TestCase):
     def setUp(self):
         self.real_session = RepoSession()
         self.addCleanup(self.real_session.shutdown)
-        self.actions = AppActions(self.real_session, Selection(self.real_session))
+        self.actions = AppActions(self.real_session, Selection(self.real_session), confirm_amend=amend_yes)
         self.session = mock.Mock(spec=RepoSession)
         self.session.head = "main"
         self.session.status = ()

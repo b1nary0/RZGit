@@ -152,6 +152,23 @@ class SignalRecorder:
 # ---- panels ----------------------------------------------------------------
 
 
+def request_signals(actions) -> dict[str, bool]:
+    """Each ``*_requested`` signal of ``actions`` (an AppActions), read from its
+    meta-object so a new one is included: whether anything is connected to it."""
+    from PySide6.QtCore import QMetaMethod
+
+    meta = actions.metaObject()
+    methods = (meta.method(i) for i in range(meta.methodCount()))
+    return {bytes(m.name()).decode(): actions.isSignalConnected(m) for m in methods
+            if m.methodType() is QMetaMethod.MethodType.Signal
+            and bytes(m.name()).decode().endswith("_requested")}
+
+
+def amend_yes(_last, _parent) -> bool:
+    """An amend confirmer that always goes ahead (AppActions needs one)."""
+    return True
+
+
 def make_panel_context() -> PanelContext:
     """A PanelContext with a fresh session (no repo open), the light theme and
     commit drafts, column choices, sort orders and settings kept in memory, and
@@ -175,7 +192,7 @@ def make_panel_context() -> PanelContext:
         session=session,
         selection=selection,
         theme=ThemeManager(qt_app(), LIGHT_THEME),
-        actions=AppActions(session, selection),
+        actions=AppActions(session, selection, confirm_amend=amend_yes),
         drafts=CommitDrafts(),
         columns=ColumnPrefs(),
         sorts=SortPrefs(),

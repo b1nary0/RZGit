@@ -1,12 +1,11 @@
 import unittest
-from unittest import mock
 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtTest import QSignalSpy, QTest
 
 from rzgit.ui.panels import find_bar
 from rzgit.ui.panels.find_bar import FindBar
-from rzgit.ui.panels.find_query import FindQuery
+from rzgit.ui.panels.find_query import FindOptions, FindQuery
 from tests.support import qt_app
 
 
@@ -18,10 +17,8 @@ class FindBarTests(unittest.TestCase):
         qt_app()
 
     def setUp(self):
-        patcher = mock.patch.object(find_bar, "_options", find_bar._Options())
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.bar = FindBar()
+        self.options = FindOptions()
+        self.bar = FindBar(self.options)
         self.addCleanup(self.bar.deleteLater)
 
     @classmethod
@@ -105,7 +102,7 @@ class FindBarTests(unittest.TestCase):
     def test_the_toggles_are_kept_for_the_next_bar(self):
         self.bar.case.setChecked(True)
         self.bar.keep.setChecked(True)
-        other = FindBar()
+        other = FindBar(self.options)
         self.addCleanup(other.deleteLater)
         self.assertTrue(other.case.isChecked())
         self.assertTrue(other.keep.isChecked())
@@ -113,7 +110,7 @@ class FindBarTests(unittest.TestCase):
 
     def test_without_keep_and_with_a_message(self):
         """History's bar (RZG-88): no Keep toggle, and a count of its own."""
-        bar = FindBar(keep=False)
+        bar = FindBar(self.options, keep=False)
         self.addCleanup(bar.deleteLater)
         bar.show()
         self.assertFalse(bar.keep.isVisible())

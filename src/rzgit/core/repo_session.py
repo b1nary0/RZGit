@@ -341,6 +341,34 @@ class RepoSession(QObject):
         return self._values[Refresh.WORKSPACE_FILES]  # type: ignore[return-value]
 
     @property
+    def current_branch(self) -> Branch | None:
+        """The branch HEAD is on, from ``branches``; None with no repository, on a
+        detached HEAD, or before the first commit (spec §4.1)."""
+        if self.repo is None:
+            return None
+
+        return next((b for b in self.branches if b.is_current and b.name == self.head), None)
+
+    @property
+    def can_pull(self) -> bool:
+        """Whether the current branch has an upstream to pull from that isn't gone.
+        ``pull()`` also needs no network command running."""
+        branch = self.current_branch
+        return branch is not None and bool(branch.remote) and branch.behind is not None
+
+    @property
+    def can_push(self) -> bool:
+        """Whether there is a current branch with commits and a remote to push it
+        to. ``push()`` also needs no network command running."""
+        return self.current_branch is not None and bool(self.remotes)
+
+    @property
+    def amend_target(self) -> str | None:
+        """The commit Amend replaces: HEAD's (``head_sha``); None before the first
+        commit or with no repository."""
+        return self.head_sha if self.repo is not None else None
+
+    @property
     def network(self) -> NetworkCommand | None:
         """The network command running, until ``network_changed(None)``."""
         return self._network.running
@@ -513,11 +541,13 @@ class RepoSession(QObject):
         changes are stashed while integrating. An upstream on ``.`` needs no
         fetch: the command is queued at once. None with no repository, no
         current branch, no upstream, or while a network command runs."""
-        branch = next((b for b in self.branches if b.is_current), None)
+        branch = self.current_branch
 
-        if (self._repo is None or self._network.running is not None or branch is None
-                or branch.name != self.head or not branch.remote or branch.behind is None):
+        if self._repo is None or self._network.running is not None or not self.can_pull:
             return None
+
+        assert branch is not None and branch.remote is not None  # can_pull says so
+
         if branch.remote == ".":
             return self.pull_integrate(PullMode.FF_ONLY, stash)
 
@@ -542,10 +572,9 @@ class RepoSession(QObject):
         then tracks (``-u``). Never forced. None with no repository, while a
         network command runs, with no remotes, no current branch with commits,
         or with no ``remote`` and no upstream to push to."""
-        branch = next((b for b in self.branches if b.is_current), None)
+        branch = self.current_branch
 
-        if (self._repo is None or self._network.running is not None or branch is None
-                or branch.name != self.head):
+        if self._repo is None or self._network.running is not None or branch is None:
             return None
 
         if remote is None:

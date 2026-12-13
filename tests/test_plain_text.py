@@ -30,7 +30,7 @@ from rzgit.ui.panels.diff_panel import DiffPanel
 from rzgit.ui.panels.files_panel import FilesPanel
 from rzgit.ui.widgets.message_box import ERROR_LINES, MessageBox, error_text
 from rzgit.ui.widgets.plain_text import LINE_LIMIT, elide_line, elide_lines, plain_label, plain_tip
-from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
+from tests.support import amend_yes, commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
 
 IMAGE = "<img src=/dev/zero>"
 LINK = "Token expired. <a href=https://example.com>Sign in again</a>"
@@ -163,7 +163,7 @@ class ConfirmationTests(unittest.TestCase):
     def test_delete_names_the_branch_as_it_is(self):
         real = RepoSession()
         self.addCleanup(real.shutdown)
-        actions = AppActions(real, Selection(real))
+        actions = AppActions(real, Selection(real), confirm_amend=amend_yes)
         session = mock.Mock(spec=RepoSession)
         session.head = "main"
         session.status = ()

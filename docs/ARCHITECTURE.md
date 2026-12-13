@@ -232,8 +232,8 @@ show at the next activation. `test_worktree_reader.py`.
 A panel is a `Panel` (`ui/panels/panel.py`), a `QWidget` with a `panel_id` (stable, saved in
 layouts) and a `title`. Everything it needs comes through its `PanelContext`: the window's
 session, selection, actions, theme, VS Code service and worktree reader, and the app's
-shared settings objects (drafts, columns, sorts, preferences, the saver, recent
-repositories). Panels never get `AppSettings`.
+shared objects (drafts, columns, sorts, preferences, the saver, recent repositories,
+the find toggles). Panels never get `AppSettings`.
 
 **Construction is a template method.** `Panel.__init__` stores `ctx`, calls the panel's
 `_setup()` (which builds its widgets and renders the current state), applies the theme,
@@ -438,6 +438,18 @@ to apply and scatter the rules. `test_theme_manager.py`.
   it calls `actions.request_*`, which emits a `*_requested` signal, and the window's
   controller for that area (`BranchDialogs`, `StashDialogs`, `PullDialogs`, `PushDialogs`,
   `WorktreeDialogs`, made by `MainWindow`) asks the user, then calls the session.
+  **Every request has a receiver** in each kind of window that can make it: a main window
+  answers all of them, and a commit window's panels make none. `test_app_windows.py`,
+  `test_commit_window.py` (both read the `*_requested` signals from the meta-object).
+- **Questions about the repository are the session's.** The current branch, whether Pull
+  or Push can run and the commit Amend replaces are read-only `RepoSession` properties
+  (`current_branch`, `can_pull`, `can_push`, `amend_target`); actions, controllers and
+  panels ask them rather than working them out again. `test_repo_session.py`
+  (`SessionQuestionsTests`).
+- **`AppActions` gets what it needs at construction.** No setter fills it in later; the
+  question before amending a pushed commit (`confirm_pushed_amend`) is a required
+  argument, so a window can't leave it out. State a panel reports as the user works
+  (`set_commit_ready`) is not wiring. `test_app_actions.py`.
 - **Repository text is plain text.** Qt reads a string as HTML when it looks like a tag,
   and a ref name, file name or message can be anything. Every message box is a
   `MessageBox`, every computed tooltip goes through `plain_tip`, and a label showing
@@ -455,7 +467,8 @@ is shown in at most one. Objects are composed at three levels:
 
 1. **`app.py`** makes the app-wide objects, one of each: `AppSettings`, `ThemeManager`,
    `CommitDrafts`, `ColumnPrefs`, `SortPrefs`, `Preferences`, `RecentRepos`,
-   `SavedLayouts`, `FileSaver` with its `SaveDialog`, and `AppWindows`.
+   `SavedLayouts`, `FileSaver` with its `SaveDialog`, the find bars' `FindOptions`, and
+   `AppWindows`.
 2. **`AppWindows`** (`ui/app_windows.py`), besides the app's one `TrustGate` and
    `SettingsWindow`, makes each main window's state: its
    `RepoSession`, `RepoWatcher`, `WorktreeReader`, `Selection`, `AppActions`, `VSCode`
@@ -569,9 +582,9 @@ Each convention says whether a test holds it.
   name its signals as it likes. `test_architecture.py` (`SignalNameTests`).
 - **No module-level mutable state.** Constants are UPPER_CASE and immutable (tuples,
   frozensets, `MappingProxyType`). The few exceptions are listed, each with its reason,
-  in `test_architecture.py`'s `MODULE_STATE`: the two `declare()` registries (§8.2), the
-  find toggles (until they move into the context), and the `safe.directory` list every git
-  process reads. `test_architecture.py` (`ModuleStateTests`).
+  in `test_architecture.py`'s `MODULE_STATE`: the two `declare()` registries (§8.2) and
+  the `safe.directory` list every git process reads. State shared while the app runs is
+  an app-wide object passed through the context instead (§8.1). `test_architecture.py` (`ModuleStateTests`).
 - **Private members are `_prefixed`.** Not tested.
 - **User-visible text** lives in the panel, action or dialog that shows it. A command's
   error or notice may be written where it's raised (`git/`, `core/`), where the failure is

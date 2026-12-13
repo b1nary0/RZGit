@@ -165,7 +165,7 @@ class DiffPanel(Panel):
         self._message_page = self._build_message()
         self._stack.addWidget(self._message_page)
         layout.addWidget(self._stack, 1)
-        self.find_bar = FindBar()
+        self.find_bar = FindBar(self.ctx.find)
         self.find_bar.hide()
         self.find_bar.changed.connect(lambda: self._search(jump=True))
         self.find_bar.next_requested.connect(lambda: self.find_step(1))

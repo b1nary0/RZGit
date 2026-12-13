@@ -32,9 +32,6 @@ class DiffFindTests(unittest.TestCase):
         qt_app()
 
     def setUp(self):
-        patcher = mock.patch.object(find_bar, "_options", find_bar._Options())
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.repo = make_repo(Path(self._tmp.name) / "repo")
         base = "".join(f"line {n}\n" for n in range(1, 101))

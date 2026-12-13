@@ -12,7 +12,7 @@ from rzgit.git.git_models import HistoryOrder
 from rzgit.core.app_settings import AppSettings
 from rzgit.ui.app_actions import AppActions, BranchOp, HunkHeaders, ViewToggles, WorktreeOp
 from rzgit.ui.theme.theme_manager import ThemeMode
-from tests.support import commit_file, git, make_repo, qt_app, wait_idle
+from tests.support import amend_yes, commit_file, git, make_repo, qt_app, wait_idle
 
 W, I = FileSource.WORKTREE, FileSource.INDEX
 
@@ -27,7 +27,7 @@ class AppActionsTests(unittest.TestCase):
         self.repo = make_repo(Path(self._tmp.name) / "repo")
         self.session = RepoSession()
         self.selection = Selection(self.session)
-        self.actions = AppActions(self.session, self.selection)
+        self.actions = AppActions(self.session, self.selection, confirm_amend=amend_yes)
 
     def tearDown(self):
         self.session.shutdown()
@@ -132,7 +132,7 @@ class AppActionsTests(unittest.TestCase):
     def test_enabled_state_matches_a_session_opened_earlier(self):
         self.session.open(self.repo)
         wait_idle(self.session)
-        actions = AppActions(self.session, self.selection)
+        actions = AppActions(self.session, self.selection, confirm_amend=amend_yes)
         self.assertTrue(actions.refresh.isEnabled())
 
     def test_refresh_refreshes_everything(self):
@@ -284,14 +284,21 @@ class AppActionsTests(unittest.TestCase):
         self.assertFalse(self.actions.amend.isChecked())
         self.assertFalse(self.actions.amend.isEnabled())
 
-    def test_confirm_amend_asks_the_confirmer(self):
+    def test_confirm_amend_asks_the_confirmer_it_was_given(self):
+        from PySide6.QtWidgets import QWidget
         from rzgit.git.git_models import LastCommit
-        last = LastCommit("abc", "m", True)
-        self.assertTrue(self.actions.confirm_amend(last))  # none set
-        seen = []
-        self.actions.set_amend_confirmer(lambda l: seen.append(l) or False)
-        self.assertFalse(self.actions.confirm_amend(last))
-        self.assertEqual(seen, [last])
+        last, parent, seen = LastCommit("abc", "m", True), QWidget(), []
+        self.addCleanup(parent.deleteLater)
+        actions = AppActions(self.session, self.selection,
+                             confirm_amend=lambda l, p: seen.append((l, p)) or False)
+        self.addCleanup(actions.deleteLater)
+        self.assertFalse(actions.confirm_amend(last, parent))
+        self.assertEqual(seen, [(last, parent)])
+
+    def test_the_amend_confirmer_is_required(self):
+        """No silent default that amends a pushed commit without asking (ARCH-12)."""
+        with self.assertRaises(TypeError):
+            AppActions(self.session, self.selection)  # type: ignore[call-arg]
 
 
 class ViewTogglesTests(unittest.TestCase):
@@ -304,7 +311,7 @@ class ViewTogglesTests(unittest.TestCase):
     def test_read_from_and_applied_to_actions(self):
         session = RepoSession()
         self.addCleanup(session.shutdown)
-        actions = AppActions(session, Selection(session))
+        actions = AppActions(session, Selection(session), confirm_amend=amend_yes)
         self.assertEqual(ViewToggles.of(actions), ViewToggles())  # the defaults
         toggles = ViewToggles(True, True, HunkHeaders.FULL, False)
         toggles.apply(actions)

@@ -24,7 +24,7 @@ from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.worktree_dialogs import REMOVE, NewWorktree
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
-from tests.support import commit_file, git, make_repo, qt_app, wait_idle
+from tests.support import commit_file, git, make_repo, qt_app, request_signals, wait_idle
 
 # A screen area wide enough that half of it is more than a window's minimum width
 # (the Controls panel's buttons need more than half of the 800 px offscreen screen).
@@ -121,6 +121,28 @@ class AppWindowsTests(unittest.TestCase):
         menu = self.recent_menu(window)
         sub = next(a.menu() for a in menu.actions() if a.text() == name)
         return next(a for a in sub.actions() if a.text() == text)
+
+    def test_every_request_has_a_receiver(self):
+        """A main window answers every request its panels and actions make (ARCH-12)."""
+        requests = request_signals(self.open(self.one).ctx.actions)
+        self.assertIn("pull_requested", requests)
+        self.assertEqual([name for name, connected in requests.items() if not connected], [])
+
+    def test_its_actions_ask_before_amending_a_pushed_commit(self):
+        from rzgit.git.git_models import LastCommit
+
+        with mock.patch("rzgit.ui.app_windows.confirm_pushed_amend",
+                        return_value=False) as ask:
+            window = self.open(self.one)
+
+        last = LastCommit("a" * 40, "m", True)
+        self.assertFalse(window.ctx.actions.confirm_amend(last, window))
+        ask.assert_called_once_with(last, window)
+
+    def test_every_window_shares_the_find_toggles(self):
+        """One FindOptions for the app (spec §5.4): a new bar starts from the last choice."""
+        one, two = self.open(self.one), self.open(self.two)
+        self.assertIs(one.ctx.find, two.ctx.find)
 
     def test_every_window_shares_the_recent_list(self):
         a, b = self.open(self.one), self.open(self.two)

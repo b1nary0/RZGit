@@ -703,8 +703,9 @@ class MainWindowTests(unittest.TestCase):
         from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import QApplication, QMessageBox
         from rzgit.git.git_models import LastCommit
+        from rzgit.ui.widgets.amend_box import confirm_pushed_amend
         window = self.start()
-        self.assertTrue(window.ctx.actions.confirm_amend(LastCommit("a" * 40, "m", False)))
+        self.assertTrue(confirm_pushed_amend(LastCommit("a" * 40, "m", False), window))
         seen = {}
 
         def answer():
@@ -719,7 +720,7 @@ class MainWindowTests(unittest.TestCase):
                 if box.isVisible():
                     box.reject()
         QTimer.singleShot(0, answer)
-        self.assertFalse(window.ctx.actions.confirm_amend(LastCommit("b" * 40, "m", True)))
+        self.assertFalse(confirm_pushed_amend(LastCommit("b" * 40, "m", True), window))
         self.assertEqual(seen, {"text": f"Amend {'b' * 8}, a pushed commit?",
                                 "default_is_cancel": True})
 

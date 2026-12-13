@@ -21,6 +21,7 @@ from enum import StrEnum
 
 from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
+from PySide6.QtWidgets import QWidget
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.network_worker import NetworkKind, pushes_to_upstream
@@ -129,11 +130,18 @@ class WorktreeOp(StrEnum):
     OPEN_TERMINAL = "open_terminal"
 
 
+# Asks whether to amend a commit that is already pushed, with its box over the widget
+# (spec §8): given to AppActions at construction, so no window can leave it out.
+AmendConfirmer = Callable[[LastCommit, QWidget], bool]
+
+
 class AppActions(QObject):
     """Holds the actions and their enabled state. Window-level handlers (the
     Open dialog, closing the window, resetting the layout, confirming a
     discard) are connected by MainWindow; Commit by the Commit panel, which
-    holds the message."""
+    holds the message. The question before amending a pushed commit is given at
+    construction (``confirm_amend``), and what can run is asked of the session
+    (``can_pull``, ``can_push``, ``amend_target``)."""
 
     # The Diff panel asks to discard lines; MainWindow confirms, then discards (spec §8).
     discard_lines_requested = Signal(object, object)  # FileDiff, frozenset[(hunk, line)]
@@ -157,10 +165,11 @@ class AppActions(QObject):
     # Push, when not cancelling one; PushDialogs asks where if need be, then pushes (spec §8).
     push_requested = Signal()
 
-    def __init__(self, session: RepoSession, selection: Selection,
-                 parent: QObject | None = None):
+    def __init__(self, session: RepoSession, selection: Selection, *,
+                 confirm_amend: AmendConfirmer, parent: QObject | None = None):
         super().__init__(parent)
         self._session, self._selection = session, selection
+        self._confirm_amend = confirm_amend
         self.open_repo = self._action(
             "document-open", "&Open Repository…", QKeySequence.StandardKey.Open
         )
@@ -225,9 +234,7 @@ class AppActions(QObject):
         # Amend (spec §8): checked on HEAD's commit; unchecked when HEAD moves.
         self.amend = self._action("edit-redo", "&Amend Last Commit")
         self.amend.setCheckable(True)
-        self.amend.toggled.connect(self._on_amend_toggled)
-        self._amend_sha: str | None = None
-        self._confirm_amend: Callable[[LastCommit], bool] = lambda _last: True
+        self.amend.toggled.connect(self._update_enabled)
         # Stash Changes… (spec §8): connected by StashDialogs, which asks for the message.
         self.stash_changes = self._action("document-save", "Stas&h Changes…")
         # Show Worktrees (spec §8): MainWindow shows the Worktrees panel and raises it.
@@ -253,13 +260,14 @@ class AppActions(QObject):
                                                          FileSource.WORKTREE))
         self.stage_all.triggered.connect(lambda: session.stage_all())
         self.unstage_all.triggered.connect(lambda: session.unstage_all())
-        # Another repository: its history isn't loaded yet, so don't wait for it.
+        # Another repository, or HEAD moved (session.amend_target): Amend turns off.
         session.repo_changed.connect(lambda _repo: self.amend.setChecked(False))
+        session.head_sha_changed.connect(lambda _sha: self.amend.setChecked(False))
 
         for signal in (session.repo_changed, session.status_changed, session.history_changed,
                        selection.files_changed, session.remotes_changed,
                        session.network_changed, session.branches_changed,
-                       session.head_changed):
+                       session.head_changed, session.head_sha_changed):
             signal.connect(self._update_enabled)
 
         self._update_enabled()
@@ -275,18 +283,10 @@ class AppActions(QObject):
         drops the connection if these actions go first (at exit)."""
         self.set_commit_ready(False)
 
-    def set_amend_confirmer(self, ask: Callable[[LastCommit], bool]) -> None:
-        """MainWindow's question before amending ``last`` (spec §8)."""
-        self._confirm_amend = ask
-
-    def confirm_amend(self, last: LastCommit) -> bool:
-        """Whether to go ahead and amend ``last``: True without a confirmer."""
-        return self._confirm_amend(last)
-
-    def _on_amend_toggled(self, checked: bool) -> None:
-        history = self._session.history
-        self._amend_sha = history[0].sha if checked and history else None
-        self._update_enabled()
+    def confirm_amend(self, last: LastCommit, parent: QWidget) -> bool:
+        """Whether to go ahead and amend ``last``: the confirmer given at
+        construction answers, with its box over ``parent`` (spec §8)."""
+        return self._confirm_amend(last, parent)
 
     def _on_fetch(self) -> None:
         network = self._session.network
@@ -400,12 +400,10 @@ class AppActions(QObject):
         staged = any(f.is_staged for f in session.status)
         self.unstage_all.setEnabled(staged)
         self.stash_changes.setEnabled(session.repo is not None and bool(session.status))
-        history = session.history
-        self.amend.setEnabled(session.repo is not None and bool(history))
+        self.amend.setEnabled(session.amend_target is not None)
 
-        if self.amend.isChecked() and (not self.amend.isEnabled()
-                                       or history[0].sha != self._amend_sha):
-            self.amend.setChecked(False)  # another repo, or HEAD moved: calls back here
+        if self.amend.isChecked() and not self.amend.isEnabled():
+            self.amend.setChecked(False)  # nothing to amend: calls back here
             return
 
         self.commit.setEnabled((staged or self.amend.isChecked()) and self._commit_ready
@@ -414,12 +412,8 @@ class AppActions(QObject):
     def _update_pull(self, pulling: bool, idle: bool) -> None:
         """Pull's text and state (spec §8): ↓n when behind; Pulling… while it fetches."""
         session = self._session
-        branch = next((b for b in session.branches if b.is_current), None)
-
-        if session.repo is None or branch is None or branch.name != session.head:
-            branch = None
-
-        can_pull = branch is not None and bool(branch.remote) and branch.behind is not None
+        branch = session.current_branch
+        can_pull = session.can_pull
         self.pull.setEnabled(pulling or (idle and can_pull))
 
         if pulling:
@@ -436,12 +430,8 @@ class AppActions(QObject):
     def _update_push(self, pushing: bool, idle: bool) -> None:
         """Push's text and state (spec §8): ↑n when ahead; Pushing… while it runs."""
         session = self._session
-        branch = next((b for b in session.branches if b.is_current), None)
-
-        if session.repo is None or branch is None or branch.name != session.head:
-            branch = None  # detached, or before the first commit
-
-        can_push = branch is not None and bool(session.remotes)
+        branch = session.current_branch  # None: detached, or before the first commit
+        can_push = session.can_push
         self.push.setEnabled(pushing or (idle and can_push))
 
         if pushing:

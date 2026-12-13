@@ -23,7 +23,7 @@ from rzgit.git.git_models import Branch, FileStatus
 from rzgit.git.repo import GitError, Repo
 from rzgit.ui.app_actions import AppActions, upstream_count
 from rzgit.ui.pull_dialogs import MERGE, REBASE, STASH, WITH_CHANGES, PullDialogs
-from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle
+from tests.support import SignalRecorder, amend_yes, commit_file, git, make_repo, qt_app, wait_idle
 from tests.test_network_worker import wait_network
 
 
@@ -361,7 +361,7 @@ class PullActionTests(unittest.TestCase):
         commit_file(self.repo, "a.txt", "1", "first")
         self.session = RepoSession()
         self.addCleanup(self.session.shutdown)
-        self.actions = AppActions(self.session, Selection(self.session))
+        self.actions = AppActions(self.session, Selection(self.session), confirm_amend=amend_yes)
 
     def set_branches(self, *branches):
         with mock.patch.object(type(self.session), "branches", branches):
@@ -448,7 +448,7 @@ class PullDialogsTests(unittest.TestCase):
     def setUp(self):
         self.real_session = RepoSession()
         self.addCleanup(self.real_session.shutdown)
-        self.actions = AppActions(self.real_session, Selection(self.real_session))
+        self.actions = AppActions(self.real_session, Selection(self.real_session), confirm_amend=amend_yes)
         self.session = mock.Mock(spec=RepoSession)
         self.session.head = "main"
         self.session.status = ()

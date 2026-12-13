@@ -160,7 +160,7 @@ class HistoryPanel(Panel):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self._view)
-        self.find_bar = FindBar(keep=False)
+        self.find_bar = FindBar(self.ctx.find, keep=False)
         self.find_bar.hide()
         self.find_bar.changed.connect(self._search)
         self.find_bar.next_requested.connect(lambda: self.find_step(1))

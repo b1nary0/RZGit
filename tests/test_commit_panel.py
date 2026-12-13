@@ -342,11 +342,12 @@ class CommitPanelTests(unittest.TestCase):
     def test_a_cancelled_confirmation_amends_nothing(self):
         self.open()
         self.amend_on()
-        self.ctx.actions.set_amend_confirmer(lambda last: False)
 
-        with mock.patch.object(self.session, "amend") as amend:
+        with (mock.patch.object(self.ctx.actions, "confirm_amend", return_value=False) as ask,
+              mock.patch.object(self.session, "amend") as amend):
             self.action.trigger()
 
+        self.assertIs(ask.call_args.args[1], self.panel)  # the box over the panel
         amend.assert_not_called()
         self.assertTrue(self.ctx.actions.amend.isChecked())
 

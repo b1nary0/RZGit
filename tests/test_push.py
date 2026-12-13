@@ -18,7 +18,7 @@ from rzgit.git.git_models import Branch
 from rzgit.git.repo import GitError, Repo
 from rzgit.ui.app_actions import AppActions, upstream_count
 from rzgit.ui.push_dialogs import PushDialogs, default_remote
-from tests.support import SignalRecorder, commit_file, git, qt_app
+from tests.support import SignalRecorder, amend_yes, commit_file, git, qt_app
 from tests.test_network_worker import wait_network
 from tests.test_pull import Clones
 
@@ -240,7 +240,7 @@ class PushActionTests(unittest.TestCase):
     def setUp(self):
         self.session = RepoSession()
         self.addCleanup(self.session.shutdown)
-        self.actions = AppActions(self.session, Selection(self.session))
+        self.actions = AppActions(self.session, Selection(self.session), confirm_amend=amend_yes)
         self.session_type = type(self.session)
 
     def show(self, branches, remotes=("origin",), head="main", network=None):
@@ -323,7 +323,7 @@ class PushDialogsTests(unittest.TestCase):
     def setUp(self):
         self.real_session = RepoSession()
         self.addCleanup(self.real_session.shutdown)
-        self.actions = AppActions(self.real_session, Selection(self.real_session))
+        self.actions = AppActions(self.real_session, Selection(self.real_session), confirm_amend=amend_yes)
         self.session = mock.Mock(spec=RepoSession)
         self.session.head = "main"
         self.session.remotes = ("origin",)
@@ -335,6 +335,9 @@ class PushDialogsTests(unittest.TestCase):
 
     def run_push(self, branch, answer=None):
         self.session.branches = (branch,)
+        # The session's own answers, worked out on the mock's values.
+        self.session.current_branch = RepoSession.current_branch.fget(self.session)
+        self.session.can_push = RepoSession.can_push.fget(self.session)
 
         def fake_ask(name, remote, remotes, info):
             self.asked.append((name, remote, remotes, info))

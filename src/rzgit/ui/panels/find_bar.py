@@ -5,13 +5,11 @@ it's given."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QKeyEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidget
 
-from rzgit.ui.panels.find_query import FindQuery
+from rzgit.ui.panels.find_query import FindOptions, FindQuery
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.plain_text import plain_tip
 
@@ -20,27 +18,17 @@ NO_RESULTS = "No results"
 INVALID = "Invalid pattern"
 
 
-@dataclass
-class _Options:
-    case: bool = False
-    word: bool = False
-    regex: bool = False
-    keep: bool = False
-
-
-# The toggles, kept while the app runs (one setting for every bar), not saved.
-_options = _Options()
-
-
 class FindBar(QWidget):
     changed = Signal()  # the query or an option changed: search again
     next_requested = Signal()
     previous_requested = Signal()
     closed = Signal()
 
-    def __init__(self, parent: QWidget | None = None, keep: bool = True):
-        """Without ``keep``, the bar has no Keep toggle (History's)."""
+    def __init__(self, options: FindOptions, parent: QWidget | None = None, keep: bool = True):
+        """``options``: the app's toggles (``ctx.find``), which the bar starts from
+        and keeps up to date. Without ``keep``, the bar has no Keep toggle (History's)."""
         super().__init__(parent)
+        self._options = options
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 2, 4, 2)
         layout.setSpacing(2)
@@ -49,11 +37,11 @@ class FindBar(QWidget):
         self.field.setClearButtonEnabled(True)
         self.field.installEventFilter(self)
         layout.addWidget(self.field, 1)
-        self.case = self._toggle("Aa", "Match case", _options.case)
-        self.word = self._toggle("W", "Whole word", _options.word)
-        self.regex = self._toggle(".*", "Regular expression", _options.regex)
+        self.case = self._toggle("Aa", "Match case", options.case)
+        self.word = self._toggle("W", "Whole word", options.word)
+        self.regex = self._toggle(".*", "Regular expression", options.regex)
         self.keep = self._toggle("Keep", "Keep the search when another file is selected",
-                                 _options.keep)
+                                 options.keep)
 
         for toggle in (self.case, self.word, self.regex, self.keep):
             layout.addWidget(toggle)
@@ -170,8 +158,8 @@ class FindBar(QWidget):
         self.changed.emit()
 
     def _remember(self) -> None:
-        _options.case, _options.word = self.case.isChecked(), self.word.isChecked()
-        _options.regex, _options.keep = self.regex.isChecked(), self.keep.isChecked()
+        self._options.case, self._options.word = self.case.isChecked(), self.word.isChecked()
+        self._options.regex, self._options.keep = self.regex.isChecked(), self.keep.isChecked()
 
     def _toggle(self, text: str, tooltip: str, checked: bool) -> QToolButton:
         button = QToolButton()

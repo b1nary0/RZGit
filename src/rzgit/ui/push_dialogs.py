@@ -44,9 +44,9 @@ class PushDialogs(QObject):
         """Push the current branch: to its upstream, or, after the box, to a
         remote it then tracks."""
         session = self._session
-        branch = next((b for b in session.branches if b.is_current), None)
+        branch = session.current_branch
 
-        if branch is None or branch.name != session.head or not session.remotes:
+        if branch is None or not session.can_push:
             return
 
         if pushes_to_upstream(branch):

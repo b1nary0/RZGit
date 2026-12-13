@@ -433,6 +433,61 @@ class RepoSessionTests(unittest.TestCase):
         self.assertIsNone(self.session.commit_count)
 
 
+class SessionQuestionsTests(unittest.TestCase):
+    """What can run, asked of the session (spec §4.1, ARCH-12): the current branch,
+    Pull, Push and what Amend replaces."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        self.session = RepoSession()
+        self.addCleanup(self.session.shutdown)
+
+    def answers(self):
+        s = self.session
+        branch = s.current_branch
+        return (branch.name if branch else None, s.can_pull, s.can_push, s.amend_target)
+
+    def open(self, repo):
+        self.session.open(repo)
+        wait_idle(self.session)
+
+    def test_with_no_repository_or_no_commit(self):
+        self.assertEqual(self.answers(), (None, False, False, None))
+        self.open(make_repo(self.tmp / "empty"))
+        self.assertEqual(self.answers(), (None, False, False, None))
+
+    def test_a_branch_without_and_with_an_upstream(self):
+        repo = make_repo(self.tmp / "repo")
+        commit_file(repo, "a.txt", "1\n", "first")
+        self.open(repo)
+        head = self.session.head_sha
+        self.assertIsNotNone(head)
+        self.assertEqual(self.answers(), ("main", False, False, head))  # no remote
+        git(self.tmp, "init", "--bare", "-b", "main", "remote.git")
+        git(repo, "remote", "add", "origin", str(self.tmp / "remote.git"))
+        self.session.refresh()
+        wait_idle(self.session)
+        self.assertEqual(self.answers(), ("main", False, True, head))  # to push and track
+        git(repo, "push", "-u", "origin", "main")
+        self.session.refresh()
+        wait_idle(self.session)
+        self.assertEqual(self.answers(), ("main", True, True, head))
+
+    def test_detached_has_no_branch_but_can_amend(self):
+        repo = make_repo(self.tmp / "repo")
+        commit_file(repo, "a.txt", "1\n", "first")
+        git(repo, "checkout", "--detach")
+        self.open(repo)
+        self.assertEqual(self.answers(), (None, False, False, self.session.head_sha))
+        self.assertIsNotNone(self.session.amend_target)
+
+
 class HistoryPagingTests(unittest.TestCase):
     """History in pages of two commits (spec §4.1)."""
 

@@ -31,6 +31,7 @@ from rzgit.ui.app_actions import AppActions, ViewToggles
 from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_model import Area, Arrangement, LayoutState, Orientation, PanelNode, SplitNode
 from rzgit.ui.panels.panel import PanelContext
+from rzgit.ui.widgets.amend_box import confirm_pushed_amend
 from rzgit.ui.widgets.message_box import MessageBox
 
 GONE = " (no longer in history)"
@@ -67,7 +68,7 @@ class CommitWindow(QWidget):
 
         self.session = session = RepoSession()
         self.selection = selection = Selection(session)
-        self.actions = actions = AppActions(session, selection)
+        self.actions = actions = AppActions(session, selection, confirm_amend=confirm_pushed_amend)
 
         # The view toggles start from the main window's, then stay this window's.
         ViewToggles.of(main.actions).apply(actions)

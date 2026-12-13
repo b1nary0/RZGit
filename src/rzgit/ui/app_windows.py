@@ -30,12 +30,14 @@ from rzgit.git.repo import GitError, canonical_path
 from rzgit.ui.app_actions import AppActions
 from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.main_window import MainWindow
+from rzgit.ui.panels.find_query import FindOptions
 from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.settings_window import SettingsWindow, show_window
 from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.trust_dialog import TrustDialog
 from rzgit.ui.vscode import VSCode
+from rzgit.ui.widgets.amend_box import confirm_pushed_amend
 from rzgit.ui.widgets.message_box import MessageBox
 
 
@@ -65,15 +67,17 @@ class AppWindows(QObject):
                  drafts: CommitDrafts, columns: ColumnPrefs, sorts: SortPrefs,
                  parent: QObject | None = None, *, prefs: Preferences | None = None,
                  recent: RecentRepos | None = None, saver: SaveDialog | None = None,
-                 layouts: SavedLayouts | None = None):
+                 layouts: SavedLayouts | None = None, find: FindOptions | None = None):
         """``prefs``: the app's settings (§8.2); ``recent``: the repositories opened
         recently (§6.3); ``saver``: saving files (§8.3); ``layouts``: the saved layouts
-        (§6.3). Each is in memory if not given (tests)."""
+        (§6.3); ``find``: the find bars' toggles (§5.4). Each is in memory if not given
+        (tests)."""
         super().__init__(parent)
         self._prefs = prefs if prefs is not None else Preferences(parent=self)
         self._recent = recent if recent is not None else RecentRepos(parent=self)
         self._saver = saver if saver is not None else SaveDialog(FileSaver(parent=self))
         self._layouts = layouts if layouts is not None else SavedLayouts(parent=self)
+        self._find = find if find is not None else FindOptions()
         self._settings_window: SettingsWindow | None = None
         self._app = app
         self._settings = settings
@@ -138,12 +142,13 @@ class AppWindows(QObject):
         watcher = RepoWatcher(session)
         worktrees = WorktreeReader(session)
         selection = Selection(session)
-        actions = AppActions(session, selection)
+        actions = AppActions(session, selection, confirm_amend=confirm_pushed_amend)
         vscode = VSCode(session, self._prefs)  # shared by its commit windows (spec §8)
         ctx = PanelContext(session=session, selection=selection, theme=self._theme,
                            actions=actions, drafts=self._drafts, columns=self._columns,
                            sorts=self._sorts, vscode=vscode, worktrees=worktrees,
-                           prefs=self._prefs, recent=self._recent, saver=self._saver)
+                           prefs=self._prefs, recent=self._recent, saver=self._saver,
+                           find=self._find)
         window = MainWindow(ctx, self._settings, self, restore_geometry=anchor is None,
                             layouts=self._layouts)
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

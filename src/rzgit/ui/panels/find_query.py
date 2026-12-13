@@ -1,5 +1,5 @@
-"""Find in a diff (spec §5.4): what is searched for, and where it is in a
-view's rows. Plain Python, no Qt."""
+"""Find in a diff (spec §5.4): what is searched for, where it is in a view's
+rows, and the find bars' toggles (``FindOptions``). Plain Python, no Qt."""
 
 from __future__ import annotations
 
@@ -17,6 +17,18 @@ _SEARCHED = frozenset({RowKind.CONTEXT, RowKind.ADDED, RowKind.REMOVED})
 # Find stops here: Python's re takes ~50 ms per 100,000 matches, on the UI thread.
 MAX_MATCHES = 10_000
 _WORD_CHAR = re.compile(r"\w")
+
+
+@dataclass
+class FindOptions:
+    """The find bars' toggles (spec §5.4): one for the app, made by app.py and
+    shared through PanelContext, so every new bar starts from the last choice.
+    Kept while the app runs, not saved."""
+
+    case: bool = False
+    word: bool = False
+    regex: bool = False
+    keep: bool = False
 
 
 @dataclass(frozen=True)

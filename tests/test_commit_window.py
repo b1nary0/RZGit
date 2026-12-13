@@ -14,7 +14,8 @@ from rzgit.ui.commit_window import DEFAULT_SIZE, GONE, CommitWindow, commit_wind
 from rzgit.ui.layout.layout_model import Area
 from rzgit.ui.main_window import MainWindow
 from rzgit.ui.panels.diff_rows import TextPos
-from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
+from tests.support import (commit_file, git, make_panel_context, make_repo, qt_app,
+                           request_signals, wait_idle)
 
 
 class CommitWindowTests(unittest.TestCase):
@@ -215,6 +216,26 @@ class CommitWindowTests(unittest.TestCase):
         diff = window.session.diff
         self.assertIsNotNone(diff)
         self.assertEqual([line.text for hunk in diff.hunks for line in hunk.lines], ["new"])
+
+    def test_it_derives_its_context_and_makes_no_requests(self):
+        """Its context is its main window's with its own session (spec §8.1), so it shares
+        the find toggles. Its panels make no requests: the Diff panel discards only
+        worktree lines, and it has no Branches, Stashes or Worktrees (ARCH-12)."""
+        from rzgit.git.git_models import LastCommit
+
+        with mock.patch("rzgit.ui.commit_window.confirm_pushed_amend",
+                        return_value=False) as ask:
+            window = self.open(self.second)
+
+        self.assertIs(window.ctx.find, self.main.ctx.find)
+        self.assertEqual(set(window.layout_host.panels),
+                         {"commit_files", "commit_details", "diff"})
+        requests = request_signals(window.actions)
+        self.assertIn("discard_lines_requested", requests)
+        self.assertEqual([name for name, connected in requests.items() if connected], [])
+        last = LastCommit("a" * 40, "m", True)
+        self.assertFalse(window.actions.confirm_amend(last, window))
+        ask.assert_called_once_with(last, window)
 
     def test_a_commit_not_loaded_yet_isnt_gone(self):
         """RZG-88, RZG-128: one opened from History's filter may be older than the
