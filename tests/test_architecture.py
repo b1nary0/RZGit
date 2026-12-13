@@ -19,10 +19,12 @@ DOC = SRC.parent.parent / "docs" / "ARCHITECTURE.md"
 TOP_LAYERS = ("git", "core", "ui", "app")
 UI_LAYERS: tuple[str | tuple[str, ...], ...] = (
     "theme", "app_icon", "widgets", "save_dialog", "trust_dialog", "settings_window",
-    ("vscode_launcher", "vscode_extension_installer", "vscode_definition", "vscode"),
+    "detached_launcher",
+    ("vscode_launcher", "vscode_extension_installer", "vscode_definition", "vscode",
+     "terminal_launcher"),
     "app_actions", "panels", "layout",
-    ("branch_dialogs", "stash_dialogs", "pull_dialogs", "push_dialogs", "worktree_dialogs",
-     "recent_repos_menu"),
+    ("branch_dialogs", "stash_dialogs", "pull_dialogs", "push_dialogs", "new_worktree_dialog",
+     "worktree_dialogs", "recent_repos_menu"),
     "commit_window", "main_window", "app_windows",
 )
 UNLISTED = -2  # a ui module with no layer: a violation

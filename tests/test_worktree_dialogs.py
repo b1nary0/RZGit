@@ -12,21 +12,17 @@ from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import Selection
 from rzgit.git.git_models import Branch, Worktree, WorktreeState
 from rzgit.ui.app_actions import AppActions, WorktreeOp
-from rzgit.ui.worktree_dialogs import (
+from rzgit.ui.new_worktree_dialog import (
     CREATE,
     NOT_ABSOLUTE,
     NOT_EMPTY,
-    PRUNE,
-    REMOVE,
-    REMOVE_ANYWAY,
-    TERMINALS,
     NewWorktree,
     NewWorktreeDialog,
-    WorktreeDialogs,
     default_folder,
-    find_terminal,
     folder_problem,
 )
+from rzgit.ui.terminal_launcher import TERMINALS, find_terminal
+from rzgit.ui.worktree_dialogs import PRUNE, REMOVE, REMOVE_ANYWAY, WorktreeDialogs
 from tests.support import amend_yes, fake_prompts, memory_settings, qt_app, wait_until
 
 
@@ -384,16 +380,16 @@ class WorktreeDialogsTests(unittest.TestCase):
                                         "No file manager is set up to open folders.", True)])
 
     def test_open_terminal_starts_it_in_the_folder(self):
-        with mock.patch.object(self.dialogs, "terminal", return_value=["kitty", "-1"]), \
-                mock.patch.object(self.dialogs, "start_detached", return_value=True) as start:
+        with mock.patch.object(self.dialogs.terminal_launcher, "command", return_value=["kitty", "-1"]), \
+                mock.patch.object(self.dialogs.terminal_launcher, "start_detached", return_value=True) as start:
             self.actions.request_worktree(WorktreeOp.OPEN_TERMINAL, "/w/app-side")
 
         start.assert_called_once_with(["kitty", "-1"], "/w/app-side")
         self.assertEqual(self.told(), [])
 
     def test_open_terminal_says_when_there_is_none_or_it_fails(self):
-        with mock.patch.object(self.dialogs, "terminal", return_value=None), \
-                mock.patch.object(self.dialogs, "start_detached") as start:
+        with mock.patch.object(self.dialogs.terminal_launcher, "command", return_value=None), \
+                mock.patch.object(self.dialogs.terminal_launcher, "start_detached") as start:
             self.actions.request_worktree(WorktreeOp.OPEN_TERMINAL, "/w/app-side")
 
         start.assert_not_called()
@@ -401,8 +397,8 @@ class WorktreeDialogsTests(unittest.TestCase):
         self.assertEqual((text, warn), ("No terminal found.", True))
         self.assertIn("$TERMINAL", info)
 
-        with mock.patch.object(self.dialogs, "terminal", return_value=["konsole"]), \
-                mock.patch.object(self.dialogs, "start_detached", return_value=False):
+        with mock.patch.object(self.dialogs.terminal_launcher, "command", return_value=["konsole"]), \
+                mock.patch.object(self.dialogs.terminal_launcher, "start_detached", return_value=False):
             self.actions.request_worktree(WorktreeOp.OPEN_TERMINAL, "/w/app-side")
 
         self.assertEqual(self.told()[-1][0], "Couldn't start konsole in /w/app-side.")
@@ -410,10 +406,10 @@ class WorktreeDialogsTests(unittest.TestCase):
     def test_start_detached_really_starts_a_program_in_the_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out"  # absolute: never written where the tests run
-            self.assertTrue(self.dialogs.start_detached(["sh", "-c", 'pwd > "$0"', str(out)],
+            self.assertTrue(self.dialogs.terminal_launcher.start_detached(["sh", "-c", 'pwd > "$0"', str(out)],
                                                         tmp))
 
             wait_until(lambda: out.exists() and out.read_text(), 5, "the program's output")
 
             self.assertEqual(out.read_text().strip(), str(Path(tmp).resolve()))
-            self.assertFalse(self.dialogs.start_detached(["/no/such/terminal"], tmp))
+            self.assertFalse(self.dialogs.terminal_launcher.start_detached(["/no/such/terminal"], tmp))

@@ -9,16 +9,16 @@ session's.
 
 from __future__ import annotations
 
-import shlex
 import shutil
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, QProcess
+from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QWidget
 
 from rzgit.core.preferences import Preferences, Setting, declare
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.vscode_target import VSCodeTarget
+from rzgit.ui.detached_launcher import DetachedLauncher, found_command
 from rzgit.ui.widgets.message_box import Prompts
 
 DEFAULT_COMMAND = "code"
@@ -37,15 +37,10 @@ def find_vscode(command: str = "",
                 which: Callable[[str], str | None] = shutil.which) -> list[str] | None:
     """The command line to start: ``command`` (the setting; empty means ``code``),
     split as a shell would; None if its program isn't found."""
-    try:
-        argv = shlex.split(command or DEFAULT_COMMAND)
-    except ValueError:  # an unbalanced quote
-        return None
-
-    return argv if argv and which(argv[0]) else None
+    return found_command(command or DEFAULT_COMMAND, which)
 
 
-class VSCodeLauncher(QObject):
+class VSCodeLauncher(DetachedLauncher):
     def __init__(self, session: RepoSession, prefs: Preferences, prompts: Prompts,
                  parent: QObject | None = None):
         """``prefs``: the VS Code command setting's (§8.2); ``prompts``: its boxes."""
@@ -89,7 +84,3 @@ class VSCodeLauncher(QObject):
         if not self.start_detached(target.argv(argv, present, line), str(target.root)):
             self._prompts.tell(parent, "Open with VS Code", f"Couldn't start {argv[0]}.",
                                "Check the VS Code command in Settings (Tools).", warn=True)
-
-    def start_detached(self, argv: list[str], folder: str) -> bool:
-        started = QProcess.startDetached(argv[0], argv[1:], folder)
-        return started[0] if isinstance(started, tuple) else bool(started)

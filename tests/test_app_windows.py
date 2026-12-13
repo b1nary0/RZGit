@@ -20,7 +20,8 @@ from rzgit.ui.layout.layout_menu import LayoutMenu
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT
 from rzgit.ui.layout.manage_layouts_dialog import ManageLayoutsDialog
 from rzgit.ui.layout.saved_layouts import SavedLayouts
-from rzgit.ui.worktree_dialogs import REMOVE, NewWorktree
+from rzgit.ui.new_worktree_dialog import NewWorktree
+from rzgit.ui.worktree_dialogs import REMOVE
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
 from tests.support import (commit_file, fake_prompts, git, make_app_windows, make_repo, qt_app,
