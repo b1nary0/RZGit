@@ -38,7 +38,7 @@ from rzgit.core.selection import Selection
 from rzgit.core.sort_prefs import SortPrefs
 from rzgit.core.worktree_reader import WorktreeReader
 from rzgit.ui.app_actions import AppActions
-from rzgit.ui.panels.find_query import FindOptions
+from rzgit.core.find_query import FindOptions
 from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Surface, set_surface

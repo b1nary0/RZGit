@@ -9,7 +9,6 @@ from rzgit.core.diff_request import DiffRequest, load_diff, split_hunks
 from rzgit.core.selection import FileSelection, FileSource
 from rzgit.git.git_models import DiffLine, DiffSource, FileDiff, Hunk, LineKind
 from rzgit.git.repo import Repo
-from rzgit.ui.panels.diff_rows import whole_file
 from tests.support import commit_file, git, make_repo
 
 
@@ -153,10 +152,10 @@ class WholeFileRequestTests(unittest.TestCase):
         self.assertEqual(len(self.every_line(self.load("a.txt", FileSource.WORKTREE))), 61)
 
     def test_a_whole_added_file_is_still_all_added_from_nothing(self):
-        # RZG-61's rule (whole_file in diff_rows) holds for the whole-file view.
+        # RZG-61's rule (FileDiff.whole_file) holds for the whole-file view.
         (self.path / "new.txt").write_text(_lines(40))
         diff = self.load("new.txt", FileSource.WORKTREE)
-        self.assertEqual(whole_file(diff), "added")
+        self.assertEqual(diff.whole_file, "added")
         self.assertEqual(len(diff.hunks), 1)
 
     def test_the_size_limit_holds_for_the_whole_file(self):

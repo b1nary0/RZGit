@@ -1,5 +1,6 @@
-"""Find in a diff (spec §5.4): what is searched for, where it is in a view's
-rows, and the find bars' toggles (``FindOptions``). Plain Python, no Qt."""
+"""Find in a diff (spec §5.4): where a query's pattern matches in a view's rows.
+A helper of the Diff panel; the query itself is core's (``core/find_query.py``).
+Plain Python, no Qt."""
 
 from __future__ import annotations
 
@@ -7,7 +8,6 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterator, Sequence
 from itertools import islice
-from dataclasses import dataclass
 from typing import NamedTuple
 
 from rzgit.ui.panels.diff_rows import DiffRow, RowKind
@@ -17,47 +17,6 @@ _SEARCHED = frozenset({RowKind.CONTEXT, RowKind.ADDED, RowKind.REMOVED})
 # Find stops here: Python's re takes ~50 ms per 100,000 matches, on the UI thread.
 MAX_MATCHES = 10_000
 _WORD_CHAR = re.compile(r"\w")
-
-
-@dataclass
-class FindOptions:
-    """The find bars' toggles (spec §5.4): one for the app, made by app.py and
-    shared through PanelContext, so every new bar starts from the last choice.
-    Kept while the app runs, not saved."""
-
-    case: bool = False
-    word: bool = False
-    regex: bool = False
-    keep: bool = False
-
-
-@dataclass(frozen=True)
-class FindQuery:
-    text: str = ""
-    case: bool = False  # match case
-    word: bool = False  # whole words only
-    regex: bool = False
-
-    @property
-    def joinable(self) -> bool:
-        """The pattern can't match a line break, so it can search every row at once."""
-        return not self.regex
-
-    def pattern(self) -> re.Pattern[str] | None:
-        """The compiled query; None when there's nothing to find. Raises
-        ``ValueError`` for a regex that doesn't compile."""
-        if not self.text:
-            return None
-
-        body = self.text if self.regex else re.escape(self.text)
-
-        if self.word:
-            body = rf"(?<!\w)(?:{body})(?!\w)"
-
-        try:
-            return re.compile(body, 0 if self.case else re.IGNORECASE)
-        except re.error as e:
-            raise ValueError(str(e)) from e
 
 
 class FindMatch(NamedTuple):  # a tuple: thousands are made at a time

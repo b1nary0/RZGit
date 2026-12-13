@@ -79,10 +79,9 @@ queues the PULL command here (a local upstream skips the fetch).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 import logging
 from pathlib import Path
-import re
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
@@ -91,7 +90,7 @@ from rzgit.core.commit_index import CommitIndex
 from rzgit.core.diff_patch import Line
 from rzgit.core.diff_request import GIT_CONTEXT, DiffRequest
 from rzgit.core.git_commands import CommandKind, GitCommand, PullMode
-from rzgit.core.history_search import HistorySearch
+from rzgit.core.history_search import HistoryFilter, HistorySearch
 from rzgit.core.network_worker import (
     NetworkCommand,
     NetworkKind,
@@ -619,17 +618,12 @@ class RepoSession(QObject):
         self._close_history_reader()
         self.refresh(Refresh.HISTORY)
 
-    def search_history(self, patterns: Sequence[re.Pattern[str]] | None,
-                       sha_prefix: str | None = None) -> int:
+    def search_history(self, wanted: HistoryFilter | None) -> int:
         """Search every commit from HEAD for History's filter, in the background
-        (spec §4.1, "History search"): the commits every one of ``patterns`` finds
-        something in; the search's id. The matches come as ``history_matches_changed``. A new
-        search stops the last one; with neither patterns nor a prefix (or no repo),
-        none is started."""
-        if self._repo is None:
-            patterns, sha_prefix = None, None
-
-        return self._search.start(self._repo, self._history_order, patterns or (), sha_prefix)
+        (spec §4.1, "History search"): the commits ``wanted`` matches; the search's
+        id. The matches come as ``history_matches_changed``. A new search stops the
+        last one; with no filter, an empty one or no repo, none is started."""
+        return self._search.start(self._repo, self._history_order, wanted or HistoryFilter())
 
     def request_diff(self, file: FileSelection | None, full: bool = False,
                      whole: bool = False, max_lines: int | None = None,

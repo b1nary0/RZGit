@@ -56,7 +56,7 @@ from rzgit.ui.app_windows import AppWindows  # noqa: E402
 from rzgit.ui.layout.saved_layouts import SavedLayouts  # noqa: E402
 from rzgit.ui.layout.panel_frame import PanelFrame  # noqa: E402
 from rzgit.ui.main_window import MainWindow  # noqa: E402
-from rzgit.ui.panels.find_query import FindOptions  # noqa: E402
+from rzgit.core.find_query import FindOptions  # noqa: E402
 from rzgit.ui.panels.panel import Panel  # noqa: E402
 from rzgit.ui.save_dialog import SaveDialog  # noqa: E402
 from rzgit.ui.settings_window import SettingsWindow  # noqa: E402
@@ -102,8 +102,8 @@ def make_clone() -> Path:
     git(repo, "worktree", "add", "-q", str(_SCRATCH / "RZGit-usage-guide"),
         "feature/usage-guide")
     # Work in progress: a staged change, unstaged changes and a new file.
-    edit(repo / "src/rzgit/ui/panels/find_bar.py", "Match case", "Match upper and lower case")
-    git(repo, "add", "src/rzgit/ui/panels/find_bar.py")
+    edit(repo / "src/rzgit/ui/widgets/find_bar.py", "Match case", "Match upper and lower case")
+    git(repo, "add", "src/rzgit/ui/widgets/find_bar.py")
     edit(repo / "src/rzgit/ui/panels/commit_panel.py", '"Commit summary"', '"Summary"')
     edit(repo / "src/rzgit/ui/panels/commit_panel.py", '"Description"',
          '"Description (optional)"')

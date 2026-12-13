@@ -1,6 +1,5 @@
 """History's filter: Ctrl+F shows only the commits that match (spec §5.4, RZG-88)."""
 
-import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,11 +11,11 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLineEdit
 
 from rzgit.core.history_search import HistoryMatches
-from rzgit.ui.panels.find_bar import INVALID, NO_RESULTS
+from rzgit.ui.widgets.find_bar import INVALID, NO_RESULTS
 from rzgit.ui.panels.history_model import AUTHOR_COLUMN, GRAPH_COLUMN, SUBJECT_COLUMN
-from rzgit.ui.panels.find_query import FindQuery
-from rzgit.ui.panels.history_panel import (SEARCHING, HistoryPanel, filter_terms,
-                                           highlight_pattern, matches_message, sha_prefix)
+from rzgit.core.find_query import FindQuery, filter_terms
+from rzgit.ui.panels.history_panel import (SEARCHING, HistoryPanel, highlight_pattern,
+                                           matches_message)
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle, wait_until
 
@@ -314,25 +313,6 @@ class HistoryFilterRestoreTests(unittest.TestCase):
 
 
 class HelperTests(unittest.TestCase):
-    def test_sha_prefix(self):
-        self.assertEqual(sha_prefix("ABCD"), "abcd")
-        self.assertIsNone(sha_prefix("abc"))  # too short
-        self.assertIsNone(sha_prefix("abcg"))
-        self.assertIsNone(sha_prefix("a" * 41))
-
-    def test_filter_terms(self):
-        self.assertEqual(filter_terms(FindQuery("")), ())
-        terms = filter_terms(FindQuery(" fix  Parser fix", word=True))
-        self.assertEqual([t.pattern for t in terms], [r"(?<!\w)(?:fix)(?!\w)",
-                                                      r"(?<!\w)(?:Parser)(?!\w)"])
-        self.assertTrue(all(t.flags & re.IGNORECASE for t in terms))
-        self.assertFalse(filter_terms(FindQuery("a b", case=True))[0].flags & re.IGNORECASE)
-        (regex,) = filter_terms(FindQuery("a b+", regex=True))  # one regex, spaces and all
-        self.assertEqual(regex.pattern, "a b+")
-
-        with self.assertRaises(ValueError):
-            filter_terms(FindQuery("(", regex=True))
-
     def test_highlight_pattern(self):
         self.assertIsNone(highlight_pattern(()))
         (one,) = filter_terms(FindQuery("odd"))

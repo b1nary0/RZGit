@@ -2,7 +2,7 @@
 whole file (spec §5.4).
 
 A whole added or deleted file shows unified even with Side by Side on
-(``whole_file``): one half would be empty. For a worktree or index diff, hunk
+(``FileDiff.whole_file``): one half would be empty. For a worktree or index diff, hunk
 headers link Stage or Unstage Hunk and changed lines have line buttons; the menu
 adds the selected lines (the line selection, else the lines the text selection
 touches, else the clicked line), Discard for a tracked file's unstaged diff,
@@ -57,11 +57,10 @@ from rzgit.ui.panels.diff_rows import (
     fold_built,
     new_line_at,
     symbol_line_at,
-    whole_file,
 )
 from rzgit.ui.panels.diff_view import TAB_WIDTH, DiffView, Numbers, Place
 from rzgit.ui.panels.diff_find import DiffFind
-from rzgit.ui.panels.find_bar import FindBar
+from rzgit.ui.widgets.find_bar import FindBar
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
@@ -503,7 +502,7 @@ class DiffPanel(Panel):
         verb, why = self._patching()
         link = f"{verb} Hunk" if verb and not why else ""
         side_by_side = self.ctx.actions.side_by_side_diff.isChecked()
-        added = whole_file(diff) if side_by_side else None
+        added = diff.whole_file if side_by_side else None
         self._hint.setText(f"Unified: whole file {added}" if added else "")
         self._hint.setVisible(bool(added))
         built = self._build(diff, side_by_side and not added)

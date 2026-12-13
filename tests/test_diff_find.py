@@ -9,7 +9,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.ui.panels import diff_find, find_bar
+from rzgit.ui.panels import diff_find
+from rzgit.ui.widgets import find_bar
 from rzgit.ui.panels.diff_panel import DiffPanel
 from rzgit.ui.panels.diff_rows import TextPos
 from rzgit.ui.theme.app_theme import LIGHT_THEME

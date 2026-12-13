@@ -392,7 +392,7 @@ def make_panel_context(test: unittest.TestCase, settings: AppSettings | None = N
     from rzgit.core.sort_prefs import SortPrefs
     from rzgit.core.worktree_reader import WorktreeReader
     from rzgit.ui.app_actions import AppActions
-    from rzgit.ui.panels.find_query import FindOptions
+    from rzgit.core.find_query import FindOptions
     from rzgit.ui.panels.panel import PanelContext
     from rzgit.ui.save_dialog import SaveDialog
     from rzgit.ui.theme.app_theme import LIGHT_THEME
@@ -437,7 +437,7 @@ def make_app_windows(settings: AppSettings, theme, **objects):
     from rzgit.core.sort_prefs import SortPrefs
     from rzgit.ui.app_windows import AppWindows
     from rzgit.ui.layout.saved_layouts import SavedLayouts
-    from rzgit.ui.panels.find_query import FindOptions
+    from rzgit.core.find_query import FindOptions
     from rzgit.ui.save_dialog import SaveDialog
 
     prompts = objects.get("prompts") or fake_prompts()

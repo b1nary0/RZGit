@@ -16,7 +16,7 @@ from rzgit.core.sort_prefs import SortPrefs
 from rzgit.ui.app_icon import app_icon
 from rzgit.ui.app_windows import AppWindows
 from rzgit.ui.layout.saved_layouts import SavedLayouts
-from rzgit.ui.panels.find_query import FindOptions
+from rzgit.core.find_query import FindOptions
 from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
 from rzgit.ui.widgets.message_box import Prompts

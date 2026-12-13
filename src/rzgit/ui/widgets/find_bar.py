@@ -9,7 +9,7 @@ from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QKeyEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidget
 
-from rzgit.ui.panels.find_query import FindOptions, FindQuery
+from rzgit.core.find_query import FindOptions, FindQuery
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.plain_text import plain_tip
 

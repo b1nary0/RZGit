@@ -4,6 +4,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -11,7 +12,8 @@ from unittest import mock
 from PySide6.QtCore import QThread
 
 from rzgit.core import history_search
-from rzgit.core.history_search import HistoryMatches, commit_matches
+from rzgit.core.find_query import FindQuery
+from rzgit.core.history_search import HistoryFilter, HistoryMatches, commit_matches
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import HistoryOrder
 from rzgit.git.repo import Repo
@@ -99,6 +101,27 @@ class CommitMatchesTests(unittest.TestCase):
         self.assertFalse(self.matches(sha[2:8]))  # the pattern never looks at the SHA
 
 
+class HistoryFilterTests(unittest.TestCase):
+    """What the find bar's query makes History look for (spec §5.4)."""
+
+    def test_words_and_a_sha_prefix(self):
+        wanted = HistoryFilter.of(FindQuery(" fix  ABCD "))
+        self.assertEqual([t.pattern for t in wanted.terms], ["fix", "ABCD"])
+        self.assertIsNone(wanted.prefix)  # "fix ABCD" isn't a SHA
+        wanted = HistoryFilter.of(FindQuery(" ABCD "))
+        self.assertEqual(wanted.prefix, "abcd")
+        self.assertFalse(wanted.empty)
+
+    def test_empty(self):
+        self.assertTrue(HistoryFilter().empty)
+        self.assertTrue(HistoryFilter.of(FindQuery("   ")).empty)
+        self.assertFalse(HistoryFilter(prefix="abcd").empty)
+
+    def test_an_invalid_regex_raises(self):
+        with self.assertRaises(ValueError):
+            HistoryFilter.of(FindQuery("(", regex=True))
+
+
 class SessionSearchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -123,7 +146,7 @@ class SessionSearchTests(unittest.TestCase):
         return self.rec.values("history_matches_changed")[-1]
 
     def test_finds_every_match_newest_first(self):
-        search_id = self.session.search_history([re.compile("odd")])
+        search_id = self.session.search_history(HistoryFilter((re.compile("odd"),)))
         result = self.done()
         self.assertEqual(result.search_id, search_id)
         self.assertEqual([c.subject for c in result.commits], ["odd 5", "odd 3", "odd 1"])
@@ -131,12 +154,12 @@ class SessionSearchTests(unittest.TestCase):
         self.assertEqual(self.rec.values("error_occurred"), [])
 
     def test_every_pattern_must_match(self):
-        self.session.search_history([re.compile("odd"), re.compile(r"\b[13]$")])
+        self.session.search_history(HistoryFilter((re.compile("odd"), re.compile(r"\b[13]$"))))
         self.assertEqual([c.subject for c in self.done().commits], ["odd 3", "odd 1"])
 
     def test_sha_prefix(self):
         target = self.session.history[2]
-        self.session.search_history(None, target.sha[:7])
+        self.session.search_history(HistoryFilter(prefix=target.sha[:7]))
         self.assertEqual(self.done().commits, (target,))
 
     def test_not_only_the_loaded_page(self):
@@ -145,20 +168,20 @@ class SessionSearchTests(unittest.TestCase):
             wait_idle(self.session)
 
         self.assertEqual(len(self.session.history), 2)
-        self.session.search_history([re.compile(r"\b1$")])
+        self.session.search_history(HistoryFilter((re.compile(r"\b1$"),)))
         self.assertEqual([c.subject for c in self.done().commits], ["odd 1"])
 
     def test_cap(self):
         with mock.patch("rzgit.core.history_search.MAX_MATCHES", 2):
-            self.session.search_history([re.compile(".")])
+            self.session.search_history(HistoryFilter((re.compile("."),)))
             result = self.done()
 
         self.assertEqual(len(result.commits), 2)
         self.assertTrue(result.capped)
 
     def test_a_new_search_drops_the_last(self):
-        first = self.session.search_history([re.compile("odd")])
-        second = self.session.search_history([re.compile("even")])
+        first = self.session.search_history(HistoryFilter((re.compile("odd"),)))
+        second = self.session.search_history(HistoryFilter((re.compile("even"),)))
         result = self.done()
         self.assertEqual(result.search_id, second)
         self.assertNotIn(first, [m.search_id for m in self.rec.values("history_matches_changed")])
@@ -178,8 +201,8 @@ class SessionSearchTests(unittest.TestCase):
                                              "late error")
 
         with mock.patch("rzgit.core.history_search._search", late):
-            old = self.session.search_history([re.compile("odd")])
-            self.session.search_history([re.compile("even")])
+            old = self.session.search_history(HistoryFilter((re.compile("odd"),)))
+            self.session.search_history(HistoryFilter((re.compile("even"),)))
             release.set()
             self.done()
 
@@ -193,16 +216,27 @@ class SessionSearchTests(unittest.TestCase):
 
         with mock.patch("rzgit.core.history_search._search", broken), \
                 self.assertLogs("rzgit.core.background_worker", "ERROR"):
-            search_id = self.session.search_history([re.compile("odd")])
+            search_id = self.session.search_history(HistoryFilter((re.compile("odd"),)))
             result = self.done()
 
         self.assertEqual((result.search_id, result.commits, result.done), (search_id, ("a",), True))
         self.assertEqual(self.rec.values("error_occurred"), ["Unexpected error: a bug"])
 
+    def test_an_empty_filter_starts_no_search(self):
+        for wanted in (HistoryFilter(), HistoryFilter.of(FindQuery("   "))):
+            self.session.search_history(wanted)
+            deadline = time.monotonic() + 0.5  # a search of these commits takes ~50 ms
+
+            while time.monotonic() < deadline:
+                self.app.processEvents()
+                QThread.msleep(10)
+
+        self.assertEqual(self.rec.values("history_matches_changed"), [])
+
     def test_stop_and_open_emit_nothing_more(self):
-        self.session.search_history([re.compile("odd")])
+        self.session.search_history(HistoryFilter((re.compile("odd"),)))
         self.session.search_history(None)  # stops it
-        self.session.search_history([re.compile("even")])
+        self.session.search_history(HistoryFilter((re.compile("even"),)))
         self.session.open(self.path)  # stops it too
         QThread.msleep(200)
         self.app.processEvents()
@@ -210,7 +244,7 @@ class SessionSearchTests(unittest.TestCase):
 
     def test_batches_append_the_same_objects(self):
         with mock.patch("rzgit.core.history_search.BATCH_INTERVAL", 0):
-            self.session.search_history([re.compile(".")])
+            self.session.search_history(HistoryFilter((re.compile("."),)))
             self.done()
 
         emits = self.rec.values("history_matches_changed")
@@ -228,6 +262,6 @@ class SessionSearchTests(unittest.TestCase):
         git(self.path, "merge", "-q", "--no-ff", "-m", "merge side", "side")
         self.session.set_history_order(HistoryOrder.TOPO)
         wait_idle(self.session)
-        self.session.search_history([re.compile(".")])
+        self.session.search_history(HistoryFilter((re.compile("."),)))
         found = [c.sha for c in self.done().commits]
         self.assertEqual(found, [c.sha for c in Repo(self.path).log(100, order=HistoryOrder.TOPO)])

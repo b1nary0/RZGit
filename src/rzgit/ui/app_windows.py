@@ -30,7 +30,7 @@ from rzgit.git.repo import GitError, canonical_path
 from rzgit.ui.app_actions import AppActions
 from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.main_window import MainWindow
-from rzgit.ui.panels.find_query import FindOptions
+from rzgit.core.find_query import FindOptions
 from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.settings_window import SettingsWindow, show_window

@@ -71,6 +71,18 @@ def has_row(status: FileStatus, source: FileSource) -> bool:
     return source is FileSource.WORKTREE and (status.is_untracked or status.has_unstaged)
 
 
+def rows_for(changes: Iterable[FileStatus], source: FileSource) -> list[tuple[FileStatus, str]]:
+    """The rows a file list of ``source`` shows for ``changes``, as ``(status, code)``:
+    those ``has_row`` gives, and for a commit every change (coded like staged ones).
+    ``code`` picks the row's label and colour: "?" for an untracked file."""
+    if source is FileSource.COMMIT:
+        return [(f, f.index) for f in changes]
+    if source is FileSource.INDEX:
+        return [(f, f.index) for f in changes if has_row(f, source)]
+
+    return [(f, "?" if f.is_untracked else f.worktree) for f in changes if has_row(f, source)]
+
+
 class CommitPresence:
     """Whether a selected commit is still in the history (spec §4.2, §8.1).
 

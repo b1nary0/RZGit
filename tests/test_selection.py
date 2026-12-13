@@ -6,7 +6,8 @@ from unittest import mock
 
 from rzgit.core.commit_index import CommitIndex
 from rzgit.core.repo_session import RepoSession
-from rzgit.core.selection import CommitPresence, FileSelection, FileSource, Selection, has_row
+from rzgit.core.selection import (CommitPresence, FileSelection, FileSource, Selection, has_row,
+                                  rows_for)
 from rzgit.git.git_models import Commit, FileStatus, Stash
 from rzgit.git.repo import Repo
 from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle
@@ -197,6 +198,18 @@ class HasRowTests(unittest.TestCase):
                  for source in FileSource if has_row(f, source)}
         self.assertEqual(found, {("a.txt", W), ("new.txt", W), ("gone.txt", W),
                                  ("a.txt", I), ("b.txt", I)})
+
+    def test_each_source_s_rows_and_codes(self):
+        changes = status("MM a.txt", "?? new.txt", "A  b.txt", " D gone.txt")
+
+        def codes(source):
+            return [(f.path, code) for f, code in rows_for(changes, source)]
+
+        self.assertEqual(codes(W), [("a.txt", "M"), ("new.txt", "?"), ("gone.txt", "D")])
+        self.assertEqual(codes(I), [("a.txt", "M"), ("b.txt", "A")])
+        # A commit's changes, coded like staged ones, every one listed.
+        self.assertEqual(codes(FileSource.COMMIT),
+                         [("a.txt", "M"), ("new.txt", "?"), ("b.txt", "A"), ("gone.txt", " ")])
 
 
 class SelectionFollowsTheStatusTests(unittest.TestCase):

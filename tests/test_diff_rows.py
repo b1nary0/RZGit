@@ -20,7 +20,6 @@ from rzgit.ui.panels.diff_rows import (
     stretches,
     unified_partners,
     unified_rows,
-    whole_file,
     whole_rows,
     whole_split_rows,
     word_spans,
@@ -141,21 +140,21 @@ class WholeFileRowTests(unittest.TestCase):
         DiffLine(R, 1, None, "a"), DiffLine(R, 2, None, "b"))),))
 
     def test_a_whole_added_or_deleted_file(self):
-        self.assertEqual(whole_file(self.ADDED), "added")
-        self.assertEqual(whole_file(self.DELETED), "deleted")
+        self.assertEqual(self.ADDED.whole_file, "added")
+        self.assertEqual(self.DELETED.whole_file, "deleted")
 
     def test_lines_appended_to_a_file_are_not_a_whole_file(self):
         appended = FileDiff("f", (Hunk("@@ -2,0 +3,1 @@", 2, 3, (DiffLine(A, None, 3, "c"),)),))
-        self.assertIsNone(whole_file(appended))
+        self.assertIsNone(appended.whole_file)
         cut = FileDiff("f", (Hunk("@@ -3,1 +2,0 @@", 3, 2, (DiffLine(R, 3, None, "c"),)),))
-        self.assertIsNone(whole_file(cut))
+        self.assertIsNone(cut.whole_file)
 
     def test_a_diff_with_both_sides_or_no_hunks(self):
-        self.assertIsNone(whole_file(DIFF))
-        self.assertIsNone(whole_file(FileDiff("e")))
+        self.assertIsNone(DIFF.whole_file)
+        self.assertIsNone(FileDiff("e").whole_file)
         mixed = FileDiff("m", (Hunk("@@ -0,0 +1,2 @@", 0, 1, (
             DiffLine(A, None, 1, "a"), DiffLine(R, 1, None, "b"))),))
-        self.assertIsNone(whole_file(mixed))
+        self.assertIsNone(mixed.whole_file)
 
 
 def whole_diff(n, changed):

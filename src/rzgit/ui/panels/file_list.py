@@ -49,7 +49,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from rzgit.core.selection import FileSelection, FileSource, other_source
+from rzgit.core.selection import FileSelection, FileSource, other_source, rows_for
 from rzgit.core.sort_options import Group, GroupOption, SortOption, SortOptions
 from rzgit.git.git_models import FileStatus
 from rzgit.ui.panels.file_tree import FolderNode, build_tree, file_label, sort_tree
@@ -81,7 +81,7 @@ _STATUS_COLUMN = 1
 _FOLDER = Qt.ItemDataRole.UserRole + 1  # the folder path of a folder row
 _INDENT = 10  # px per tree level
 
-Row = tuple[FileStatus, str]  # a file row: its status and code (see rows())
+Row = tuple[FileStatus, str]  # a file row: its status and code (see rows_for())
 
 
 # Group By Status (RZG-53): a heading per status, in this order.
@@ -113,17 +113,6 @@ SORTS: SortOptions[Row] = SortOptions((
 ), groups=(
     GroupOption("status", "Status", _status_group, order=tuple(STATUS_GROUPS.values())),
 ))
-
-
-def rows(changes: Iterable[FileStatus], source: FileSource) -> list[Row]:
-    """The rows for ``source``, as ``(status, code)``; ``code`` picks label and colour."""
-    if source is FileSource.COMMIT:  # a commit's changes, coded like staged ones
-        return [(f, f.index) for f in changes]
-    if source is FileSource.INDEX:
-        return [(f, f.index) for f in changes if f.is_staged]
-
-    return [(f, "?" if f.is_untracked else f.worktree)
-            for f in changes if f.is_untracked or f.has_unstaged]
 
 
 class _GuidedTree(GroupedTree):
@@ -325,7 +314,7 @@ class FileList(QWidget):
             item.setTextAlignment(_STATUS_COLUMN, Qt.AlignmentFlag.AlignCenter)
             return item
 
-        changes = rows(self._changes(), self.source)
+        changes = rows_for(self._changes(), self.source)
         muted = QColor(theme.colors.text_muted)
 
         def items_of(changes: list[Row], in_order: bool = False) -> list[QTreeWidgetItem]:

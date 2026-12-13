@@ -27,8 +27,8 @@ from PySide6.QtCore import Qt
 
 from rzgit.ui.panels.diff_rows import FoldKey, TextPos
 from rzgit.ui.panels.diff_view import DiffView
-from rzgit.ui.panels.find_bar import FindBar
-from rzgit.ui.panels.find_query import MAX_MATCHES, FindMatch, find_matches, word_around
+from rzgit.ui.widgets.find_bar import FindBar
+from rzgit.ui.panels.find_match import MAX_MATCHES, FindMatch, find_matches, word_around
 
 
 class DiffFind:

@@ -47,15 +47,13 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from rzgit.core.history_search import HistoryMatches
+from rzgit.core.history_search import HistoryFilter, HistoryMatches
 from rzgit.core.ref_labels import labels_by_commit
 from rzgit.core.refresh import Refresh
 from rzgit.core.session_job import HISTORY_PAGE
 from rzgit.git.git_models import Commit, Stash
 from rzgit.ui.app_actions import OPEN_COMMIT_TEXT
-from rzgit.ui.panels.find_bar import INVALID, NO_RESULTS, FindBar
 from rzgit.ui.panels.graph_painter import GraphPainter
-from rzgit.ui.panels.find_query import FindQuery
 from rzgit.ui.panels.history_model import (DATE_FORMAT, GRAPH_COLUMN, Change,
                                            MUTED_COLUMNS, SUBJECT_COLUMN, HistoryModel)
 from rzgit.ui.panels.history_view import HistoryView
@@ -64,6 +62,7 @@ from rzgit.ui.panels.ref_label_painter import RefLabelPainter
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.column_header import ColumnHeader
 from rzgit.ui.widgets.context_menu import show_menu
+from rzgit.ui.widgets.find_bar import INVALID, NO_RESULTS, FindBar
 
 
 # Column widths fit the first page of rows, as they did before paging.
@@ -74,26 +73,6 @@ _GRAPH_SLICE = 2000
 # What the ref labels show: refs, stashes, and HEAD's name and sha.
 _LABEL_PARTS = Refresh.REFS | Refresh.STASHES | Refresh.HEAD
 SEARCHING = "Searching…"
-_SHA_PREFIX = re.compile(r"[0-9a-fA-F]{4,40}")
-
-
-def sha_prefix(text: str) -> str | None:
-    """``text`` as a SHA prefix (4 to 40 hex digits, lowercased), or None."""
-    return text.lower() if _SHA_PREFIX.fullmatch(text) else None
-
-
-def filter_terms(query: FindQuery) -> tuple[re.Pattern[str], ...]:
-    """The filter's query as the patterns a commit must all match (spec §5.4): each
-    word on its own, in any order, or with .* the whole text as one. Raises
-    ``ValueError`` for a regex that doesn't compile."""
-    if query.regex:
-        pattern = query.pattern()
-        return () if pattern is None else (pattern,)
-
-    words = dict.fromkeys(query.text.split())  # each once, in order
-    return tuple(FindQuery(word, query.case, query.word).pattern() for word in words)
-
-
 def highlight_pattern(terms: Sequence[re.Pattern[str]]) -> re.Pattern[str] | None:
     """Any of ``terms``, for the highlight: the longest first, so a word that holds
     another is filled whole."""
@@ -535,10 +514,8 @@ class HistoryPanel(Panel):
         if not bar.isVisible():
             return
 
-        query = bar.query()
-
         try:
-            terms = filter_terms(query)
+            wanted = HistoryFilter.of(bar.query())
         except ValueError:
             self._search_id = self.ctx.session.search_history(None)
             self._enter_filter(None)
@@ -546,17 +523,15 @@ class HistoryPanel(Panel):
             bar.set_message(INVALID, warning=True, steps=False)
             return
 
-        prefix = sha_prefix(query.text.strip())
-
-        if not terms and prefix is None:
+        if wanted.empty:
             self._search_id = self.ctx.session.search_history(None)
             self._exit_filter()
             bar.set_message("", steps=False)
             return
 
-        self._enter_filter(highlight_pattern(terms))
+        self._enter_filter(highlight_pattern(wanted.terms))
         bar.set_message(SEARCHING, steps=bool(self._model.rowCount()))
-        self._search_id = self.ctx.session.search_history(terms, prefix)
+        self._search_id = self.ctx.session.search_history(wanted)
 
     def _enter_filter(self, pattern: re.Pattern[str] | None) -> None:
         """A new query: the commit selected now stays selected if it matches."""

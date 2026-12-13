@@ -62,6 +62,18 @@ Rules, all in `tests/test_architecture.py`, which reads imports with `ast`:
 Each rule has a test that feeds the checker a small source breaking it, so every rule is
 shown to fire. The same holds for every `ast` rule in this document.
 
+**Where plain-Python logic goes** is decided by its subject, not by whether it imports Qt:
+- What concerns the repository's data lives in `core/`: what a query means and what it
+  matches (`find_query`, `HistoryFilter`), which rows a status gives (`rows_for`).
+- How something is shown lives in `ui/`, Qt or not: the diff's rows (`diff_rows`), where a
+  pattern matches in them (`find_match`), labels and highlights.
+- A helper of one panel stays beside it in `panels/`; a widget two panels share goes to
+  `widgets/` (`FindBar`).
+- `commit_graph` and `ref_labels` (History's lanes and labels, in `core/`) move to
+  `panels/` only when next changed.
+
+Not tested beyond the layering, which keeps `core/` from importing `ui/`.
+
 **Why:** the git layer can be tested with no Qt, state with no widgets, and panels with no
 window. It also stops the usual drift where widgets start reaching into each other.
 
@@ -75,11 +87,13 @@ src/rzgit/
                   the value types (git_models), what a repository's config runs
                   (repo_trust). Pure Python.
   core/           application state: RepoSession and its workers, Selection, the watchers,
-                  the settings objects, and the plain-Python logic the UI needs (patches,
-                  graph lanes, sort orders, ref labels). QtCore only.
+                  the settings objects, and plain-Python logic about the repository's
+                  data (patches, find queries, sort orders; §2 says what goes where).
+                  QtCore only.
   ui/             the windows, their actions and dialogs, and:
     theme/        AppTheme, the stylesheet, the style roles, ThemeManager (§7)
-    widgets/      widgets shared by panels and dialogs (headers, menus, message boxes)
+    widgets/      widgets shared by panels and dialogs (headers, menus, message boxes,
+                  the find bar)
     panels/       one module per panel, plus the widgets and plain-Python helpers only
                   panels use
     layout/       the layout model, presets and host, and the View menus (§6)

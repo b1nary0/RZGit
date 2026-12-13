@@ -3,9 +3,9 @@ import unittest
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtTest import QSignalSpy, QTest
 
-from rzgit.ui.panels import find_bar
-from rzgit.ui.panels.find_bar import FindBar
-from rzgit.ui.panels.find_query import FindOptions, FindQuery
+from rzgit.ui.widgets import find_bar
+from rzgit.ui.widgets.find_bar import FindBar
+from rzgit.core.find_query import FindOptions, FindQuery
 from tests.support import qt_app
 
 

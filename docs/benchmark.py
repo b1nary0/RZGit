@@ -441,7 +441,7 @@ class App:
         from rzgit.ui.layout.saved_layouts import SavedLayouts
         from rzgit.core.sort_prefs import SortPrefs
         from rzgit.ui.app_windows import AppWindows
-        from rzgit.ui.panels.find_query import FindOptions
+        from rzgit.core.find_query import FindOptions
         from rzgit.ui.save_dialog import SaveDialog
         from rzgit.ui.theme.app_theme import LIGHT_THEME
         from rzgit.ui.theme.theme_manager import ThemeManager
@@ -1187,6 +1187,7 @@ def m26_gc(ctx: Context) -> list[Row]:
 
 @measurement("33", "RZG-168", "a new History search while the old one's git still sorts")
 def m33_search_stop(ctx: Context) -> list[Row]:
+    from rzgit.core.history_search import HistoryFilter
     from rzgit.core.repo_session import RepoSession
 
     session = RepoSession()
@@ -1197,15 +1198,15 @@ def m33_search_stop(ctx: Context) -> list[Row]:
         session.open(ctx.repos / "R1")
         wait_until(lambda: not session.busy, 600, "the first load")
         start = time.perf_counter()
-        alone = session.search_history([re.compile("c0")])
+        alone = session.search_history(HistoryFilter((re.compile("c0"),)))
         wait_until(lambda: alone in first, 600, "a search's first batch")
         alone_s = first[alone] - start
         session.search_history(None)
         pump(0.2)
-        session.search_history([re.compile("c0")])
+        session.search_history(HistoryFilter((re.compile("c0"),)))
         pump(0.05)
         start = time.perf_counter()
-        second = session.search_history([re.compile("c1")])
+        second = session.search_history(HistoryFilter((re.compile("c1"),)))
         wait_until(lambda: second in first, 600, "the new search's first batch")
         behind_s = first[second] - start
     finally:

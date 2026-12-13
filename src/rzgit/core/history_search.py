@@ -8,8 +8,9 @@ dropped. Results are emitted on the main thread.
 
 A commit matches when every pattern finds something in its whole message, its
 author's name or email, or its refs (``%D``), or when its SHA starts with the
-prefix. The patterns are compiled by the UI (core never imports ui) and matched
-in Python, so case, whole-word and regex mean what they mean in the diff's find.
+prefix: a ``HistoryFilter``, made from the find bar's query here in core
+(``HistoryFilter.of``), and matched in Python, so case, whole-word and regex mean
+what they mean in the diff's find.
 Matches go out at most every 100 ms and once at the end, each list starting with
 the very same objects as the last (History appends), up to ``MAX_MATCHES``. The
 commits are whole, parents included, so the filter doesn't depend on which pages
@@ -27,11 +28,33 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject, Signal
 
 from rzgit.core.background_worker import BackgroundWorker, error_text
+from rzgit.core.find_query import FindQuery, filter_terms, sha_prefix
 from rzgit.git.git_models import Commit, HistoryOrder
 from rzgit.git.repo import GitError, Repo
 
 MAX_MATCHES = 10_000  # the search stops here
 BATCH_INTERVAL = 0.1  # s: at most this often the matches so far go out
+
+
+@dataclass(frozen=True)
+class HistoryFilter:
+    """What History's filter looks for (spec §5.4): commits that ``terms`` all find
+    something in, or whose SHA starts with ``prefix`` (lowercase)."""
+
+    terms: tuple[re.Pattern[str], ...] = ()
+    prefix: str | None = None
+
+    @classmethod
+    def of(cls, query: FindQuery) -> HistoryFilter:
+        """The filter for the find bar's ``query``: its words (``filter_terms``), and
+        the text as a SHA prefix if it can be one. Raises ``ValueError`` for a regex
+        that doesn't compile."""
+        return cls(filter_terms(query), sha_prefix(query.text.strip()))
+
+    @property
+    def empty(self) -> bool:
+        """Nothing to look for: History shows every commit."""
+        return not self.terms and self.prefix is None
 
 
 @dataclass(frozen=True)
@@ -46,12 +69,12 @@ class HistoryMatches:
     capped: bool = False
 
 
-def commit_matches(patterns: Sequence[re.Pattern[str]], sha_prefix: str | None,
+def commit_matches(patterns: Sequence[re.Pattern[str]], prefix: str | None,
                    commit: Commit, email: str, refs: str, message: str) -> bool:
     """Whether a commit matches: every one of ``patterns`` in its message, author,
-    email or refs (each in any of them), or its SHA starting with ``sha_prefix``
+    email or refs (each in any of them), or its SHA starting with ``prefix``
     (lowercase)."""
-    if sha_prefix and commit.sha.startswith(sha_prefix):
+    if prefix and commit.sha.startswith(prefix):
         return True
     if not patterns:
         return False
@@ -87,20 +110,19 @@ class HistorySearch(QObject):
         self._sent: HistoryMatches | None = None  # the running search's last matches
         self._worker = BackgroundWorker(self, name="history search")
 
-    def start(self, repo: Repo | None, order: HistoryOrder,
-              patterns: Sequence[re.Pattern[str]], sha_prefix: str | None) -> int:
-        """Stop the running search and start one for ``patterns`` / ``sha_prefix``;
-        its id. With neither, nothing is started."""
+    def start(self, repo: Repo | None, order: HistoryOrder, wanted: HistoryFilter) -> int:
+        """Stop the running search and start one for ``wanted``; its id. With an
+        empty filter, nothing is started."""
         self.stop()
         self._ids += 1
-        patterns = tuple(patterns)
 
-        if repo is None or (not patterns and not sha_prefix):
+        if repo is None or wanted.empty:
             return self._ids
 
         token = self._token = _Token(self._ids)
         self._sent = None
-        self._worker.start(lambda emit: _search(repo, order, patterns, sha_prefix, token, emit),
+        patterns, prefix = wanted.terms, wanted.prefix
+        self._worker.start(lambda emit: _search(repo, order, patterns, prefix, token, emit),
                            self._on_end, failed=self._on_failed, item=self._on_found)
         return token.search_id
 
@@ -138,7 +160,7 @@ class HistorySearch(QObject):
 
 
 def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ...],
-            sha_prefix: str | None, token: _Token,
+            prefix: str | None, token: _Token,
             emit: Callable[[HistoryMatches], None]) -> _SearchEnd | None:
     """The worker side: match every commit, emitting the matches so far now and
     then. None: it was stopped."""
@@ -154,7 +176,7 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
             if token.stopped.is_set():
                 return None
 
-            if commit_matches(patterns, sha_prefix, commit, email, refs, message):
+            if commit_matches(patterns, prefix, commit, email, refs, message):
                 if len(found) == MAX_MATCHES:
                     capped = True
                     break

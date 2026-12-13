@@ -181,6 +181,24 @@ class FileDiff:
     # the same (RZG-160). Not part of equality: it says nothing about the content.
     digest: bytes = field(default=b"", compare=False, repr=False)
 
+    @property
+    def whole_file(self) -> str | None:
+        """"added" or "deleted" when the diff adds or deletes the whole file, else None.
+
+        Told from the hunks alone, so it holds for any source: every hunk has only
+        added lines and an old start of 0, or only removed lines and a new start of 0.
+        """
+        if not self.hunks:
+            return None
+
+        for kind, start, name in ((LineKind.ADDED, "old_start", "added"),
+                                  (LineKind.REMOVED, "new_start", "deleted")):
+            if all(getattr(h, start) == 0 and h.lines
+                   and all(line.kind is kind for line in h.lines) for h in self.hunks):
+                return name
+
+        return None
+
 
 @dataclass(frozen=True)
 class Worktree:
