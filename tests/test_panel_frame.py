@@ -1,7 +1,7 @@
 import unittest
 
-from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QLabel
+from PySide6.QtGui import QAction, QColor
+from PySide6.QtWidgets import QLabel, QListWidget, QVBoxLayout
 
 from rzgit.ui.layout.panel_frame import PanelFrame
 from rzgit.ui.panels.panel import Panel
@@ -15,6 +15,24 @@ class FilesLikePanel(Panel):
 
     def _setup(self):
         QLabel("content", self)
+
+
+class ListLikePanel(Panel):
+    panel_id = "test-list"
+    title = "Branches"
+
+    def _setup(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.rows = QListWidget()
+        self.rows.addItem("topic-01")
+        layout.addWidget(self.rows)
+
+
+def _first_ink(image, top, bottom):
+    """The x of the leftmost dark (text) pixel between rows ``top`` and ``bottom``."""
+    return min((x for y in range(top, bottom) for x in range(image.width())
+                if QColor(image.pixel(x, y)).lightness() < 128), default=None)
 
 
 class PanelFrameTests(unittest.TestCase):
@@ -61,6 +79,22 @@ class PanelFrameTests(unittest.TestCase):
         self.assertEqual(image.pixelColor(1, 1).name(), LIGHT_THEME.colors.header_bg)
         below = image.pixelColor(1, frame.height() - 2).name()
         self.assertEqual(below, LIGHT_THEME.colors.sidebar_bg)
+        frame.close()
+
+    def test_the_header_s_text_lines_up_with_the_rows_below_it(self):  # RZG-78
+        panel = ListLikePanel(make_panel_context(self))
+        frame = PanelFrame(panel, Surface.SIDEBAR)
+        frame.resize(240, 120)
+        frame.show()
+        self.app.processEvents()
+        image = frame.grab().toImage()
+        header = frame.header.geometry()
+        row = panel.rows.visualItemRect(panel.rows.item(0))
+        row.translate(panel.rows.viewport().mapTo(frame, row.topLeft()) - row.topLeft())
+        title = _first_ink(image, header.top(), header.bottom())
+        text = _first_ink(image, row.top(), row.bottom())
+        self.assertIsNotNone(title)
+        self.assertLessEqual(abs(title - text), 1, (title, text))
         frame.close()
 
 

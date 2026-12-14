@@ -311,6 +311,27 @@ class RemoteBranchMenuTests(unittest.TestCase):
         self.panel.filter_box.returnPressed.emit()
         self.assertEqual(seen, ["upstream/fix"])
 
+    def test_the_filter_box_sits_clear_of_the_menu_s_edges(self):  # RZG-78
+        for i in range(FILTER_AT - 5):
+            git(self.repo, "branch", f"topic-{i:02}")
+
+        self.refresh()
+        self.texts()
+        menu = self.panel.branch_menu
+        menu.ensurePolished()
+        menu.adjustSize()
+        image = menu.grab().toImage()
+        box = self.panel.filter_box.geometry()
+        colors = self.ctx.theme.current.colors
+        middle = box.center().y()
+        # The menu's background where a box with no margin would draw its border...
+        self.assertEqual(image.pixelColor(box.left(), middle).name(), colors.content_bg)
+        self.assertEqual(image.pixelColor(box.center().x(), box.bottom()).name(),
+                         colors.content_bg)
+        # ...and the box's border a little way in.
+        self.assertIn(colors.border, {image.pixelColor(x, middle).name()
+                                      for x in range(box.left(), box.left() + 8)})
+
     def test_open_in_new_window_asks_as_the_branch_menu_does(self):  # RZG-85
         asked = []
         self.ctx.actions.worktree_requested.connect(lambda op, target: asked.append((op, target)))

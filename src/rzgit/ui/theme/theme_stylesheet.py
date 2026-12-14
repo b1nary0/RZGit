@@ -55,6 +55,9 @@ QMenu::separator {
     background: $border_light;
     margin: 4px 0;
 }
+QMenu QLineEdit {
+    margin: 0 4px 4px 4px;  /* a filter box on top of a menu: clear of its border and items */
+}
 
 /* ---- chrome & buttons ---------------------------------------------- */
 QWidget[surface="chrome"] {
@@ -158,7 +161,7 @@ QLabel[role="section-header"] {
     background: $header_bg;
     font-weight: bold;
     font-size: ${section_header_point_size}pt;
-    padding: 7px 8px 4px 8px;
+    padding: 7px 8px 4px 3px;  /* the text lines up with the rows below it (RZG-78) */
 }
 QToolButton[role="header-menu"] {
     background: $header_bg;
