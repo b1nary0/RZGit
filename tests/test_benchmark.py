@@ -82,6 +82,7 @@ class SmallRunTests(unittest.TestCase):
         self.assertGreater(self.numbers("25")["bytes_per_commit"], 0)
         self.assertEqual(self.numbers("26")["loaded"], bench.SMALL.commits)
         self.assertGreater(self.numbers("26")["full_collection_ms"], 0)
+        self.assertEqual(self.numbers("26")["over_full_checks"], 0)  # CPython's rule (RZG-167)
         self.assertGreater(self.numbers("33")["behind_ms"], 0)
 
     def test_session_times_each_step_on_a_repository(self):

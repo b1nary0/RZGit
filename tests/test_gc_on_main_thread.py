@@ -5,6 +5,8 @@ import unittest
 import weakref
 
 from rzgit import app as app_module
+from PySide6.QtTest import QTest
+
 from rzgit.core.gc_on_main_thread import GcOnMainThread
 from tests.support import qt_app, wait_until
 
@@ -61,6 +63,31 @@ class GcOnMainThreadTests(unittest.TestCase):
         _cycle()
         self.assertEqual(collector.check(), 1)
         self.assertEqual(gc.get_count()[1], 0)
+
+    def test_a_full_collection_waits_for_cpython_s_growth(self):
+        """RZG-167: gc.collect(2) skips CPython's rule; the collector applies it."""
+        collector = GcOnMainThread(interval_ms=1_000_000)  # checked here only
+        self.addCleanup(collector.deleteLater)
+        gc.collect()
+        gc.set_threshold(1, 1, 1)  # every generation over, once two younger passes ran
+        gc.collect(1), gc.collect(1)
+        self.assertEqual(collector.check(), 2)  # nothing kept yet: the first may run
+        kept = []  # alive till the test ends
+
+        for _ in range(2):  # each full pass starts the count again
+            QTest.qWait(1)  # it counts what the full pass kept
+            long_lived = len(gc.get_objects(2))
+            grown, passes, chunk = [], [], 2_000
+
+            while 2 not in passes and len(grown) < long_lived:  # survivors move up a pass at a time
+                grown.extend([i] for i in range(chunk))
+                passes.append(collector.check())
+
+            kept.append(grown)
+            self.assertEqual(passes[-1], 2)
+            self.assertGreater(passes.count(1), 2)  # generation 1 instead, till the growth is there
+            self.assertGreaterEqual(len(grown), long_lived / 4 - chunk)  # CPython's quarter
+            self.assertLess(len(grown), long_lived / 4 + 4 * chunk)
 
     def test_garbage_made_on_a_worker_is_collected_on_the_main_thread(self):
         threads: list[str] = []

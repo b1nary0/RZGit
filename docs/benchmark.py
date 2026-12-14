@@ -1133,6 +1133,9 @@ def m25_memory(ctx: Context) -> list[Row]:
 
 @measurement("26", "RZG-167", "garbage collection pauses in a session at 100k loaded")
 def m26_gc(ctx: Context) -> list[Row]:
+    from PySide6.QtCore import QCoreApplication
+
+    from rzgit.core.gc_on_main_thread import GcOnMainThread
     from rzgit.core.refresh import Refresh
 
     repo = copy_repo(ctx.repos / "R1g", ctx.scratch / "m26")
@@ -1173,6 +1176,21 @@ def m26_gc(ctx: Context) -> list[Row]:
         after = gc.get_stats()
         counts = [a["collections"] - b["collections"] for a, b in zip(after, before)]
         spent = [a.get("duration", 0.0) - b.get("duration", 0.0) for a, b in zip(after, before)]
+        # The collector's check once the oldest generation is over its threshold, with
+        # little new since the last full pass (RZG-167: CPython's rule then waits).
+        collector = GcOnMainThread.install(QCoreApplication.instance())
+        over_checks: list[tuple[float, int | None]] = []
+
+        for _ in range(4):  # the first may be the session's first full pass
+            while gc.get_count()[2] <= gc.get_threshold()[2]:
+                gc.collect(1)
+
+            start = time.perf_counter()
+            generation = collector.check()
+            over_checks.append((time.perf_counter() - start, generation))
+            pump(0.05)  # the collector counts what a full pass kept
+
+        over_checks = over_checks[1:]
         # How long a full collection takes now, when one runs (§4.1's collector forces it).
         forced = []
 
@@ -1183,9 +1201,12 @@ def m26_gc(ctx: Context) -> list[Row]:
 
     gen2_ms = ms(spent[2] / counts[2]) if counts[2] else 0.0
     full_ms = median_ms(forced)
+    check_ms = median_ms([t for t, _ in over_checks])
+    full_checks = sum(g == 2 for _, g in over_checks)
     numbers = {"loaded": loaded, "minutes": ctx.sizes.minutes, "commits": commits,
                "gen0": counts[0], "gen1": counts[1], "gen2": counts[2],
-               "gen2_mean_ms": gen2_ms, "full_collection_ms": full_ms}
+               "gen2_mean_ms": gen2_ms, "full_collection_ms": full_ms,
+               "over_check_ms": check_ms, "over_full_checks": full_checks}
 
     if full_ms >= 50 and counts[2]:
         result = "confirms"
@@ -1197,7 +1218,10 @@ def m26_gc(ctx: Context) -> list[Row]:
     return [Row("26", "RZG-167", f"collections in {ctx.sizes.minutes:g} min at {loaded:,} "
                 f"loaded, {commits} outside commits: gen 0/1/2; one full collection",
                 f"{counts[0]}/{counts[1]}/{counts[2]} (gen-2 mean {gen2_ms} ms); {full_ms} ms",
-                result, numbers)]
+                result, numbers),
+            Row("26", "RZG-167", "the collector's check with generation 2 over, little new: "
+                "median / full passes of 3", f"{check_ms} ms / {full_checks}",
+                verdict(check_ms, 50, 10), numbers)]
 
 
 @measurement("33", "RZG-168", "a new History search while the old one's git still sorts")

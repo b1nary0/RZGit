@@ -60,7 +60,7 @@ from rzgit.git.git_runner import (  # GitError and the decoding: re-exported (RZ
     start,
     stream_records,
 )
-from rzgit.git.log_format import LogFormat, commit_fields
+from rzgit.git.log_format import CommitReader, LogFormat
 
 
 def canonical_path(path: str | Path) -> Path:
@@ -133,7 +133,7 @@ _DETAILS = LogFormat({"sha": "%H", "parents": "%P", "author": "%an", "email": "%
 
 def _details(record: dict[str, str]) -> CommitDetails:
     """A ``CommitDetails`` from a ``_DETAILS`` record."""
-    shared = commit_fields(record)
+    shared = CommitReader().fields(record)
     return CommitDetails(
         sha=shared["sha"], parents=shared["parents"], author=shared["author"],
         author_email=display_text(record["email"]), author_date=shared["date"],
@@ -194,14 +194,14 @@ def run_git_limited(cwd: str | Path, *args: str, limit: int, ok_codes: Collectio
     return run_limited(cwd, args, env=command_env(args, fsmonitor), limit=limit, ok_codes=ok_codes)
 
 
-def _search_record(fields: list[str]) -> tuple[Commit, str, str, str]:
+def _search_record(fields: list[str], reader: CommitReader) -> tuple[Commit, str, str, str]:
     """One ``Repo.search_log`` record (``_SEARCH``): the commit, its author's email,
-    its refs and its whole message."""
+    its refs and its whole message. ``reader``: the search's."""
     record = _SEARCH.parse(fields)
     message = display_text(record["message"].strip("\n"), MESSAGE_LIMIT)
     # as %s: the first paragraph
     subject = display_text(" ".join(message.split("\n\n", 1)[0].split("\n")))
-    commit = Commit(**commit_fields(record), subject=subject)
+    commit = Commit(**reader.fields(record), subject=subject)
     return commit, display_text(record["email"]), record["ref_names"], message
 
 
@@ -401,7 +401,8 @@ class Repo:
 
         out = self.git("log", "-z", str(order), _LOG.arg, f"-n{limit}", f"--skip={skip}",
                        head or "HEAD", "--")
-        return [Commit(**commit_fields(r), subject=display_text(r["subject"]))
+        reader = CommitReader()
+        return [Commit(**reader.fields(r), subject=display_text(r["subject"]))
                 for r in _LOG.records(out)]
 
     def stream_log(self, head: str, order: HistoryOrder = HistoryOrder.DATE,
@@ -413,10 +414,11 @@ class Repo:
         args = ("log", "-z", str(order), _LOG.arg, *((f"--skip={skip}",) if skip else ()),
                 "--end-of-options", head, "--")
         proc = start(self.root, args, env=command_env(args, self.fsmonitor))
+        reader = CommitReader()  # for every page of this read
 
         for fields in stream_records(proc, _LOG.size):  # closed early, it kills git
             r = _LOG.parse(fields)
-            yield Commit(**commit_fields(r), subject=display_text(r["subject"]))
+            yield Commit(**reader.fields(r), subject=display_text(r["subject"]))
 
     def log_range(self, old: str, head: str,
                   order: HistoryOrder = HistoryOrder.DATE) -> list[Commit]:
@@ -424,7 +426,8 @@ class Repo:
         ``order``, as ``log`` reads them: what a HEAD move added (RZG-138)."""
         out = self.git("log", "-z", str(order), _LOG.arg, "--end-of-options",
                        f"{old}..{head}", "--")
-        return [Commit(**commit_fields(r), subject=display_text(r["subject"]))
+        reader = CommitReader()
+        return [Commit(**reader.fields(r), subject=display_text(r["subject"]))
                 for r in _LOG.records(out)]
 
     def search_log(self, order: HistoryOrder = HistoryOrder.DATE,
@@ -437,9 +440,10 @@ class Repo:
 
         args = ("log", "-z", str(order), _SEARCH.arg)
         proc = start(self.root, args, env=command_env(args, self.fsmonitor))
+        reader = CommitReader()
 
         for fields in stream_records(proc, _SEARCH.size):  # closed early, it kills git
-            yield _search_record(fields)
+            yield _search_record(fields, reader)
 
     def status(self, untracked: Literal["all", "normal", "no"] = "all") -> list[FileStatus]:
         """The working tree's and the index's changes. ``untracked``: git's
@@ -655,11 +659,12 @@ class Repo:
         """The stashes, newest first (spec §4.1)."""
         out = self.git("stash", "list", "-z", _STASHES.arg)
         result = []
+        reader = CommitReader()
 
         for index, record in enumerate(_STASHES.records(out)):
             branch, message = _stash_subject(record["subject"])
             message = display_text(message)
-            shared = commit_fields(record)  # parents: its base commit first (RZG-77)
+            shared = reader.fields(record)  # parents: its base commit first (RZG-77)
             result.append(Stash(**shared, subject=message, index=index, branch=branch,
                                 message=message, untracked=len(shared["parents"]) > 2))
 

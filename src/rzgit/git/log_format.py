@@ -6,15 +6,16 @@ A reader declares its fields once, each name with its git placeholder; the
 joined by ``%x00`` in ``-z`` output: a NUL can't be in a field (git cuts a message
 at one), so a message holding any other byte, ``\\x1e`` and ``\\x1f`` included, is
 just text. Free text (``%B``, ``%s``, ``%gs``) is at most one field, the last.
-``commit_fields()`` reads what every commit-like record shares (sha, parents,
-author, date), unpacked into ``Commit`` or ``Stash``. Plain Python.
+A ``CommitReader`` reads what every commit-like record shares (sha, parents,
+author, date), unpacked into ``Commit`` or ``Stash``; one is made per parse, and
+shares the strings and timezones its records repeat. Plain Python.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import TypedDict
 
 from rzgit.git.git_runner import GitError, display_text
@@ -82,9 +83,30 @@ class CommitFields(TypedDict):
     parents: tuple[str, ...]
 
 
-def commit_fields(record: Mapping[str, str]) -> CommitFields:
-    """The shared fields of a record with ``sha``, ``parents``, ``author`` and
-    ``date``: the one place they're read (``Commit(**commit_fields(r), subject=…)``)."""
-    return CommitFields(sha=record["sha"], author=display_text(record["author"]),
-                        date=datetime.fromisoformat(record["date"]),
-                        parents=tuple(record["parents"].split()))
+class CommitReader:
+    """Reads the shared fields of records with ``sha``, ``parents``, ``author`` and
+    ``date``: the one place they're read (``Commit(**reader.fields(r), subject=…)``).
+
+    One per parse (spec §9, RZG-167): a parent's sha is the same string object as
+    that commit's own ``sha``, each author name is held once, and each UTC offset
+    has one timezone (``fromisoformat`` makes a new one for each date otherwise).
+    With slots, 480 → 313 B a commit: ~17 MB less at 100k."""
+
+    def __init__(self) -> None:
+        self._strings: dict[str, str] = {}  # each sha and author name, the first copy
+        self._zones: dict[str, tzinfo | None] = {}  # each date's offset → its timezone
+
+    def _one(self, text: str) -> str:
+        return self._strings.setdefault(text, text)
+
+    def fields(self, record: Mapping[str, str]) -> CommitFields:
+        one = self._one
+        text = record["date"]
+        date = datetime.fromisoformat(text)
+        zone = self._zones.setdefault(text[19:], date.tzinfo)  # after YYYY-MM-DDTHH:MM:SS
+
+        if zone is not date.tzinfo:
+            date = date.replace(tzinfo=zone)
+
+        return CommitFields(sha=one(record["sha"]), author=one(display_text(record["author"])),
+                            date=date, parents=tuple(map(one, record["parents"].split())))

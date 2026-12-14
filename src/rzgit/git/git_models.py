@@ -7,7 +7,7 @@ from datetime import datetime
 from enum import StrEnum
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)  # 100k loaded (spec §9, RZG-167)
 class Commit:
     sha: str
     author: str
@@ -29,7 +29,7 @@ class HistoryOrder(StrEnum):
     TOPO = "--topo-order"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)  # 100k loaded (spec §9, RZG-167)
 class Stash(Commit):
     """A stash (spec §4.1). A Commit, so ``selection.commit`` can hold one; it never
     equals a Commit of the same sha (dataclass equality compares the class). Its

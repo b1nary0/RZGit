@@ -4,11 +4,11 @@
 import os
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from rzgit.git.log_format import LogFormat, commit_fields
+from rzgit.git.log_format import CommitReader, LogFormat
 from rzgit.git.repo import GitError, Repo
 from tests.support import commit_file, git, make_repo
 
@@ -49,11 +49,30 @@ class LogFormatTests(unittest.TestCase):
         LogFormat({"sha": "%H", "refs": "%D"})  # none is fine
 
     def test_commit_fields(self):
-        fields = commit_fields({"sha": "abc", "parents": "p1 p2", "author": "caf\udce9",
-                                "date": "2026-01-02T03:04:05+01:00"})
+        fields = CommitReader().fields({"sha": "abc", "parents": "p1 p2", "author": "caf\udce9",
+                                        "date": "2026-01-02T03:04:05+01:00"})
         self.assertEqual(fields["parents"], ("p1", "p2"))
         self.assertEqual(fields["author"], "caf�")  # shown only
         self.assertEqual(fields["date"], datetime.fromisoformat("2026-01-02T03:04:05+01:00"))
+
+    def test_one_reader_holds_each_repeated_value_once(self):
+        """RZG-167: a parent is its commit's own sha object; names and timezones repeat."""
+        def record(sha, parents, author, date):  # new strings each time, as git's output
+            return {"sha": "".join(sha), "parents": " ".join(parents),
+                    "author": "".join(author), "date": "".join(date)}
+
+        reader = CommitReader()
+        child = reader.fields(record("c1", ["p1"], "Ann", "2026-01-02T03:04:05+01:00"))
+        parent = reader.fields(record("p1", ["r1", "r2"], "Ann", "2026-01-01T09:00:00+01:00"))
+        other = reader.fields(record("r1", [], "Bo", "2025-12-31T09:00:00-05:00"))
+        self.assertIs(child["parents"][0], parent["sha"])
+        self.assertIs(parent["parents"][0], other["sha"])
+        self.assertIs(child["author"], parent["author"])
+        self.assertIs(child["date"].tzinfo, parent["date"].tzinfo)
+        self.assertEqual(parent["date"], datetime.fromisoformat("2026-01-01T09:00:00+01:00"))
+        self.assertEqual(other["date"].utcoffset(), timedelta(hours=-5))  # its own offset
+        later = CommitReader().fields(record("c1", [], "Ann", "2026-01-02T03:04:05+01:00"))
+        self.assertIsNot(later["sha"], child["sha"])  # per parse: nothing kept between reads
 
 
 class ReaderTests(unittest.TestCase):
@@ -83,6 +102,17 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual((newest.author, newest.date.year), ("Ann", 2020))  # the author's
         self.assertEqual(newest.parents, (first.sha,))
         self.assertEqual(first.subject, "first")
+
+    def test_a_parent_is_its_commit_s_own_sha_in_every_read(self):
+        """RZG-167: one CommitReader per read, so a parent is the same object as its
+        commit's sha (only equal ones from separate reads)."""
+        head = self.repo.head_sha()
+        reads = {"log": self.repo.log(), "stream_log": list(self.repo.stream_log(head)),
+                 "search_log": [c for c, *_ in self.repo.search_log()]}
+
+        for name, (newest, first) in reads.items():
+            with self.subTest(read=name):
+                self.assertIs(newest.parents[0], first.sha)
 
     def test_search_log(self):
         (commit, email, refs, message), _ = list(self.repo.search_log())
