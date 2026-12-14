@@ -37,16 +37,16 @@ committing or switching branches in one window never affects another.
 
 ![The File menu](screenshots/menu-file.png)
 
+- **File → Recent Repositories**, the first item, lists the repositories you have
+  opened, with the one you used last at the top. Each entry has a submenu with **Open in
+  Current Window**, **Open in New Window** and **Remove from List**. When two entries
+  share a folder name, each also shows the folder it is in, such as "RZE — ~/dev". A
+  folder that no longer exists is marked "(missing)" and can only be removed. **Clear
+  Recent Repositories** empties the list.
 - **File → Open Repository…** (Ctrl+O) asks for a folder and opens it in the current
   window. The same button is the first one in the Controls panel.
 - **File → Open Repository in New Window…** (Ctrl+Shift+O) asks for a folder and opens it
   in a new window, which appears beside the current one.
-- **File → Recent Repositories** lists the repositories you have opened, with the one you
-  used last at the top. Each entry has a submenu with **Open in Current Window**, **Open
-  in New Window** and **Remove from List**. When two entries share a folder name, each
-  also shows the folder it is in, such as "RZE — ~/dev". A folder that no longer exists is
-  marked "(missing)" and can only be removed. **Clear Recent Repositories** empties the
-  list.
 - **File → Refresh** (F5) reads the repository again. You rarely need it, because each
   window notices changes on disk by itself, including those made by `git` in a terminal.
 - **File → Quit** (Ctrl+Q) closes every window. Closing a single window closes only that

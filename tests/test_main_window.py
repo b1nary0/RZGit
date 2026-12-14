@@ -118,14 +118,14 @@ class MainWindowTests(unittest.TestCase):
         window.session.open(one)
         self.assertEqual(recent.repositories(), (one.resolve(), two.resolve()))
 
-    def test_recent_repositories_follow_the_open_actions_in_the_file_menu(self):
+    def test_recent_repositories_come_first_in_the_file_menu(self):  # RZG-102
         window = self.start()
         file_menu = window.menuBar().actions()[0].menu()
-        texts = [a.text() for a in file_menu.actions()]
-        start = texts.index("&Open Repository…")
-        self.assertEqual(texts[start:start + 4],
-                         ["&Open Repository…", "Open Repository in &New Window…",
-                          "Re&cent Repositories", "&Refresh"])
+        self.assertEqual([a.text() for a in file_menu.actions()],
+                         ["Re&cent Repositories", "", "&Open Repository…",
+                          "Open Repository in &New Window…", "&Refresh", "", "&Quit"])
+        self.assertTrue(file_menu.actions()[1].isSeparator())
+        self.assertEqual(window.ctx.actions.open_repo.shortcut().toString(), "Ctrl+O")
 
     def test_a_last_repository_that_is_gone_is_skipped_quietly(self):
         (self.tmp / "plain").mkdir()

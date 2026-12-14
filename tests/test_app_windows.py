@@ -437,10 +437,9 @@ class AppWindowsTests(unittest.TestCase):
         a = self.open(self.one)
         file_menu = a.menuBar().actions()[0].menu()
         actions = a.ctx.actions
-        # Then Recent Repositories (RZG-87) and Refresh.
-        self.assertEqual(file_menu.actions()[:2],
-                         [actions.open_repo, actions.open_repo_new_window])
-        self.assertIs(file_menu.actions()[3], actions.refresh)
+        # After Recent Repositories and a separator (RZG-102); then Refresh.
+        self.assertEqual(file_menu.actions()[2:5],
+                         [actions.open_repo, actions.open_repo_new_window, actions.refresh])
 
     # ---- closing and quitting -----------------------------------------------
 

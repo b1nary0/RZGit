@@ -113,9 +113,11 @@ class MainWindow(QMainWindow):
         actions.quit.triggered.connect(QApplication.closeAllWindows)  # every window (§8.1)
 
         file_menu = self.menuBar().addMenu("&File")
-        file_menu.addActions([actions.open_repo, actions.open_repo_new_window])
-        file_menu.addMenu(RecentReposMenu(self.ctx.recent, self.open_repo,  # spec §8
+        # First: how a repository is opened most of the time (spec §8, RZG-102).
+        file_menu.addMenu(RecentReposMenu(self.ctx.recent, self.open_repo,
                                           self.open_in_window, file_menu))
+        file_menu.addSeparator()
+        file_menu.addActions([actions.open_repo, actions.open_repo_new_window])
         file_menu.addAction(actions.refresh)
         file_menu.addSeparator()
         file_menu.addAction(actions.quit)
