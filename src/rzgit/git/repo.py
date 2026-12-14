@@ -610,6 +610,11 @@ class Repo:
         """``git branch -d``, which refuses an unmerged branch; ``-D`` with ``force``."""
         self.git("branch", "-D" if force else "-d", "--end-of-options", name)
 
+    def delete_tag(self, name: str) -> None:
+        """``git tag -d``: tag ``name``, which a fetch may have brought, so it goes
+        after ``--end-of-options``; ``tag -d`` reads only tags (RZG-124)."""
+        self.git("tag", "-d", "--end-of-options", name)
+
     def _start_point(self, start: str) -> str:
         """``refs/heads/<start>`` when ``start`` names a branch, else ``start`` as
         given (a sha, ``HEAD``, a tag, ``@{u}``): a branch wins over a tag of its name."""

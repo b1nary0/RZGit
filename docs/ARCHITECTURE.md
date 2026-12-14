@@ -358,7 +358,7 @@ Each panel's behaviour is in its module's docstring, and what users see in
 | StagedPanel | `staged` | Sidebar | `selection.select()`; unstages |
 | CommitPanel | `commit` | Sidebar | commits the staged changes |
 | CommitFilesPanel | `commit_files` | Sidebar | `selection.select()` |
-| HistoryPanel | `history` | Main pane | `selection.commit` |
+| HistoryPanel | `history` | Main pane | `selection.commit`; branch, tag and stash operations, through `actions` |
 | DiffPanel | `diff` | Main pane | stages, unstages and discards hunks and lines |
 | CommitDetailsPanel | `commit_details` | Main pane | `selection.commit` (a parent link) |
 

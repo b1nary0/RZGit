@@ -72,6 +72,7 @@ RELOADS: Mapping[CommandKind, Refresh] = MappingProxyType({
     CommandKind.DELETE_BRANCH: Refresh.BRANCHES,
     CommandKind.MERGE: Refresh.ALL,
     CommandKind.REBASE: Refresh.ALL,
+    CommandKind.DELETE_TAG: Refresh.REFS,
     CommandKind.PULL: Refresh.ALL,
     CommandKind.STASH_PUSH: Refresh.STATUS | Refresh.STASHES,
     CommandKind.STASH_APPLY: Refresh.STATUS | Refresh.STASHES,

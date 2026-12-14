@@ -44,7 +44,7 @@ _REPOSITORY_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJE
 # other command runs with none, so a read never runs one (spec §4.1).
 _HOOK_COMMANDS = frozenset({
     "add", "apply", "branch", "clean", "commit", "fetch", "merge", "pull", "push", "rebase",
-    "reset", "restore", "rm", "stash", "switch", "worktree",
+    "reset", "restore", "rm", "stash", "switch", "tag", "worktree",
 })
 
 # Reads under a command that otherwise writes.

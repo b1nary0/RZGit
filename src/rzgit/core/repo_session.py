@@ -673,6 +673,10 @@ class RepoSession(QObject):
         Callers confirm first: it rewrites commits."""
         return self._command(GitCommand(CommandKind.REBASE, branch=onto))
 
+    def delete_tag(self, name: str) -> GitCommand | None:
+        """Delete tag ``name``. Callers confirm first."""
+        return self._command(GitCommand(CommandKind.DELETE_TAG, tag=name))
+
     def stash_changes(self, message: str, untracked: bool = True) -> GitCommand | None:
         """Stash the changes, with ``untracked`` files too; "" for git's own message."""
         return self._command(GitCommand(CommandKind.STASH_PUSH, message=message,

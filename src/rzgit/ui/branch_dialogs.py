@@ -1,7 +1,8 @@
-"""The confirmations and name boxes of branch operations (spec §8).
+"""The confirmations and name boxes of branch and tag operations (spec §8).
 
-The Branches panel asks ``actions.request_branch(op, name)``; BranchDialogs asks
-the user, then calls the session. MainWindow makes it, to stay thin.
+The Branches panel and History ask ``actions.request_branch(op, name)``, History
+``actions.request_delete_tag(name)``; BranchDialogs asks the user, then calls the
+session. MainWindow makes it, to stay thin.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ class BranchDialogs(QObject):
         super().__init__(window)
         self._window, self._session, self._prompts = window, session, prompts
         actions.branch_requested.connect(self.handle)
+        actions.tag_delete_requested.connect(self.delete_tag)
 
     def handle(self, op: BranchOp, name: str) -> None:
         {
@@ -92,6 +94,12 @@ class BranchDialogs(QObject):
                                  f"Its commits that aren't in {self._current()} will be lost. "
                                  "Delete it anyway?", yes="Delete Anyway"):
             self._session.delete_branch(name, force=True)
+
+    def delete_tag(self, name: str) -> None:
+        if self._prompts.confirm(self._window, "Delete Tag", f"Delete tag {name}?",
+                                 "The commit it points at stays. A copy of the tag on a "
+                                 "remote stays too.", yes="Delete"):
+            self._session.delete_tag(name)
 
     def merge(self, name: str) -> None:
         current = self._current()

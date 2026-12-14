@@ -9,14 +9,14 @@ is the first row in every order, above the headings (RZG-99).
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QMenu, QTreeWidgetItem, QVBoxLayout
 
 from rzgit.core.refresh import Refresh
 from rzgit.core.sort_options import GroupOption, SortOption, SortOptions
 from rzgit.git.git_models import Branch
-from rzgit.ui.app_actions import BranchOp, WorktreeOp
+from rzgit.ui.app_actions import BranchOp
 from rzgit.ui.panels.panel import Panel
+from rzgit.ui.panels.ref_menus import RefMenus
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.context_menu import show_menu
 from rzgit.ui.widgets.exact_text import ExactText
@@ -24,7 +24,6 @@ from rzgit.ui.widgets.grouped_tree import GroupedTree
 from rzgit.ui.widgets.sort_menu import SortMenu
 
 _NAME = Qt.ItemDataRole.UserRole  # a branch row's name; None for "(no commits)" and HEAD
-_CURRENT = " (current branch)"
 OTHER = "Other"  # Group By Prefix: the branches without one
 NOT_MERGED, MERGED = "Not merged", "Merged"
 
@@ -72,6 +71,7 @@ class BranchesPanel(Panel):
 
     def _setup(self) -> None:
         self.sort = SortMenu(self.panel_id, SORTS, self.ctx.sorts, self)
+        self._menus = RefMenus(self.ctx)
         self.sort.order_changed.connect(self._on_sorted)
         self.set_header_actions(self.sort.header_actions())
         self._list = GroupedTree(self.ctx.theme.current)
@@ -177,35 +177,7 @@ class BranchesPanel(Panel):
             show_menu(self.menu_for(name), self._list.viewport(), pos)
 
     def menu_for(self, name: str) -> QMenu:
-        """The right-click menu of branch ``name``."""
+        """The right-click menu of branch ``name`` (``RefMenus``)."""
         menu = QMenu(self)
-        is_current = self._is_current(name)
-        current = _menu_text(self.ctx.session.head or "HEAD")
-        label = _menu_text(name)
-        request = self.ctx.actions.request_branch
-
-        def add(target: QMenu, text: str, op: BranchOp, not_current: bool = False) -> None:
-            blocked = not_current and is_current
-            action = target.addAction(text + (_CURRENT if blocked else ""))
-            action.setEnabled(not blocked)
-            action.triggered.connect(lambda _=False: request(op, name))
-
-        add(menu, f"Switch to {label}", BranchOp.SWITCH, not_current=True)
-        add(menu, f"New Branch from {label}…", BranchOp.NEW)
-        worktree = menu.addAction(f"New Worktree from {label}…")
-        worktree.triggered.connect(
-            lambda _=False: self.ctx.actions.request_worktree(WorktreeOp.NEW, name))
-        add(menu, f"Rename {label}…", BranchOp.RENAME)
-        add(menu, f"Delete {label}…", BranchOp.DELETE, not_current=True)
-        integrate = menu.addMenu("Merge / Rebase")
-        add(integrate, f"Merge {label} into {current}…", BranchOp.MERGE, not_current=True)
-        add(integrate, f"Rebase {current} onto {label}…", BranchOp.REBASE, not_current=True)
-        menu.addSeparator()
-        copy = menu.addAction("Copy Name")
-        copy.triggered.connect(lambda _=False: QGuiApplication.clipboard().setText(name))
+        self._menus.add_branch(menu, name)
         return menu
-
-
-def _menu_text(name: str) -> str:
-    """``name`` as menu text: a branch may hold "&", which Qt reads as a shortcut mark."""
-    return name.replace("&", "&&")

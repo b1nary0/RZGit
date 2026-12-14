@@ -212,6 +212,15 @@ Select a commit to see its details and its files, as described in
 commit, press Enter on it, or right-click it and choose **Open in New Window** to see it in
 [a window of its own](#a-commit-in-its-own-window).
 
+The right-click menu of a commit with ref labels also has a submenu for each branch,
+remote branch, tag and stash they name, even those hidden behind "+N":
+
+- **A branch** has the commands of its menu in [Branches](#branches).
+- **A remote branch** has **Copy Name**.
+- **A tag** has **Delete Tag…**, which asks first, and **Copy Name**. Deleting a tag
+  doesn't delete its commit, nor a copy of the tag on a remote.
+- **A stash** has the commands of its menu in [Stashes](#stashes).
+
 **Order.** History lists commits by date. **View → Topological Order**, which is also in
 History's tab menu, never shows a commit before all of its children and keeps each line
 of development together, as `git log --topo-order` does.

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from rzgit.ui.app_actions import BranchOp, upstream_count
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.style_roles import Role, set_role
+from rzgit.ui.widgets.context_menu import menu_text
 from rzgit.ui.widgets.plain_text import plain_tip
 
 FILTER_AT = 15  # more branches than this: a filter box on top of the menu
@@ -126,7 +127,7 @@ class ControlsPanel(Panel):
             QTimer.singleShot(0, self._filter.setFocus)  # once the menu is up
 
         for b in branches:
-            action = menu.addAction(_menu_text(b.name))
+            action = menu.addAction(menu_text(b.name))
             action.setCheckable(True)
             action.setChecked(b.is_current)
             action.setEnabled(not b.is_current)
@@ -136,7 +137,7 @@ class ControlsPanel(Panel):
 
         if not branches and session.head:
             # Fresh repo: the branch is in HEAD but has no ref yet.
-            fresh = menu.addAction(_menu_text(f"{session.head} (no commits)"))
+            fresh = menu.addAction(menu_text(f"{session.head} (no commits)"))
             fresh.setCheckable(True)
             fresh.setChecked(True)
             fresh.setEnabled(False)
@@ -320,7 +321,7 @@ class _BranchButton(QToolButton):
             self.setText(text)
 
     def _elided(self, width: int) -> str:
-        return _menu_text(self.fontMetrics().elidedText(
+        return menu_text(self.fontMetrics().elidedText(
             self._label, Qt.TextElideMode.ElideMiddle, max(width, 0)))
 
     def _text_width(self) -> int:
@@ -337,11 +338,6 @@ def _branch_label(has_repo: bool, head: str | None, head_sha: str | None) -> str
         return f"detached at {head_sha[:SHA_LENGTH]}"
 
     return "detached HEAD"  # not loaded yet, or a repo git can't read HEAD of
-
-
-def _menu_text(name: str) -> str:
-    """``name`` as button or menu text: "&" would be read as a shortcut mark."""
-    return name.replace("&", "&&")
 
 
 def _button(action: QAction) -> QToolButton:

@@ -1,4 +1,5 @@
-"""show_menu: how every context menu is shown and then freed (spec §5.2, RZG-134)."""
+"""show_menu: how every context menu is shown and then freed (spec §5.2, RZG-134);
+menu_text: a name as menu text."""
 
 from __future__ import annotations
 
@@ -12,3 +13,9 @@ def show_menu(menu: QMenu, widget: QWidget, pos: QPoint) -> None:
     would otherwise stay, with whatever its actions hold, until its parent goes."""
     menu.exec(widget.mapToGlobal(pos))
     menu.deleteLater()
+
+
+def menu_text(name: str) -> str:
+    """``name`` (a branch's, a tag's) as button or menu text: it may hold "&", which Qt
+    reads as a shortcut mark."""
+    return name.replace("&", "&&")

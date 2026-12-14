@@ -12,6 +12,7 @@ from PySide6.QtTest import QTest
 from rzgit.git.git_models import Stash
 from rzgit.ui.app_actions import OPEN_COMMIT_TEXT, StashOp
 from rzgit.ui.panels import stash_panel
+from rzgit.ui.panels.ref_menus import NOT_CLEAN
 from rzgit.ui.panels.stash_panel import StashPanel, age
 from rzgit.ui.widgets.column_header import ColumnHeader
 from tests.support import (SignalRecorder, click_column_label, commit_file, git, make_panel_context,
@@ -168,8 +169,8 @@ class StashPanelTests(unittest.TestCase):
         wait_idle(self.session)
         menu = self.panel.menu_for(self.older)
         state = {a.text(): a.isEnabled() for a in menu.actions() if not a.isSeparator()}
-        self.assertEqual(state, {OPEN_COMMIT_TEXT: True, "Apply" + stash_panel.NOT_CLEAN: False,
-                                 "Pop" + stash_panel.NOT_CLEAN: False, "Drop…": True})
+        self.assertEqual(state, {OPEN_COMMIT_TEXT: True, "Apply" + NOT_CLEAN: False,
+                                 "Pop" + NOT_CLEAN: False, "Drop…": True})
 
     def test_the_stash_changes_button_is_the_action(self):
         action = self.ctx.actions.stash_changes

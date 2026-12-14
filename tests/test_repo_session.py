@@ -1649,6 +1649,18 @@ class RepoSessionBranchTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertEqual(set(self.branches()), {"main", "renamed", "side"})
 
+    def test_delete_tag_reloads_the_refs(self):
+        git(self.path, "tag", "v1", "side")
+        self.session.refresh()
+        wait_idle(self.session)
+        self.assertIn("refs/tags/v1", {r.name for r in self.session.refs})
+        changed = SignalRecorder(self.session, "refs_changed")
+        self.session.delete_tag("v1")
+        wait_idle(self.session)
+        self.assertNotIn("refs/tags/v1", {r.name for r in self.session.refs})
+        self.assertEqual(len(changed.events), 1)
+        self.assertEqual(self.finished, [(CommandKind.DELETE_TAG, True)])
+
     def test_a_refused_delete_reports_its_error_and_keeps_the_branch(self):
         rec = SignalRecorder(self.session, "error_occurred")
         self.session.delete_branch("side")  # not merged into main

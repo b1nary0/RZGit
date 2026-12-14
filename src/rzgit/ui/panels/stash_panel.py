@@ -26,8 +26,8 @@ from PySide6.QtWidgets import (
 
 from rzgit.core.sort_options import GroupOption, SortOption, SortOptions
 from rzgit.git.git_models import Commit, Stash
-from rzgit.ui.app_actions import OPEN_COMMIT_TEXT, StashOp
 from rzgit.ui.panels.panel import Panel
+from rzgit.ui.panels.ref_menus import RefMenus
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.column_header import ColumnHeader
@@ -37,7 +37,6 @@ from rzgit.ui.widgets.plain_text import plain_tip
 from rzgit.ui.widgets.sort_menu import SortMenu
 
 NO_STASHES = "No stashes"
-NOT_CLEAN = " (commit or stash your changes first)"
 COLUMNS = ("Message", "Branch", "Age")
 _MUTED = (1, 2)  # branch and age: muted, as History's author, date and hash
 _AGE_COLUMN = 2
@@ -112,6 +111,7 @@ class StashPanel(Panel):
 
     def _setup(self) -> None:
         self.sort = SortMenu(self.panel_id, SORTS, self.ctx.sorts, self)
+        self._menus = RefMenus(self.ctx)
         self.sort.order_changed.connect(self._on_sorted)
         self.set_header_actions(self.sort.header_actions())
         self._stash_button = QToolButton()
@@ -285,21 +285,7 @@ class StashPanel(Panel):
             show_menu(self.menu_for(stash), self._tree.viewport(), pos)
 
     def menu_for(self, stash: Stash) -> QMenu:
-        """The right-click menu of ``stash``."""
+        """The right-click menu of ``stash`` (``RefMenus``)."""
         menu = QMenu(self)
-        clean = not self.ctx.session.status
-        request = self.ctx.actions.request_stash
-
-        def add(text: str, op: StashOp, needs_clean: bool) -> None:
-            blocked = needs_clean and not clean
-            action = menu.addAction(text + (NOT_CLEAN if blocked else ""))
-            action.setEnabled(not blocked)
-            action.triggered.connect(lambda _=False: request(op, stash))
-
-        menu.addAction(OPEN_COMMIT_TEXT).triggered.connect(lambda _=False: self._open(stash))
-        menu.addSeparator()
-        add("Apply", StashOp.APPLY, needs_clean=True)
-        add("Pop", StashOp.POP, needs_clean=True)
-        menu.addSeparator()
-        add("Drop…", StashOp.DROP, needs_clean=False)
+        self._menus.add_stash(menu, stash)
         return menu

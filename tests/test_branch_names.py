@@ -102,6 +102,12 @@ class SameNamedTagTests(unittest.TestCase):
         self.assertEqual({b.name for b in self.repo.branches()}, {"main"})
         self.assertEqual(self.sha("refs/tags/feature"), self.root)  # the tag is untouched
 
+    def test_delete_tag_acts_on_the_tag(self):
+        main = self.sha("refs/heads/main")
+        self.repo.delete_tag("main")
+        self.assertEqual(self.sha("refs/heads/main"), main)  # the branch is untouched
+        self.assertEqual(git(self.path, "tag", "-l"), "feature\n")
+
     def test_an_upstream_is_shown_as_its_name(self):
         git(self.path, "config", "remote.origin.url", ".")
         git(self.path, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
@@ -139,6 +145,14 @@ class OptionNamedBranchTests(unittest.TestCase):
         self.repo.switch("main")
         self.repo.delete_branch("-x", force=True)
         self.assertNotIn("-x", {b.name for b in self.repo.branches()})
+
+    def test_tags_named_like_options_are_deleted_not_read_as_options(self):
+        for name in ("-x", EXEC):
+            git(self.path, "update-ref", f"refs/tags/{name}", "HEAD")
+            self.repo.delete_tag(name)
+            self.assertEqual(git(self.path, "tag", "-l"), "")
+
+        self.assertFalse((self.path / "pwned").exists())
 
     def test_merge_and_rebase_take_them_as_branches_not_options(self):
         self.repo.merge(EXEC)

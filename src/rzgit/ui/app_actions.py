@@ -153,6 +153,8 @@ class AppActions(QObject):
     # object, not str, for names and paths: a str signal drops a byte that isn't UTF-8
     # (spec §4.1, "Output decoding").
     branch_requested = Signal(object, object)  # BranchOp, branch name
+    # History asks to delete a tag; BranchDialogs asks, then deletes it.
+    tag_delete_requested = Signal(object)  # the tag's name
     # The Stash panel asks for a stash operation; StashDialogs asks if need be, then runs it.
     stash_requested = Signal(object, object)  # StashOp, Stash
     # The Worktrees panel asks to open a worktree; MainWindow opens it in a window (§8.1),
@@ -341,6 +343,10 @@ class AppActions(QObject):
     def request_branch(self, op: BranchOp, name: str) -> None:
         """Ask for ``op`` on branch ``name``, once confirmed (spec §8)."""
         self.branch_requested.emit(op, name)
+
+    def request_delete_tag(self, name: str) -> None:
+        """Ask for tag ``name`` to be deleted, once confirmed (spec §8)."""
+        self.tag_delete_requested.emit(name)
 
     def request_stash(self, op: StashOp, stash: Stash) -> None:
         """Ask for ``op`` on ``stash``, once confirmed where it loses work (spec §8)."""

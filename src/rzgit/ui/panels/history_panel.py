@@ -5,7 +5,8 @@ Uncommitted changes stays pinned at the top while the table scrolls, and well
 down, a "Back to top" control floats below it (RZG-64). The first column is the
 branch graph (RZG-58), with each commit's ref label over its dot (RZG-77, RZG-86),
 as wide as the widest row in view. Double-click, Enter or the right-click menu
-opens a commit in a window of its own, through ``actions`` (RZG-84). Ctrl+F filters
+opens a commit in a window of its own, through ``actions`` (RZG-84); the menu also has
+the actions of each ref the row's labels stand for (``RefMenus``, RZG-83). Ctrl+F filters
 it down to the commits that match a query, searched in every commit by the session
 (RZG-88).
 
@@ -59,6 +60,7 @@ from rzgit.ui.panels.history_model import (DATE_FORMAT, GRAPH_COLUMN, Change,
 from rzgit.ui.panels.history_view import HistoryView
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.panels.ref_label_painter import RefLabelPainter
+from rzgit.ui.panels.ref_menus import RefMenus
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.column_header import ColumnHeader
 from rzgit.ui.widgets.context_menu import show_menu
@@ -119,6 +121,7 @@ class HistoryPanel(Panel):
         self.ctx.prefs.changed.connect(self._on_pref_changed)
         self._graph = GraphPainter(self.ctx.theme.current)
         self._refs = RefLabelPainter(self.ctx.theme.current)
+        self._menus = RefMenus(self.ctx)
         self._graph_width = -1  # the width the graph column was last fitted to
         # Builds graph rows ahead a slice at a time, while some aren't built (RZG-153).
         self._graph_builder = QTimer(self)
@@ -490,9 +493,11 @@ class HistoryPanel(Panel):
         return self._graph_width
 
     def menu_for(self, commit: Commit) -> QMenu:
-        """The right-click menu of ``commit``'s row."""
+        """The right-click menu of ``commit``'s row: Open in New Window, then a submenu
+        for each ref its labels stand for (``RefMenus``, RZG-83)."""
         menu = QMenu(self)
         menu.addAction(OPEN_COMMIT_TEXT).triggered.connect(lambda _=False: self._open(commit))
+        self._menus.add_labels(menu, self._model.labels.get(commit.sha, ()))
         return menu
 
     # ---- the filter (spec §5.4, RZG-88) ----------------------------------

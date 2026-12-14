@@ -114,6 +114,18 @@ class BranchDialogsTests(unittest.TestCase):
         self.assertEqual(len(self.asked), 1)
         self.session.delete_branch.assert_not_called()
 
+    def test_deleting_a_tag_asks_first(self):
+        self.prompts.answers = [False, True]
+        self.actions.request_delete_tag("v1")
+        self.session.delete_tag.assert_not_called()  # cancelled
+        self.actions.request_delete_tag("v1")
+        self.session.delete_tag.assert_called_once_with("v1")
+        box = self.asked[-1]
+        self.assertEqual((box.kind, box.title, box.text, box.options["yes"],
+                          box.options["destructive"]),
+                         ("confirm", "Delete Tag", "Delete tag v1?", "Delete", True))
+        self.assertIn("commit it points at stays", box.info)
+
     def test_merge_and_rebase_ask_and_say_a_conflict_aborts(self):
         self.request(BranchOp.MERGE, "wip", "Merge")
         self.session.merge.assert_called_once_with("wip")

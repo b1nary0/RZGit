@@ -95,6 +95,7 @@ class CommandKind(StrEnum):
     DELETE_BRANCH = "delete_branch"  # ``force``: even if unmerged
     MERGE = "merge"  # ``branch`` into the current branch
     REBASE = "rebase"  # the current branch onto ``branch``
+    DELETE_TAG = "delete_tag"  # tag ``tag``
     # ``branch`` (the current one when asked) from its upstream, as ``mode`` says;
     # with ``stash``, the changes are stashed first and put back after (spec §4.1).
     PULL = "pull"
@@ -141,6 +142,7 @@ class GitCommand:
     lines: frozenset[Line] = frozenset()  # (hunk, line) indices into ``diff``
     branch: str = ""  # the branch commands'
     new_name: str = ""  # CREATE_BRANCH's and RENAME_BRANCH's
+    tag: str = ""  # DELETE_TAG's
     stash: bool = False  # SWITCH's and PULL's
     mode: PullMode = PullMode.FF_ONLY  # PULL's
     switch: bool = False  # CREATE_BRANCH's
@@ -186,6 +188,8 @@ def run_command(repo: Repo, command: GitCommand) -> str | PullDiverged | None:
             repo.merge(command.branch)
         case CommandKind.REBASE:
             repo.rebase(command.branch)
+        case CommandKind.DELETE_TAG:
+            repo.delete_tag(command.tag)
         case CommandKind.PULL:
             return _pull(repo, command)
         case CommandKind.STASH_PUSH:
