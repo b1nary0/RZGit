@@ -5,14 +5,13 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.theme.style_roles import Role, Surface, set_role, set_surface
-from rzgit.ui.theme.theme_manager import ThemeManager
-from tests.support import qt_app
+from tests.support import qt_app, theme_manager
 
 
 class StyleRolesTests(unittest.TestCase):
     def setUp(self):
         self.app = qt_app()
-        ThemeManager(self.app, LIGHT_THEME)
+        theme_manager()
 
     def test_set_surface_sets_property_and_styled_background(self):
         w = QWidget()

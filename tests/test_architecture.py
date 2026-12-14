@@ -656,8 +656,6 @@ COLLABORATORS = frozenset({
 OPTIONAL_COLLABORATORS = {
     "core/trust_gate.py:TrustGate.__init__:settings": "a security path (spec §4.1), "
                                                      "kept out of RZG-144",
-    "ui/theme/theme_manager.py:ThemeManager.__init__:prefs": "RZG-147 reshapes how "
-                                                             "ThemeManager gets its mode",
 }
 
 

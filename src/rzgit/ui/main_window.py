@@ -50,6 +50,7 @@ from rzgit.ui.recent_repos_menu import RecentReposMenu
 from rzgit.ui.settings_window import show_window
 from rzgit.ui.stash_dialogs import StashDialogs
 from rzgit.ui.trust_dialog import TrustDialog
+from rzgit.ui.theme.theme_manager import COLOUR_BLIND, THEME_MODE
 from rzgit.ui.window_status_bar import WindowStatusBar
 from rzgit.ui.worktree_dialogs import WorktreeDialogs
 
@@ -94,6 +95,7 @@ class MainWindow(QMainWindow):
         ViewToggles.load(settings).apply(ctx.actions)
         ctx.actions.topo_order.setChecked(settings.topo_order)
         self._check_theme_actions()
+        ctx.prefs.changed.connect(self._on_pref_changed)  # any window's choice (§8.1)
         self._build_ui()
         self._build_actions()
 
@@ -198,8 +200,6 @@ class MainWindow(QMainWindow):
         self.settings.window_geometry = self.saveGeometry()
         ViewToggles.of(self.ctx.actions).save(self.settings)
         self.settings.topo_order = self.ctx.actions.topo_order.isChecked()
-        self.settings.theme_mode = self.ctx.theme.mode.value
-        self.settings.colour_blind = self.ctx.theme.colour_blind
         super().closeEvent(event)
 
         if event.isAccepted():
@@ -210,10 +210,12 @@ class MainWindow(QMainWindow):
         super().changeEvent(event)
 
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
-            # Another window may have changed the shared theme (§8.1).
-            self._check_theme_actions()
             self._save_last_repo()
             self._mark_used()
+
+    def _on_pref_changed(self, key: str, _value: object) -> None:
+        if key in (THEME_MODE.key, COLOUR_BLIND.key):
+            self._check_theme_actions()
 
     def _check_theme_actions(self) -> None:
         actions, theme = self.ctx.actions, self.ctx.theme

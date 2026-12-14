@@ -1,7 +1,7 @@
 """The Settings window (spec §8.2): a page list on the left, the page in an outline.
 
-It shows the declared settings (``core.preferences``), grouped by page, and on
-Appearance the theme as well. A change applies at once; the buttons are Restore
+It shows the declared settings (``core.preferences``), grouped by page; the theme
+is among them (ThemeManager's, RZG-147). A change applies at once; the buttons are Restore
 Defaults and Close. A page may also have buttons that run something (a
 ``PageButton``, declared like a setting, RZG-75).
 """
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtGui import QFontDatabase, QFontInfo, QShowEvent
+from PySide6.QtGui import QFontDatabase, QFontInfo
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 from rzgit.core.preferences import Preferences, Setting, Value, declared
 from rzgit.ui.theme.app_theme import FontKind
 from rzgit.ui.theme.style_roles import Role, set_role
-from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
+from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.widgets.message_box import ButtonRole, Prompts
 from rzgit.ui.widgets.plain_text import plain_tip
 
@@ -42,8 +42,6 @@ APPEARANCE = "Appearance"
 PAGES = (APPEARANCE, "Diff", "History", "Tools")  # first, in this order; then any other
 RESTORE = "Restore Defaults"
 RESTORE_ALL = "Restore All Settings"
-THEME_MODES = ((ThemeMode.SYSTEM, "System"), (ThemeMode.LIGHT, "Light"),
-               (ThemeMode.DARK, "Dark"))
 FONT_SIZE_MIN = 4.0  # the size box's lowest; 0, the setting's default, shows the theme's
 _INT_LIMIT = 2_147_483_647  # QSpinBox's range, for a setting without one
 
@@ -108,8 +106,7 @@ class SettingsWindow(QWidget):
                  buttons: Sequence[PageButton] | None = None, *, prompts: Prompts):
         """``settings``: the ones to show (every declared one if None). ``buttons``:
         the page buttons (every declared one if None and ``settings`` is). ``theme``:
-        Appearance's Theme and Colour-blind rows drive it, and the font settings
-        show its font while they are at their default. ``prompts``: its boxes, and its
+        the font settings show its font while they are at their default. ``prompts``: its boxes, and its
         page buttons' (§8)."""
         super().__init__(parent, Qt.WindowType.Window)
         self.setWindowTitle("Settings")
@@ -124,8 +121,6 @@ class SettingsWindow(QWidget):
 
         self._buttons = tuple(buttons)
         self.page_buttons: dict[str, QPushButton] = {}  # by "page: label"
-        self.theme_mode_box: QComboBox | None = None
-        self.colour_blind_box: QCheckBox | None = None
 
         self.page_list = QListWidget()
         self.page_list.setSizeAdjustPolicy(QListWidget.SizeAdjustPolicy.AdjustToContents)
@@ -196,9 +191,6 @@ class SettingsWindow(QWidget):
         form.setContentsMargins(0, 0, 0, 0)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
 
-        if page == APPEARANCE:
-            self._add_theme_rows(form)
-
         for setting in settings:
             editor = self._editor(setting)
             self.editors[setting.key] = editor
@@ -224,20 +216,6 @@ class SettingsWindow(QWidget):
         layout.addLayout(form)
         layout.addStretch(1)
         return widget
-
-    def _add_theme_rows(self, form: QFormLayout) -> None:
-        theme = self._theme
-        self.theme_mode_box = box = QComboBox()
-
-        for mode, label in THEME_MODES:
-            box.addItem(label, mode.value)
-
-        box.activated.connect(lambda _i: theme.set_mode(ThemeMode(box.currentData())))
-        form.addRow("Theme:", box)
-        self.colour_blind_box = check = QCheckBox("Colour-blind friendly colours")
-        check.toggled.connect(theme.set_colour_blind)
-        form.addRow(check)
-        self._show_theme()
 
     # ---- editors --------------------------------------------------------------
 
@@ -333,28 +311,10 @@ class SettingsWindow(QWidget):
         if setting is not None and editor is not None:
             self._show_value(setting, editor)
 
-    def _show_theme(self) -> None:
-        theme = self._theme
-
-        if self.theme_mode_box is None or self.colour_blind_box is None:
-            return
-
-        with QSignalBlocker(self.theme_mode_box):
-            self.theme_mode_box.setCurrentIndex(self.theme_mode_box.findData(theme.mode.value))
-
-        with QSignalBlocker(self.colour_blind_box):
-            self.colour_blind_box.setChecked(theme.colour_blind)
-
     def _on_theme_changed(self, _theme: object) -> None:
-        self._show_theme()
-
         for setting in self._settings.values():  # a font at its default is the theme's
             if setting.editor in ("font", "font_size") and setting.key in self.editors:
                 self._show_value(setting, self.editors[setting.key])
-
-    def showEvent(self, event: QShowEvent) -> None:
-        self._show_theme()  # the View menu may have changed it meanwhile
-        super().showEvent(event)
 
     # ---- Restore Defaults -----------------------------------------------------
 
@@ -369,11 +329,6 @@ class SettingsWindow(QWidget):
 
         pages = self.page_names if choice is Restore.ALL else [page]
         self._prefs.reset(s for p in pages for s in self._pages[p])
-
-        if APPEARANCE in pages:
-            self._theme.set_mode(ThemeMode.SYSTEM)
-            self._theme.set_colour_blind(False)
-            self._show_theme()
 
     def ask_restore(self, page: str) -> Restore | None:
         """Restore All Settings, Restore <page> Settings, or Cancel (None)."""

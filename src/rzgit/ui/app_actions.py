@@ -217,12 +217,12 @@ class AppActions(QObject):
         self.topo_order.setCheckable(True)
         self.topo_order.toggled.connect(lambda on: session.set_history_order(
             HistoryOrder.TOPO if on else HistoryOrder.DATE))
-        # View → Theme: one of three, checked by MainWindow (spec §8).
+        # View → Theme: one of three, in ThemeMode's order, checked by MainWindow (spec §8).
         self._theme_group = QActionGroup(self)
         self.theme_modes: dict[ThemeMode, QAction] = {}
 
-        for mode, text in ((ThemeMode.LIGHT, "&Light"), (ThemeMode.DARK, "&Dark"),
-                           (ThemeMode.SYSTEM, "&System")):
+        for mode, text in ((ThemeMode.SYSTEM, "&System"), (ThemeMode.LIGHT, "&Light"),
+                           (ThemeMode.DARK, "&Dark")):
             action = QAction(text, self._theme_group)
             action.setCheckable(True)
             self.theme_modes[mode] = action

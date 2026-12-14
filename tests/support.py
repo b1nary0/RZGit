@@ -54,6 +54,17 @@ def memory_settings() -> AppSettings:
     return AppSettings(scratch_folder() / "settings.ini")
 
 
+def theme_manager(prefs=None, mode: str = "light"):
+    """A ThemeManager as app.py makes one, on ``prefs`` (fresh ones if None) with the
+    theme mode set to ``mode`` first: tests start in Light, not the desktop's."""
+    from rzgit.core.preferences import Preferences
+    from rzgit.ui.theme.theme_manager import THEME_MODE, ThemeManager
+
+    prefs = prefs if prefs is not None else Preferences(memory_settings())
+    prefs.set(THEME_MODE, mode)
+    return ThemeManager(qt_app(), prefs)
+
+
 def qt_app() -> QApplication:
     """The one QApplication shared by every test in the run.
 
@@ -402,8 +413,6 @@ def make_panel_context(test: unittest.TestCase, settings: AppSettings | None = N
     from rzgit.core.find_query import FindOptions
     from rzgit.ui.panels.panel import PanelContext
     from rzgit.ui.save_dialog import SaveDialog
-    from rzgit.ui.theme.app_theme import LIGHT_THEME
-    from rzgit.ui.theme.theme_manager import ThemeManager
     from rzgit.ui.vscode import VSCode
 
     settings = settings if settings is not None else memory_settings()
@@ -417,7 +426,7 @@ def make_panel_context(test: unittest.TestCase, settings: AppSettings | None = N
         session=session,
         viewer=SessionViewer(session),
         selection=selection,
-        theme=ThemeManager(qt_app(), LIGHT_THEME),
+        theme=theme_manager(prefs),
         actions=AppActions(session, selection, confirm_amend=amend_yes),
         drafts=CommitDrafts(scratch_folder() / "drafts"),
         columns=ColumnPrefs(settings),

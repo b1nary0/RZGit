@@ -4,8 +4,12 @@ ThemeManager is the only code that calls QApplication.setStyle, setPalette,
 setFont, setStyleSheet or QStyleHints.setColorScheme. One stylesheet for the
 whole app: per-widget sheets are slow to apply and scatter the rules.
 
-SYSTEM mode follows the desktop's colour scheme while it stays the mode; starting
-in a mode applies the right theme first, so a window never shows light first.
+**Settings:** the theme mode, the colour-blind colours and the monospace font are
+``Preferences`` settings declared here (spec §8.2, RZG-147), on the Appearance page.
+ThemeManager follows them as they change, from the Settings window or the View
+menu, whose ``set_mode`` and ``set_colour_blind`` set them. SYSTEM mode follows the
+desktop's colour scheme while it stays the mode; starting applies the saved mode's
+theme first, so a window never shows light first.
 **Fonts:** Qt fills the desktop's per-class fonts (item views, menus, buttons, …)
 in lazily and again whenever the application font or a stylesheet is set, so the
 lists would be the desktop's size at startup and the theme's after a switch.
@@ -45,6 +49,22 @@ QT_FONT_CLASSES: Mapping[FontKind, tuple[str, ...]] = MappingProxyType({
 })
 
 
+class ThemeMode(StrEnum):
+    """Which theme the user chose; the value is what settings store. In the order the
+    View menu and the Settings window list them."""
+
+    SYSTEM = "system"  # follows the desktop's colour scheme
+    LIGHT = "light"
+    DARK = "dark"
+
+
+THEME_MODE = declare(Setting(
+    "appearance/theme_mode", ThemeMode.SYSTEM.value, "Theme", page="Appearance",
+    choices=tuple((mode.value, mode.value.title()) for mode in ThemeMode),
+    help="Light, Dark, or System to follow the desktop's colour scheme."))
+COLOUR_BLIND = declare(Setting(
+    "appearance/colour_blind", False, "Colour-blind friendly colours", page="Appearance",
+    help="Colours for changes and branches that don't rely on telling red from green."))
 # The monospaced font every mono_font() gives (the diff, SHAs), over the theme's (spec §8.2).
 MONO_FAMILY = declare(Setting(
     "appearance/mono_family", "", "Monospace font", page="Appearance", editor="font",
@@ -53,32 +73,19 @@ MONO_SIZE = declare(Setting(
     "appearance/mono_size", 0.0, "Monospace font size", page="Appearance", minimum=0.0,
     maximum=48.0, step=0.5, editor="font_size",
     help="The size, in points, of the diff's font and of commit hashes."))
-_MONO_KEYS = (MONO_FAMILY.key, MONO_SIZE.key)
-
-
-class ThemeMode(StrEnum):
-    """Which theme the user chose; the value is what settings store."""
-
-    LIGHT = "light"
-    DARK = "dark"
-    SYSTEM = "system"  # follows the desktop's colour scheme
+_THEME_KEYS = (THEME_MODE.key, COLOUR_BLIND.key, MONO_FAMILY.key, MONO_SIZE.key)
 
 
 class ThemeManager(QObject):
     theme_changed = Signal(object)  # AppTheme
 
-    def __init__(self, app: QApplication, theme: AppTheme = LIGHT_THEME,
-                 parent: QObject | None = None, *, mode: ThemeMode | None = None,
-                 colour_blind: bool = False, prefs: Preferences | None = None):
-        """Apply ``theme``, or the theme for ``mode`` when one is given, as its
-        colour-blind variant if ``colour_blind``, with the monospace font ``prefs``
-        sets (followed as it changes)."""
+    def __init__(self, app: QApplication, prefs: Preferences, parent: QObject | None = None):
+        """Apply the theme ``prefs`` set (its mode, colour-blind colours and monospace
+        font), and follow them as they change."""
         super().__init__(parent)
         self._app = app
         self._prefs = prefs
-
-        if prefs is not None:
-            prefs.changed.connect(self._on_pref_changed)
+        prefs.changed.connect(self._on_pref_changed)
 
         self._hints = app.styleHints()
         # Fusion is a neutral base that honours stylesheets fully; the desktop
@@ -87,15 +94,7 @@ class ThemeManager(QObject):
         self._hints.colorSchemeChanged.connect(self._on_color_scheme_changed)
         # The desktop's fonts changed (or Qt filled its own in): put the theme's back.
         app.fontChanged.connect(self._on_font_changed)
-        self._colour_blind = colour_blind
-
-        if mode is None:  # ``theme`` as given
-            self._mode = ThemeMode.DARK if theme.dark else ThemeMode.LIGHT
-            self._current = self._variant(theme)
-        else:
-            self._mode = mode
-            self._current = self._theme_for_mode()
-
+        self._current = self._theme_for_mode()
         self._apply(self._current)
 
     @property
@@ -104,22 +103,21 @@ class ThemeManager(QObject):
 
     @property
     def mode(self) -> ThemeMode:
-        return self._mode
+        return ThemeMode(self._prefs.value(THEME_MODE))
 
     @property
     def colour_blind(self) -> bool:
-        return self._colour_blind
+        return self._prefs.value(COLOUR_BLIND)
 
     def set_colour_blind(self, on: bool) -> None:
-        """Switch to the colour-blind variant of the mode's theme now, or back."""
-        self._colour_blind = bool(on)
-        self.set_theme(self._theme_for_mode())
+        """Switch to the colour-blind variant of the mode's theme now, or back: sets
+        the setting, which every window follows."""
+        self._prefs.set(COLOUR_BLIND, bool(on))
 
     def set_mode(self, mode: ThemeMode) -> None:
-        """Switch to the theme for ``mode`` now; SYSTEM keeps following the desktop."""
-        self._mode = mode
-        self.set_theme(self._theme_for_mode())
-        self._set_color_scheme(self._current)  # also when the theme didn't change
+        """Switch to the theme for ``mode`` now; SYSTEM keeps following the desktop.
+        Sets the setting, which every window follows."""
+        self._prefs.set(THEME_MODE, mode.value)
 
     def set_theme(self, theme: AppTheme) -> None:
         if theme == self._current:
@@ -130,23 +128,21 @@ class ThemeManager(QObject):
         self.theme_changed.emit(theme)
 
     def _theme_for_mode(self) -> AppTheme:
-        if self._mode is ThemeMode.SYSTEM:
+        mode = self.mode
+
+        if mode is ThemeMode.SYSTEM:
             if hasattr(self._hints, "unsetColorScheme"):  # Qt >= 6.8
                 self._hints.unsetColorScheme()  # so colorScheme() is the desktop's
 
             return self._theme_for_scheme(self._hints.colorScheme())
 
-        return self._variant(DARK_THEME if self._mode is ThemeMode.DARK else LIGHT_THEME)
+        return self._variant(DARK_THEME if mode is ThemeMode.DARK else LIGHT_THEME)
 
     def _theme_for_scheme(self, scheme: Qt.ColorScheme) -> AppTheme:
         return self._variant(DARK_THEME if scheme == Qt.ColorScheme.Dark else LIGHT_THEME)
 
     def _variant(self, base: AppTheme) -> AppTheme:
-        theme = colour_blind_theme(base) if self._colour_blind else base
-
-        if self._prefs is None:
-            return theme
-
+        theme = colour_blind_theme(base) if self.colour_blind else base
         family, size = self._prefs.value(MONO_FAMILY), self._prefs.value(MONO_SIZE)
 
         if not family and not size:
@@ -157,11 +153,14 @@ class ThemeManager(QObject):
         return replace(theme, fonts=fonts)
 
     def _on_pref_changed(self, key: str, _value: object) -> None:
-        if key in _MONO_KEYS:
+        if key in _THEME_KEYS:
             self.set_theme(self._theme_for_mode())
 
+            if key == THEME_MODE.key:
+                self._set_color_scheme(self._current)  # also when the theme didn't change
+
     def _on_color_scheme_changed(self, scheme: Qt.ColorScheme) -> None:
-        if self._mode is ThemeMode.SYSTEM:
+        if self.mode is ThemeMode.SYSTEM:
             self.set_theme(self._theme_for_scheme(scheme))
 
         QTimer.singleShot(0, self._check_fonts)
@@ -169,7 +168,7 @@ class ThemeManager(QObject):
     def _set_color_scheme(self, theme: AppTheme) -> None:
         # In SYSTEM mode the scheme stays unset, or the desktop's changes
         # would no longer be reported.
-        if self._mode is not ThemeMode.SYSTEM and hasattr(self._hints, "setColorScheme"):
+        if self.mode is not ThemeMode.SYSTEM and hasattr(self._hints, "setColorScheme"):
             self._hints.setColorScheme(Qt.ColorScheme.Dark if theme.dark
                                        else Qt.ColorScheme.Light)
 

@@ -40,8 +40,6 @@ _WHOLE_FILE_DIFF = "diff/whole_file"
 _HUNK_HEADERS = "diff/hunk_headers"
 _FILE_TREE = "files/tree"
 _TOPO_ORDER = "history/topo_order"
-_THEME_MODE = "theme/mode"
-_COLOUR_BLIND = "theme/colour_blind"
 _SAVED_LAYOUTS = "layouts/saved"
 _COLUMN_PREFS = "columns/prefs"
 _SORT_PREFS = "sort/prefs"
@@ -154,26 +152,6 @@ class AppSettings:
     @topo_order.setter
     def topo_order(self, on: bool) -> None:
         self._set(_TOPO_ORDER, bool(on))
-
-    @property
-    def theme_mode(self) -> str:
-        """The theme the user chose: "light", "dark" or "system" (default).
-        Anything else stored reads as "system"."""
-        value = self._str(_THEME_MODE, "system")
-        return value if value in ("light", "dark", "system") else "system"
-
-    @theme_mode.setter
-    def theme_mode(self, mode: str) -> None:
-        self._set(_THEME_MODE, str(mode))
-
-    @property
-    def colour_blind(self) -> bool:
-        """Whether the theme uses its colour-blind friendly colours (off by default)."""
-        return self._bool(_COLOUR_BLIND, False)
-
-    @colour_blind.setter
-    def colour_blind(self, on: bool) -> None:
-        self._set(_COLOUR_BLIND, bool(on))
 
     @property
     def saved_layouts(self) -> list[tuple[str, dict[str, Any]]]:

@@ -639,8 +639,8 @@ forces a push. If the remote rejects it, the error is shown and nothing changes.
 
 ## Settings and themes
 
-**Themes.** **View → Theme** chooses **Light**, **Dark**, or **System**, which follows your
-desktop's setting. **Colour-blind Friendly Colours**, in the same menu, shows added and
+**Themes.** **View → Theme** chooses **System**, which follows your desktop's setting,
+**Light** or **Dark**. **Colour-blind Friendly Colours**, in the same menu, shows added and
 removed lines, file statuses, the graph's lines and the count ahead on Push in colours
 built on blue and orange instead of green and red, so they stay distinct with the common
 kinds of colour blindness. The theme changes at once in every

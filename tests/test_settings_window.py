@@ -9,13 +9,13 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialogButtonBox,
                                QDoubleSpinBox, QLineEdit, QSpinBox)
 
 from rzgit.core.app_settings import AppSettings
-from rzgit.core.preferences import Preferences, Setting
+from rzgit.core.preferences import Preferences, Setting, declared
 from rzgit.ui.panels.diff_panel import FOLD_MIN, TAB_SPACES
 from rzgit.ui import settings_window
 from rzgit.ui.settings_window import APPEARANCE, Restore, SettingsWindow
-from rzgit.ui.theme.app_theme import LIGHT_THEME
-from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
-from tests.support import fake_prompts, make_app_windows, memory_settings, qt_app
+from rzgit.ui.theme.app_theme import DARK_CB_THEME, DARK_THEME, LIGHT_THEME
+from rzgit.ui.theme.theme_manager import COLOUR_BLIND, THEME_MODE, ThemeMode
+from tests.support import fake_prompts, make_app_windows, memory_settings, qt_app, theme_manager
 import itertools
 
 COUNT = Setting("test/count", 20, "Count", page="Diff", minimum=4, maximum=100)
@@ -38,7 +38,7 @@ class SettingsWindowTests(unittest.TestCase):
 
     def setUp(self):
         self.prefs = Preferences(memory_settings())
-        self.theme = ThemeManager(self.app, LIGHT_THEME, mode=ThemeMode.LIGHT)
+        self.theme = theme_manager(self.prefs)
         self.addCleanup(lambda: shiboken6.delete(self.theme))
         self.prompts = fake_prompts()
         self.window = SettingsWindow(self.prefs, self.theme, ALL, prompts=self.prompts)
@@ -136,13 +136,11 @@ class SettingsWindowTests(unittest.TestCase):
         self.assertEqual((self.prefs.value(COUNT), self.prefs.value(ON)), (20, False))
         self.assertEqual(self.window.editors["test/count"].value(), 20)
         self.assertEqual(self.prefs.value(NAME), "kitty")
-        self.theme.set_mode(ThemeMode.DARK)
 
         with mock.patch.object(self.window, "ask_restore", return_value=Restore.ALL):
             self.window.restore_button.click()
 
         self.assertEqual(self.prefs.value(NAME), "")
-        self.assertIs(self.theme.mode, ThemeMode.SYSTEM)
 
     def test_the_restore_question_and_its_answers(self):
         self.window.show_page("Tools")
@@ -165,27 +163,32 @@ class SettingsWindowTests(unittest.TestCase):
         self.assertEqual(self.window.page_frame.property("role"), "settings-page")
         self.assertIn('QFrame[role="settings-page"]', LIGHT_THEME.stylesheet())
 
-    def test_the_theme_rows_drive_the_theme_and_follow_it(self):
-        box, check = self.window.theme_mode_box, self.window.colour_blind_box
+    def test_the_theme_settings_drive_the_theme_and_follow_it(self):
+        """RZG-147: plain declared settings, first on Appearance; Restore resets them."""
+        window = SettingsWindow(self.prefs, self.theme, prompts=self.prompts)
+        self.addCleanup(window.deleteLater)
+        box, check = window.editors[THEME_MODE.key], window.editors[COLOUR_BLIND.key]
+        appearance = [s.key for s in declared() if s.page == APPEARANCE]
+        self.assertEqual(appearance[:2], [THEME_MODE.key, COLOUR_BLIND.key])
+        self.assertEqual([box.itemText(n) for n in range(box.count())],
+                         ["System", "Light", "Dark"])
+        self.assertEqual(check.text(), "Colour-blind friendly colours")
         self.assertEqual(box.currentText(), "Light")
         box.setCurrentIndex(box.findData(ThemeMode.DARK.value))
-        box.activated.emit(box.currentIndex())
-        self.assertIs(self.theme.mode, ThemeMode.DARK)
+        self.assertIs(self.theme.current, DARK_THEME)
         check.setChecked(True)
-        self.assertTrue(self.theme.colour_blind)
+        self.assertIs(self.theme.current, DARK_CB_THEME)
         self.theme.set_mode(ThemeMode.LIGHT)  # from the View menu
         self.assertEqual(box.currentText(), "Light")
-        self.prefs.set(SIZE, 14.0)
-        self.prefs.set(COUNT, 50)
-        self.window.show_page(APPEARANCE)
+        self.prefs.set(FOLD_MIN, FOLD_MIN.default + 1)
+        window.show_page(APPEARANCE)
 
-        with mock.patch.object(self.window, "ask_restore", return_value=Restore.PAGE):
-            self.window.restore_defaults()
+        with mock.patch.object(window, "ask_restore", return_value=Restore.PAGE):
+            window.restore_defaults()
 
-        self.assertEqual(self.prefs.value(COUNT), 50)  # another page's
+        self.assertEqual(self.prefs.value(FOLD_MIN), FOLD_MIN.default + 1)  # another page's
         self.assertEqual((self.theme.mode, self.theme.colour_blind), (ThemeMode.SYSTEM, False))
         self.assertEqual((box.currentText(), check.isChecked()), ("System", False))
-        self.assertEqual(self.prefs.value(SIZE), 0.0)
 
     def test_it_doesnt_keep_the_app_running(self):
         self.assertFalse(self.window.testAttribute(Qt.WidgetAttribute.WA_QuitOnClose))
@@ -209,8 +212,8 @@ class OpeningTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.settings = AppSettings(Path(self._tmp.name) / "settings.ini")
-        self.theme = ThemeManager(self.app, LIGHT_THEME)
         self.prefs = Preferences(self.settings)
+        self.theme = theme_manager(self.prefs)
         self.windows = make_app_windows(self.settings, self.theme, prefs=self.prefs)
         self.addCleanup(self.close_all)
 

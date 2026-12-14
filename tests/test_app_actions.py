@@ -96,7 +96,7 @@ class AppActionsTests(unittest.TestCase):
 
     def test_theme_modes_are_one_of_three(self):
         modes = self.actions.theme_modes
-        self.assertEqual([a.text() for a in modes.values()], ["&Light", "&Dark", "&System"])
+        self.assertEqual([a.text() for a in modes.values()], ["&System", "&Light", "&Dark"])
         self.assertTrue(all(a.isCheckable() for a in modes.values()))
         modes[ThemeMode.DARK].trigger()
         modes[ThemeMode.SYSTEM].trigger()

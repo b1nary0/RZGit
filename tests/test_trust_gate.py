@@ -20,8 +20,6 @@ from rzgit.core.trust_gate import TrustGate, TrustRequest
 from rzgit.git import git_env
 from rzgit.git.repo import GitError, Repo, canonical_path
 from rzgit.git.repo_trust import Risk
-from rzgit.ui.theme.theme_manager import ThemeManager
-from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.trust_dialog import TrustDialog
 from rzgit.ui.widgets.message_box import Prompts
 from tests.support import (SignalRecorder,
@@ -31,6 +29,7 @@ from tests.support import (SignalRecorder,
                            make_app_windows,
                            make_repo,
                            qt_app,
+                           theme_manager,
                            wait_idle)
 
 OTHER_OWNER = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
@@ -240,7 +239,7 @@ class RoutesTest(GateCase):
         super().setUp()
         self.prompts = fake_prompts()
         self.windows = make_app_windows(
-            self.settings, ThemeManager(self.app, LIGHT_THEME),
+            self.settings, theme_manager(),
             recent=RecentRepos(self.settings, clock=itertools.count(1).__next__),
             prompts=self.prompts)
         self.addCleanup(self.close_all)

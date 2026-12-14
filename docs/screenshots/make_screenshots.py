@@ -38,31 +38,30 @@ _SCRATCH = Path(tempfile.mkdtemp(prefix="rzgit-screenshots-"))
 os.environ["XDG_CONFIG_HOME"] = str(_SCRATCH / "config")
 os.environ["XDG_DATA_HOME"] = str(_SCRATCH / "data")
 
-from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap  # noqa: E402
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QMenu,  # noqa: E402
-                               QScrollBar, QTabWidget, QToolButton, QWidget)  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QMenu,
+                               QScrollBar, QTabWidget, QToolButton, QWidget)
 
-from outline_shape import outline_path, overlap_groups  # noqa: E402  (beside this script)
-from rzgit.core.app_settings import AppSettings  # noqa: E402
-from rzgit.core.column_prefs import ColumnPrefs  # noqa: E402
-from rzgit.core.commit_drafts import CommitDrafts  # noqa: E402
-from rzgit.core.file_saver import FileSaver  # noqa: E402
-from rzgit.core.preferences import Preferences  # noqa: E402
-from rzgit.core.recent_repos import RecentRepos  # noqa: E402
-from rzgit.core.selection import FileSelection, FileSource  # noqa: E402
-from rzgit.core.sort_prefs import SortPrefs  # noqa: E402
-from rzgit.ui.app_windows import AppWindows  # noqa: E402
-from rzgit.ui.layout.saved_layouts import SavedLayouts  # noqa: E402
-from rzgit.ui.layout.panel_frame import PanelFrame  # noqa: E402
-from rzgit.ui.main_window import MainWindow  # noqa: E402
-from rzgit.core.find_query import FindOptions  # noqa: E402
-from rzgit.ui.panels.panel import Panel  # noqa: E402
-from rzgit.ui.save_dialog import SaveDialog  # noqa: E402
-from rzgit.ui.settings_window import SettingsWindow  # noqa: E402
-from rzgit.ui.theme.app_theme import LIGHT_THEME  # noqa: E402
-from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode  # noqa: E402
-from rzgit.ui.widgets.message_box import Prompts  # noqa: E402
+from outline_shape import outline_path, overlap_groups
+from rzgit.core.app_settings import AppSettings
+from rzgit.core.column_prefs import ColumnPrefs
+from rzgit.core.commit_drafts import CommitDrafts
+from rzgit.core.file_saver import FileSaver
+from rzgit.core.preferences import Preferences
+from rzgit.core.recent_repos import RecentRepos
+from rzgit.core.selection import FileSelection, FileSource
+from rzgit.core.sort_prefs import SortPrefs
+from rzgit.ui.app_windows import AppWindows
+from rzgit.ui.layout.saved_layouts import SavedLayouts
+from rzgit.ui.layout.panel_frame import PanelFrame
+from rzgit.ui.main_window import MainWindow
+from rzgit.core.find_query import FindOptions
+from rzgit.ui.panels.panel import Panel
+from rzgit.ui.save_dialog import SaveDialog
+from rzgit.ui.settings_window import SettingsWindow
+from rzgit.ui.theme.theme_manager import THEME_MODE, ThemeManager, ThemeMode
+from rzgit.ui.widgets.message_box import Prompts
 
 WINDOW_SIZE = QSize(1280, 860)  # big enough for every panel, small enough to read
 README_SIZE = QSize(1600, 1000)  # the README's pictures: every Sidebar panel shows all it holds
@@ -133,7 +132,8 @@ class App:
         QIcon.setThemeName(ICON_THEME)  # offscreen has no desktop to ask for one
         settings = AppSettings(_SCRATCH / "settings.ini")
         self.prefs = Preferences(settings)
-        self.theme = ThemeManager(self.qt, LIGHT_THEME, mode=ThemeMode.LIGHT, prefs=self.prefs)
+        self.prefs.set(THEME_MODE, ThemeMode.LIGHT.value)
+        self.theme = ThemeManager(self.qt, self.prefs)
         self.prompts = prompts = Prompts()
         self.windows = AppWindows(self.qt, settings, self.theme, CommitDrafts(_SCRATCH / "drafts"),
                                   ColumnPrefs(settings), SortPrefs(settings), prefs=self.prefs,

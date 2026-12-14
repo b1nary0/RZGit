@@ -484,8 +484,9 @@ instead.
 `ThemeManager` (`theme_manager.py`) holds the current theme and is the only caller of
 `QApplication.setStyle`, `setPalette`, `setFont`, `setStyleSheet` and
 `QStyleHints.setColorScheme` (`test_architecture.py`, `OwnerRuleTests`, for
-`setStyleSheet`). It emits `theme_changed` only for a new theme; panels refresh what they
-paint in `apply_theme`. **One stylesheet for the whole app:** per-widget sheets are slow
+`setStyleSheet`). It declares the theme's settings (mode, colour-blind colours, monospace
+font) and follows them; the View menu's theme entries set them too. It emits
+`theme_changed` only for a new theme; panels refresh what they paint in `apply_theme`. **One stylesheet for the whole app:** per-widget sheets are slow
 to apply and scatter the rules. `test_theme_manager.py`.
 
 ## 8. AppActions and MainWindow
@@ -552,13 +553,15 @@ when the last window closes. `test_app_windows.py`, `test_commit_window.py`.
 
 ### 8.2 Settings
 
-A setting the user may change without a menu entry of its own is **declared by the module
-that uses it**, at import: `declare(Setting(key, default, label, page=…))`
+Every app-wide setting the user may change, with a menu entry of its own or not (the
+theme), is **declared by the module that uses it**, at import: `declare(Setting(key, default, label, page=…))`
 (`core/preferences.py`). The Settings window shows every declared setting, grouped by page,
 so a module adds a setting without touching the window. This registry, and the page
 buttons declared the same way, are the deliberate exceptions to §11's rule against
 module-level state. Values go through the app's one `Preferences`, checked against the
-setting's type and range as they're read, and every window follows a change at once.
+setting's type and range as they're read, and every window follows a change at once. A
+menu entry for a setting sets it through `Preferences` and shows its value from there, so
+no window saves one itself.
 `test_preferences.py`, `test_settings_window.py`.
 
 ### 8.3 Saving files

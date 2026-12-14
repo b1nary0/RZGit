@@ -7,9 +7,8 @@ from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from rzgit.ui.theme.app_theme import DARK_THEME, LIGHT_THEME
 from rzgit.ui.theme.style_roles import ROLE_PROPERTY, Role, Surface, set_surface
-from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.widgets.panel_segment import PanelSegment, PanelSegments
-from tests.support import qt_app
+from tests.support import qt_app, theme_manager
 
 
 def text(lines: int, width: int = 1) -> QLabel:
@@ -117,7 +116,7 @@ class PanelSegmentTests(unittest.TestCase):
 
     def test_the_header_strip_and_the_body_look(self):
         for theme in (LIGHT_THEME, DARK_THEME):
-            manager = ThemeManager(self.app, theme)
+            manager = theme_manager(mode="dark" if theme.dark else "light")
             self.addCleanup(lambda m=manager: shiboken6.delete(m))
             self.build(body_lines=2, height=300)
             image = self.host.grab().toImage()
@@ -131,4 +130,4 @@ class PanelSegmentTests(unittest.TestCase):
             self.assertEqual(image.pixelColor(body), image.pixelColor(below), theme.name)
             shiboken6.delete(self.stack)
 
-        shiboken6.delete(ThemeManager(self.app, LIGHT_THEME))
+        shiboken6.delete(theme_manager())

@@ -19,7 +19,7 @@ from rzgit.ui.app_windows import AppWindows
 from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.core.find_query import FindOptions
 from rzgit.ui.save_dialog import SaveDialog
-from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
+from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.widgets.message_box import Prompts
 
 
@@ -36,8 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = AppSettings()
     prefs = Preferences(settings)  # the Settings window's settings (spec §8.2)
     # The saved theme, before any widget exists: the window never shows another first.
-    theme = ThemeManager(app, mode=ThemeMode(settings.theme_mode),
-                         colour_blind=settings.colour_blind, prefs=prefs)
+    theme = ThemeManager(app, prefs)
     drafts = CommitDrafts(drafts_folder())  # shared by every window (spec §8.1)
     prompts = Prompts()  # every box (spec §8)
     windows = AppWindows(app, settings, theme, drafts, ColumnPrefs(settings),

@@ -10,8 +10,10 @@ from PySide6.QtWidgets import (QHeaderView, QLabel, QLineEdit, QListWidget, QMen
 
 from rzgit.ui.theme.app_theme import (DARK_CB_THEME, DARK_THEME, LIGHT_CB_THEME,
                                             LIGHT_THEME, FontKind)
-from rzgit.ui.theme.theme_manager import MONO_FAMILY, MONO_SIZE, ThemeManager, ThemeMode
-from tests.support import memory_settings, qt_app
+from rzgit.core.preferences import Preferences
+from rzgit.ui.theme.theme_manager import (COLOUR_BLIND, MONO_FAMILY, MONO_SIZE, THEME_MODE,
+                                          ThemeManager, ThemeMode)
+from tests.support import memory_settings, qt_app, theme_manager
 
 
 def _variant():
@@ -22,12 +24,12 @@ def _variant():
 class ThemeManagerTests(unittest.TestCase):
     def setUp(self):
         self.app = qt_app()
-        self.manager = ThemeManager(self.app, LIGHT_THEME)
+        self.manager = theme_manager()
         self.emitted = []
         self.manager.theme_changed.connect(self.emitted.append)
 
     def tearDown(self):
-        ThemeManager(self.app, LIGHT_THEME)  # leave the shared app as found
+        theme_manager()  # leave the shared app as found
 
     def test_applies_on_construction(self):
         self.assertIs(self.manager.current, LIGHT_THEME)
@@ -68,24 +70,50 @@ class ThemeModeTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-        self.manager = ThemeManager(self.app, LIGHT_THEME)
+        self.prefs = Preferences(memory_settings())
+        self.manager = theme_manager(self.prefs)
         self.emitted = []
         self.manager.theme_changed.connect(self.emitted.append)
 
     def tearDown(self):
-        ThemeManager(self.app, LIGHT_THEME)  # leave the shared app as found
+        theme_manager()  # leave the shared app as found
 
-    def test_the_mode_follows_the_first_theme(self):
+    def test_the_mode_is_the_setting(self):
         self.assertIs(self.manager.mode, ThemeMode.LIGHT)
         self.assertEqual(self.schemes, [Qt.ColorScheme.Light])
-        dark = ThemeManager(self.app, DARK_THEME)
-        self.assertIs(dark.mode, ThemeMode.DARK)
+        self.assertIs(theme_manager(mode="dark").mode, ThemeMode.DARK)
         self.assertEqual(self.schemes[-1], Qt.ColorScheme.Dark)
 
+    def test_system_by_default(self):  # RZG-147: in ThemeMode's order, first
+        self.assertEqual(THEME_MODE.default, ThemeMode.SYSTEM.value)
+        self.assertEqual([value for value, _label in THEME_MODE.choices],
+                         [ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK])
+        self.assertIs(COLOUR_BLIND.default, False)
+        settings = memory_settings()
+        settings.set_pref(THEME_MODE.key, "purple")  # not a mode: the default
+        self.assertIs(ThemeManager(self.app, Preferences(settings)).mode, ThemeMode.SYSTEM)
+
     def test_starting_in_a_mode_applies_its_theme(self):
-        manager = ThemeManager(self.app, mode=ThemeMode.DARK)
+        manager = theme_manager(mode="dark")
         self.assertIs(manager.current, DARK_THEME)
         self.assertEqual(self.app.styleSheet(), DARK_THEME.stylesheet())
+
+    def test_set_mode_and_set_colour_blind_set_the_settings(self):
+        self.manager.set_mode(ThemeMode.DARK)
+        self.manager.set_colour_blind(True)
+        self.assertEqual((self.prefs.value(THEME_MODE), self.prefs.value(COLOUR_BLIND)),
+                         ("dark", True))
+
+    def test_a_setting_changed_elsewhere_applies_at_once(self):
+        self.prefs.set(THEME_MODE, "dark")  # the Settings window
+        self.assertIs(self.manager.current, DARK_THEME)
+        self.assertEqual(self.schemes[-1], Qt.ColorScheme.Dark)
+        self.prefs.set(COLOUR_BLIND, True)
+        self.assertIs(self.manager.current, DARK_CB_THEME)
+        self.prefs.reset([THEME_MODE, COLOUR_BLIND])  # Restore Defaults
+        self.assertIs(self.manager.mode, ThemeMode.SYSTEM)
+        self.assertEqual(self.schemes[-1], None)
+        self.assertFalse(self.manager.colour_blind)
 
     def test_set_mode_switches_live(self):
         self.manager.set_mode(ThemeMode.DARK)
@@ -104,6 +132,13 @@ class ThemeModeTests(unittest.TestCase):
         self.assertEqual(self.schemes[-1], None)  # unset, and left so: it follows the desktop
         expected = DARK_THEME if self.hints.colorScheme() == Qt.ColorScheme.Dark else LIGHT_THEME
         self.assertIs(self.manager.current, expected)
+
+    def test_leaving_system_sets_the_scheme_even_with_the_same_theme(self):
+        self.manager.set_mode(ThemeMode.SYSTEM)
+        self.hints.colorSchemeChanged.emit(Qt.ColorScheme.Light)  # the desktop is light
+        self.assertEqual(self.schemes[-1], None)
+        self.manager.set_mode(ThemeMode.LIGHT)  # LIGHT_THEME still: no new theme to apply
+        self.assertEqual(self.schemes[-1], Qt.ColorScheme.Light)  # no longer the desktop's
 
     def test_system_follows_the_desktop_while_it_is_the_mode(self):
         self.manager.set_mode(ThemeMode.SYSTEM)
@@ -139,12 +174,13 @@ class ThemeModeTests(unittest.TestCase):
         self.assertEqual(self.schemes[-1], None)  # still following the desktop
 
     def test_starting_colour_blind_applies_the_variant_first(self):
-        manager = ThemeManager(self.app, mode=ThemeMode.DARK, colour_blind=True)
+        prefs = Preferences(memory_settings())
+        prefs.set(COLOUR_BLIND, True)
+        manager = theme_manager(prefs, mode="dark")
         self.assertTrue(manager.colour_blind)
         self.assertIs(manager.current, DARK_CB_THEME)
         self.assertEqual(self.app.styleSheet(), DARK_CB_THEME.stylesheet())
-        self.assertIs(ThemeManager(self.app, LIGHT_THEME, colour_blind=True).current,
-                      LIGHT_CB_THEME)
+        self.assertIs(theme_manager(prefs).current, LIGHT_CB_THEME)
 
     def test_the_dark_palette_has_dark_bevels(self):
         palette = DARK_THEME.palette()
@@ -161,12 +197,11 @@ class MonoFontSettingTests(unittest.TestCase):
     """The monospace font settings (spec §8.2): over the theme's, in every mode."""
 
     def setUp(self):
-        from rzgit.core.preferences import Preferences
         self.app = qt_app()
         self.prefs = Preferences(memory_settings())
         self.prefs.set(MONO_SIZE, 13.0)
-        self.manager = ThemeManager(self.app, mode=ThemeMode.LIGHT, prefs=self.prefs)
-        self.addCleanup(lambda: shiboken6.delete(ThemeManager(self.app, LIGHT_THEME)))
+        self.manager = theme_manager(self.prefs)
+        self.addCleanup(lambda: shiboken6.delete(theme_manager()))
         self.addCleanup(lambda: shiboken6.delete(self.manager))
         self.emitted = []
         self.manager.theme_changed.connect(self.emitted.append)
@@ -199,7 +234,7 @@ class ThemeFontTests(unittest.TestCase):
         self.app = qt_app()
         self.addCleanup(self.restore)
         self.desktop_fonts()
-        self.manager = ThemeManager(self.app, LIGHT_THEME, mode=ThemeMode.LIGHT)
+        self.manager = theme_manager()
         self.widgets = self.make_widgets()
 
     @staticmethod
@@ -230,7 +265,7 @@ class ThemeFontTests(unittest.TestCase):
         if hasattr(self, "manager"):
             shiboken6.delete(self.manager)  # the app has one; an old one would answer too
 
-        shiboken6.delete(ThemeManager(self.app, LIGHT_THEME))
+        shiboken6.delete(theme_manager())
         QCoreApplication.processEvents()
 
     def desktop_fonts(self):

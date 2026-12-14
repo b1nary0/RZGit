@@ -443,20 +443,20 @@ class App:
         from rzgit.ui.app_windows import AppWindows
         from rzgit.core.find_query import FindOptions
         from rzgit.ui.save_dialog import SaveDialog
-        from rzgit.ui.theme.app_theme import LIGHT_THEME
-        from rzgit.ui.theme.theme_manager import ThemeManager
+        from rzgit.ui.theme.theme_manager import THEME_MODE, ThemeManager, ThemeMode
         from rzgit.ui.widgets.message_box import Prompts
 
         qapp = QApplication.instance()
         assert isinstance(qapp, QApplication)
         self.settings_path = folder / "settings.ini"
         self.settings = AppSettings(self.settings_path)
-        self.theme = ThemeManager(qapp, LIGHT_THEME)
+        prefs = Preferences(self.settings)
+        prefs.set(THEME_MODE, ThemeMode.LIGHT.value)
+        self.theme = ThemeManager(qapp, prefs)
         prompts = Prompts()
         self.windows = AppWindows(qapp, self.settings, self.theme, CommitDrafts(folder / "drafts"),
                                   ColumnPrefs(self.settings), SortPrefs(self.settings),
-                                  prefs=Preferences(self.settings),
-                                  recent=RecentRepos(self.settings),
+                                  prefs=prefs, recent=RecentRepos(self.settings),
                                   saver=SaveDialog(FileSaver(self.settings), prompts),
                                   layouts=SavedLayouts(self.settings), find=FindOptions(),
                                   prompts=prompts)

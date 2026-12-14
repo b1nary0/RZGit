@@ -25,12 +25,12 @@ from rzgit.ui.layout.layout_model import (
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT
 from rzgit.ui.app_actions import HunkHeaders, StashOp
 from rzgit.ui.window_status_bar import commit_summary
-from rzgit.ui.theme.app_theme import DARK_CB_THEME, DARK_THEME, LIGHT_THEME
-from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
+from rzgit.ui.theme.app_theme import DARK_CB_THEME, DARK_THEME
+from rzgit.ui.theme.theme_manager import COLOUR_BLIND, THEME_MODE, ThemeMode
 from rzgit.ui.vscode import VSCode
 from rzgit.ui.vscode_launcher import NO_REPO
 from tests.support import (commit_file, fake_prompts, git, make_main_window, make_panel_context,
-                           make_repo, qt_app, wait_idle)
+                           make_repo, qt_app, theme_manager, wait_idle)
 
 
 def bright_share(image, step=3):
@@ -283,10 +283,11 @@ class MainWindowTests(unittest.TestCase):
                           "&Side by Side Diff", "Show &Whole File", "&Hunk Headers",
                           "&Topological Order", "", "&Theme", "", "&Reset Layout"])
 
-    def test_the_theme_menu_switches_live_and_is_remembered(self):
-        self.addCleanup(ThemeManager, self.app, LIGHT_THEME)  # leave the shared app light
+    def test_the_theme_menu_switches_live_and_sets_the_setting(self):
+        self.addCleanup(theme_manager)  # leave the shared app light
         window = self.start()
         actions = window.ctx.actions.theme_modes
+        self.assertEqual(list(actions), [ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK])
         view = next(a.menu() for a in window.menuBar().actions() if a.text() == "&View")
         theme_menu = next(a.menu() for a in view.actions() if a.text() == "&Theme")
         self.assertEqual(theme_menu.actions()[:3], list(actions.values()))
@@ -296,11 +297,12 @@ class MainWindowTests(unittest.TestCase):
         actions[ThemeMode.DARK].trigger()
         self.assertIs(window.ctx.theme.current, DARK_THEME)
         self.assertEqual(self.app.styleSheet(), DARK_THEME.stylesheet())
-        self.quit(window)
-        self.assertEqual(AppSettings(self.settings_path).theme_mode, "dark")
+        self.assertEqual(window.ctx.prefs.value(THEME_MODE), "dark")  # saved as it's chosen
+        window.ctx.prefs.set(THEME_MODE, "light")  # the Settings window, or another window's menu
+        self.assertTrue(actions[ThemeMode.LIGHT].isChecked())
 
-    def test_colour_blind_colours_switch_live_and_are_remembered(self):
-        self.addCleanup(ThemeManager, self.app, LIGHT_THEME)
+    def test_colour_blind_colours_switch_live_and_set_the_setting(self):
+        self.addCleanup(theme_manager)
         window = self.start()
         action = window.ctx.actions.colour_blind
         self.assertFalse(action.isChecked())
@@ -308,11 +310,12 @@ class MainWindowTests(unittest.TestCase):
         action.trigger()
         self.assertIs(window.ctx.theme.current, DARK_CB_THEME)
         self.assertEqual(self.app.styleSheet(), DARK_CB_THEME.stylesheet())
-        self.quit(window)
-        self.assertTrue(AppSettings(self.settings_path).colour_blind)
+        self.assertTrue(window.ctx.prefs.value(COLOUR_BLIND))
+        window.ctx.prefs.set(COLOUR_BLIND, False)
+        self.assertFalse(action.isChecked())
 
     def test_the_colour_blind_action_starts_checked_from_the_theme(self):
-        self.addCleanup(ThemeManager, self.app, LIGHT_THEME)
+        self.addCleanup(theme_manager)
         ctx = make_panel_context(self)
         ctx.theme.set_colour_blind(True)
         window = make_main_window(self, AppSettings(self.settings_path), ctx)
@@ -321,7 +324,7 @@ class MainWindowTests(unittest.TestCase):
         self.assertTrue(ctx.actions.colour_blind.isChecked())
 
     def test_every_panel_is_dark_in_the_dark_theme(self):
-        self.addCleanup(ThemeManager, self.app, LIGHT_THEME)
+        self.addCleanup(theme_manager)
         repo = make_repo(self.tmp / "repo")
         commit_file(repo, "a.txt", "one\ntwo\n", "first")
         (repo / "a.txt").write_text("one\nthree\n")

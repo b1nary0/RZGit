@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QStyle
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.column_prefs import ColumnPrefs
 from rzgit.core.commit_drafts import CommitDrafts
+from rzgit.core.preferences import Preferences
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.ui import app_windows
 from rzgit.ui.app_actions import WorktreeOp
@@ -22,10 +23,9 @@ from rzgit.ui.layout.manage_layouts_dialog import ManageLayoutsDialog
 from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.new_worktree_dialog import NewWorktree
 from rzgit.ui.worktree_dialogs import REMOVE
-from rzgit.ui.theme.app_theme import LIGHT_THEME
-from rzgit.ui.theme.theme_manager import ThemeManager, ThemeMode
+from rzgit.ui.theme.theme_manager import ThemeMode
 from tests.support import (commit_file, fake_prompts, git, make_app_windows, make_repo, qt_app,
-                           request_signals, wait_idle, wait_until)
+                           request_signals, theme_manager, wait_idle, wait_until)
 
 # A screen area wide enough that half of it is more than a window's minimum width
 # (the Controls panel's buttons need more than half of the 800 px offscreen screen).
@@ -44,7 +44,8 @@ class AppWindowsTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)  # last: after every window is gone
         self.tmp = Path(self._tmp.name).resolve()
         self.settings = AppSettings(self.tmp / "settings.ini")
-        self.theme = ThemeManager(self.app, LIGHT_THEME)
+        self.prefs = Preferences(self.settings)
+        self.theme = theme_manager(self.prefs)  # one Preferences, as app.py has
         self.drafts = CommitDrafts(self.tmp / "drafts")
         self.columns = ColumnPrefs(self.settings)
         self.recent = RecentRepos(self.settings, clock=itertools.count(1).__next__)
@@ -52,7 +53,8 @@ class AppWindowsTests(unittest.TestCase):
         self.prompts = fake_prompts()
         self.windows = make_app_windows(self.settings, self.theme, drafts=self.drafts,
                                         columns=self.columns, recent=self.recent,
-                                        layouts=self.layouts, prompts=self.prompts)
+                                        layouts=self.layouts, prompts=self.prompts,
+                                        prefs=self.prefs)
         self.addCleanup(self.close_all)
         self.one = self.repo("one")
         self.two = self.repo("two")
@@ -524,10 +526,7 @@ class AppWindowsTests(unittest.TestCase):
         a.ctx.actions.colour_blind.setChecked(True)
         self.assertEqual(self.theme.mode, ThemeMode.DARK)
         self.assertTrue(self.theme.colour_blind)
-
-        with mock.patch.object(type(b), "isActiveWindow", return_value=True):
-            b.changeEvent(QEvent(QEvent.Type.ActivationChange))
-
+        # At once, through the shared setting: no need to wait for b to be activated.
         self.assertTrue(b.ctx.actions.theme_modes[ThemeMode.DARK].isChecked())
         self.assertTrue(b.ctx.actions.colour_blind.isChecked())
         self.theme.set_colour_blind(False)
