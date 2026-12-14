@@ -628,16 +628,6 @@ def squeezed(app: App) -> list[str]:
                    for bar in pane(app.panel(panel_id)).findChildren(QScrollBar))]
 
 
-def fit(app: App, panel_id: str) -> None:
-    """Make ``panel_id``'s pane just tall enough to show all it holds, from the tallest
-    pane beside it, as a user dragging the divider would."""
-    for _ in range(40):
-        if panel_id not in squeezed(app):
-            return
-
-        grow(app, panel_id, 8)
-
-
 def shot_readme(app: App) -> None:
     """The README's pictures: a window of its own at README_SIZE, plain (no dimming or
     badges), once in Light and once in Dark, with a neutral path in the status bar."""
@@ -650,12 +640,7 @@ def shot_readme(app: App) -> None:
     app.uncommitted()
     app.select_file("README.md", FileSource.WORKTREE)
     app.panel("history").request_activation()
-
-    # Worktrees and Staged Files keep their height in the default layout, however big the
-    # window, so they're sized to their rows here (until RZG-90 makes panels fit their
-    # contents).
-    for panel_id in ("worktrees", "staged"):
-        fit(app, panel_id)
+    app.settle()  # the Sidebar's panels fit their rows (RZG-90)
 
     for mode, icons, name in ((ThemeMode.LIGHT, ICON_THEME, "readme-light"),
                               (ThemeMode.DARK, ICON_THEME_DARK, "readme-dark")):

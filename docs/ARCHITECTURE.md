@@ -294,9 +294,10 @@ lacks `panel_id` or `title`. `test_panel.py`.
 
 **What a panel asks of the layout,** which it never sees: its header text
 (`set_header`), its header menu (`set_header_actions`), "nothing to show now"
-(`set_collapsed`: its space goes to its neighbours, but it stays in the layout), and
-"bring me to the front" (`request_activation`, only in answer to the user). A panel's
-surface (background) is set by the area it is in (§6.1), never by the panel.
+(`set_collapsed`: its space goes to its neighbours, but it stays in the layout),
+"bring me to the front" (`request_activation`, only in answer to the user), and "size me
+to these rows" (`fit_to(view, placeholder)`, with `fit_changed` when they change; §6.2). A
+panel's surface (background) is set by the area it is in (§6.1), never by the panel.
 
 ### 5.2 The Panel contract
 
@@ -405,6 +406,16 @@ makes missing panels through the registry and deletes the rest. In a split each 
 a `PanelFrame` (its header and ⋯ menu); in a tab group the tab label is its header. Panels
 are moved by drag and drop, and a collapsed panel lends its space to its neighbour and gets
 it back. `test_layout_host.py`.
+- **The Sidebar fits its rows** (RZG-90): each vertical split there sizes its panes to
+  what their panels' rows need (`Panel.fit_height`: at least the header and one row, or
+  the placeholder; at most the split's height), and other panes to their `sizeHint`. The
+  pane holding the `fills` panel (Branches), else the first, takes what is left, so it
+  needs only its header and a row: when the others fit beside that, each gets its rows;
+  when not, all shrink in proportion. A tab group asks for its current tab. Refits wait
+  for a moment's changes to settle (a zero-time timer), with no animation. A split the
+  user drags is `by_hand` (`SplitNode`, saved with the layout) and keeps its sizes until
+  a new state is applied: Reset Layout or a preset. **Why the Sidebar only:** the Main
+  pane's panels are meant to be large.
 
 ### 6.3 Persistence
 

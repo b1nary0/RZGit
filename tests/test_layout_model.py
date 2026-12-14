@@ -59,6 +59,18 @@ X = PanelNode("x")  # in Controls
 
 
 class SerialisationTests(unittest.TestCase):
+    def test_by_hand_is_saved_only_when_set_and_read_only_as_true(self):
+        """RZG-90: no new format version, so layouts saved before it still load."""
+        hand = state(SplitNode(V, (A, B), sizes=(1, 2), by_hand=True))
+        data = json.loads(json.dumps(to_dict(hand)))
+        self.assertIs(data["areas"]["sidebar"]["by_hand"], True)
+        self.assertEqual(from_dict(data), hand)
+        plain = to_dict(state(SplitNode(V, (A, B))))
+        self.assertNotIn("by_hand", plain["areas"]["sidebar"])
+        self.assertFalse(from_dict(plain).tree(Area.SIDEBAR).by_hand)
+        plain["areas"]["sidebar"]["by_hand"] = "yes"
+        self.assertFalse(from_dict(plain).tree(Area.SIDEBAR).by_hand)
+
     def test_round_trip_through_json(self):
         hidden = {"c": Anchor(("a", "b"), V, True, 0.25, Area.MAIN),
                   "d": Anchor(("a",), None, False), "e": Anchor((), None, False, None, Area.MAIN)}
@@ -332,6 +344,21 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(normalize(even, KNOWN), SplitNode(H, (A, B, C), sizes=(1000, 500, 500)))
         across = SplitNode(H, (A, SplitNode(V, (B, C))))
         self.assertEqual(normalize(across, KNOWN), across)  # another orientation stays
+
+    def test_a_split_set_by_hand_stays_so_through_edits(self):
+        """RZG-90: the flag stays with the split; flattened in, it's passed on."""
+        D = PanelNode("d")
+        known = {*KNOWN, "d"}
+        by_hand = SplitNode(V, (A, B, C), sizes=(1, 2, 3), by_hand=True)
+        self.assertTrue(normalize(by_hand, known).by_hand)
+        self.assertTrue(remove_panel(by_hand, "c")[0].by_hand)
+        self.assertTrue(insert_panel(by_hand, "d", Anchor(("a",), V, False)).by_hand)
+        inner = SplitNode(V, (A, SplitNode(V, (B, C), by_hand=True)))
+        self.assertTrue(normalize(inner, known).by_hand)  # flattened into its parent
+        new = insert_panel(SplitNode(V, (A, B)), "d", Anchor(("a",), H, False))
+        self.assertFalse(new.by_hand)
+        self.assertFalse(new.children[0].by_hand)  # a split made by the insert starts fitted
+        self.assertEqual(new.children[0], SplitNode(H, (A, D)))
 
     def test_random_drags_never_nest_a_split_in_its_own_orientation(self):
         """26 of 2,000 random 4-drag sequences used to (ARCH-30)."""

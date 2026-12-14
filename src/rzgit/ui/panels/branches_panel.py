@@ -59,6 +59,7 @@ SORTS: SortOptions[Branch] = SortOptions((
 class BranchesPanel(Panel):
     panel_id = "branches"
     title = "Branches"
+    fills = True  # the Sidebar's height left over goes to it (RZG-90)
 
     _list: GroupedTree
     sort: SortMenu
@@ -88,6 +89,7 @@ class BranchesPanel(Panel):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._list)
+        self.fit_to(self._list)  # sized to its rows in the Sidebar (RZG-90)
 
         session = self.ctx.session
         session.job_applied.connect(self._on_job_applied)

@@ -5,6 +5,10 @@
 fields) and drops ``sizes`` and ``share`` that don't fit, so the splitter shares
 space evenly. Any version but ``FORMAT_VERSION`` is a ``LayoutError``: there are
 no migrations. The result isn't normalized (``layout_model.normalize``).
+
+A split's ``by_hand`` (RZG-90) is written only when set, and read as set only when
+it is ``true``. It needed no new version: this version and the ones before it
+read only the keys they know, so an older app shows the layout and fits its splits.
 """
 
 from __future__ import annotations
@@ -58,6 +62,9 @@ def _node_to_dict(node: LayoutNode) -> dict[str, Any]:
 
             if node.sizes is not None:
                 data["sizes"] = list(node.sizes)
+
+            if node.by_hand:
+                data["by_hand"] = True
 
             return data
         case TabsNode():
@@ -178,7 +185,8 @@ def _node_from_dict(data: dict[str, Any]) -> LayoutNode:
             raise LayoutError(f"unknown orientation: {data['orientation']!r}") from exc
 
         children = tuple(_children(data))
-        return SplitNode(orientation, children, valid_sizes(data.get("sizes"), len(children)))
+        return SplitNode(orientation, children, valid_sizes(data.get("sizes"), len(children)),
+                         by_hand=data.get("by_hand") is True)
 
     if kind == "tabs":
         tabs = tuple(_children(data))

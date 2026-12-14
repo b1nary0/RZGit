@@ -1,3 +1,4 @@
+import dataclasses
 import tempfile
 import unittest
 from pathlib import Path
@@ -199,6 +200,7 @@ class MainWindowTests(unittest.TestCase):
         root = self.body(window)
         root.setSizes([250, 449])
         root.widget(0).content.setSizes([150, 200])
+        self.app.processEvents()  # the Sidebar fits its rows to its new height (RZG-90)
         before = self.sizes(window)
         self.quit(window)
 
@@ -366,6 +368,12 @@ class MainWindowTests(unittest.TestCase):
         commit_file(repo, "a.txt", "1\n", "first")
         commit_file(repo, "a.txt", "2\n", "second")
         window = self.start()
+        # The swap's sizes in a split the user sized (one fitted to rows takes its
+        # rows' height instead, RZG-90: test_layout_host's FitTests).
+        state = window.layout_host.state()
+        window.layout_host.apply(dataclasses.replace(state, areas={
+            **state.areas, Area.SIDEBAR: dataclasses.replace(state.tree(Area.SIDEBAR),
+                                                            by_hand=True)}))
         window.session.open(repo)
         wait_idle(window.session)
         panels = window.layout_host.panels

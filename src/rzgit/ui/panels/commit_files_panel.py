@@ -52,6 +52,7 @@ class CommitFilesPanel(Panel):
                                   self.sort)
             self._layout.addWidget(self._list)
             self._list.ensurePolished()  # styled before its first rows (see StagedPanel)
+            self.fit_to(self._list.tree)  # sized to its rows in the Sidebar (RZG-90)
             self._list.render()
 
         self._update_header()

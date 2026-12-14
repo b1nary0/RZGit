@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QSplitter, QTabWidget
 from PySide6.QtGui import QAction
 
 from rzgit.ui.layout.area_pane import EMPTY_AREA_MIN, AreaPane
-from rzgit.ui.layout.layout_host import LayoutHost
+from rzgit.ui.layout.layout_host import LayoutHost, _wanted_height
 from rzgit.ui.layout.panel_drag import PANEL_MIME, drag_source
 from rzgit.ui.layout.layout_model import (
     Anchor,
@@ -37,7 +37,8 @@ from rzgit.ui.layout.layout_model import DropZone, panel_ids
 from rzgit.ui.layout.layout_presets import DEFAULT_LAYOUT, matching_preset
 from rzgit.ui.layout.panel_frame import PanelFrame
 from rzgit.ui.panels.history_model import SUBJECT_COLUMN
-from tests.support import commit_file, make_panel_context, make_repo, qt_app, wait_idle
+from rzgit.ui.widgets.rows_height import rows_height
+from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
 
 H, V = Orientation.HORIZONTAL, Orientation.VERTICAL
 TABS = TabsNode((PanelNode("history"), PanelNode("files")), current=1)
@@ -928,3 +929,185 @@ class TabOrderTests(unittest.TestCase):
         self.assertEqual(self.order()[0], ["history", "files"])
         self.host.show_panel("branches")
         self.assertEqual(self.order()[0], ["history", "branches", "files"])
+
+
+class FitTests(unittest.TestCase):
+    """RZG-90: the Sidebar's vertical splits are sized to their panels' rows; Branches
+    takes the rest; a split dragged by hand keeps its sizes until a new state."""
+
+    SIDEBAR = SplitNode(V, (PanelNode("branches"), PanelNode("stash"), PanelNode("files")),
+                        sizes=(100, 100, 100))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = make_repo(Path(tmp.name) / "repo")
+        commit_file(self.repo, "a.txt", "1\n", "first")
+        self.ctx = make_panel_context(self)
+        self.addCleanup(self.ctx.session.shutdown)
+        self.host = LayoutHost(self.ctx)
+        self.host.resize(800, 600)
+        self.host.show()
+        self.addCleanup(self.host.close)
+        self.ctx.session.open(self.repo)
+        wait_idle(self.ctx.session)
+
+    MAIN = SplitNode(V, (PanelNode("history"), PanelNode("diff")), sizes=(300, 300))
+
+    def apply(self, sidebar=None):
+        self.host.apply(LayoutState({Area.SIDEBAR: sidebar or self.SIDEBAR, Area.MAIN: self.MAIN},
+                                    sizes=(300, 500)))
+        self.settle()
+
+    def settle(self):
+        for _ in range(3):
+            self.app.processEvents()
+
+    def split(self, area=Area.SIDEBAR):
+        return area_content(self.host, area)
+
+    def pane(self, panel_id):
+        return self.host.panels[panel_id].parentWidget()
+
+    def change_files(self, count):
+        for i in range(count):
+            (self.repo / f"new{i}.txt").write_text("x")
+
+        self.ctx.session.refresh()
+        wait_idle(self.ctx.session)
+        self.settle()
+
+    def assertShowsAllRows(self, view):
+        self.assertEqual(view.verticalScrollBar().maximum(), 0)
+        self.assertEqual(view.viewport().height(), rows_height(view, 10_000, 0))
+
+    def test_panes_take_their_rows_and_branches_the_rest(self):
+        self.change_files(3)
+        self.apply()
+        stash, files = self.host.panels["stash"], self.host.panels["files"]
+        self.assertTrue(stash.placeholder.isVisible())  # no stashes: its placeholder, whole
+        self.assertGreaterEqual(stash.placeholder.height(), stash.placeholder.sizeHint().height())
+        self.assertEqual(stash.height(), stash.fit_height(10_000))  # and no more
+        self.assertShowsAllRows(files.file_list.tree)
+        sizes = self.split().sizes()
+        self.assertEqual(sum(sizes), sizes[0] + self.pane("stash").height()
+                         + self.pane("files").height())
+        self.assertGreater(sizes[0], max(sizes[1:]))  # Branches has what's left: the most
+
+    def test_more_rows_grow_a_pane_and_branches_gives_way(self):
+        self.change_files(1)
+        self.apply()
+        before = self.split().sizes()
+        self.change_files(5)
+        after = self.split().sizes()
+        self.assertGreater(after[2], before[2])
+        self.assertEqual(before[0] - after[0], after[2] - before[2])
+        self.assertShowsAllRows(self.host.panels["files"].file_list.tree)
+
+    def test_a_long_branch_list_scrolls_and_squeezes_no_one(self):
+        """Branches takes what is left, so it needs only its header and a row: eighty
+        branches scroll in it, and Unstaged Files still shows all its rows."""
+        for i in range(80):
+            git(self.repo, "branch", f"topic/b{i:02}")
+
+        self.change_files(4)
+        self.apply()
+        branches = self.host.panels["branches"].item_view
+        self.assertGreater(branches.verticalScrollBar().maximum(), 0)
+        self.assertShowsAllRows(self.host.panels["files"].file_list.tree)
+
+    def test_a_pane_asks_for_no_less_than_its_minimum(self):
+        """Else the splitter would make it its minimum anyway, taking the difference
+        from the others' rows."""
+        self.apply()
+        stash = self.host.panels["stash"]
+        stash.setMinimumHeight(stash.fit_height(10_000) + 150)
+        pane = self.pane("stash")
+        self.assertEqual(_wanted_height(pane, 10_000), pane.minimumSizeHint().height())
+
+    def test_too_many_rows_shrink_every_pane_in_proportion(self):
+        self.change_files(60)
+        self.apply()
+        sizes = self.split().sizes()
+        total = sum(sizes)
+        self.assertGreater(self.host.panels["files"].file_list.tree.verticalScrollBar().maximum(), 0)
+        self.assertLess(sizes[2], total)  # asked for all of it, shares it
+        self.assertTrue(all(s > 0 for s in sizes))
+
+    def test_a_tab_group_fits_its_current_tab(self):
+        self.change_files(8)
+        self.apply(SplitNode(V, (PanelNode("branches"),
+                                 TabsNode((PanelNode("stash"), PanelNode("files")), current=1))))
+        tabs = self.split().widget(1)
+        with_files = self.split().sizes()[1]
+        self.assertShowsAllRows(self.host.panels["files"].file_list.tree)
+        tabs.setCurrentIndex(0)  # Stash: its placeholder, shorter than eight rows
+        self.settle()
+        self.assertLess(self.split().sizes()[1], with_files)
+
+    def test_the_rest_goes_to_branches_wherever_it_is(self):
+        self.change_files(2)
+        self.apply(SplitNode(V, (PanelNode("stash"), PanelNode("files"), PanelNode("branches"))))
+        sizes = self.split().sizes()
+        self.assertGreater(sizes[2], max(sizes[:2]))
+        self.assertShowsAllRows(self.host.panels["files"].file_list.tree)
+
+    def test_panes_shown_again_after_a_commit_are_fitted_again(self):
+        """Back from a selected commit, Unstaged Files' rows are the same: only the
+        collapse tells the split to fit it again."""
+        self.change_files(4)
+        self.apply(SplitNode(V, (PanelNode("branches"), PanelNode("files"),
+                                 PanelNode("commit_files"))))
+        files = self.host.panels["files"].file_list.tree
+        self.assertShowsAllRows(files)
+        self.ctx.selection.commit = self.ctx.session.history[0]
+        wait_idle(self.ctx.session)
+        self.settle()
+        self.assertTrue(self.host.panels["files"].collapsed)
+        self.ctx.selection.commit = None
+        self.settle()
+        self.assertFalse(self.host.panels["files"].collapsed)
+        self.assertShowsAllRows(files)
+
+    def test_the_main_pane_is_not_fitted(self):
+        self.apply()
+        self.assertEqual(self.split(Area.MAIN).sizes()[0], self.split(Area.MAIN).sizes()[1])
+
+    def drag_handle(self, split, index, by):
+        handle = split.handle(index)
+        start = handle.rect().center()
+
+        for kind, pos, buttons in ((QEvent.Type.MouseButtonPress, start, Qt.MouseButton.LeftButton),
+                                   (QEvent.Type.MouseMove, start + by, Qt.MouseButton.LeftButton),
+                                   (QEvent.Type.MouseButtonRelease, start + by,
+                                    Qt.MouseButton.NoButton)):
+            QApplication.sendEvent(handle, QMouseEvent(
+                kind, QPointF(pos), QPointF(handle.mapToGlobal(pos)), Qt.MouseButton.LeftButton,
+                buttons, Qt.KeyboardModifier.NoModifier))
+
+        self.settle()
+
+    def test_a_dragged_split_keeps_its_sizes_until_a_new_layout(self):
+        self.apply()
+        self.drag_handle(self.split(), 2, QPoint(0, -40))  # Files taller by hand
+        dragged = self.split().sizes()
+        state = self.host.state()
+        self.assertTrue(state.tree(Area.SIDEBAR).by_hand)  # saved with the layout
+        self.change_files(5)
+        self.assertEqual(self.split().sizes(), dragged)  # new rows don't refit it
+        self.host.apply(state)  # as a restart restores it
+        self.settle()
+        self.assertTrue(self.host.state().tree(Area.SIDEBAR).by_hand)
+        self.host.apply(DEFAULT_LAYOUT)  # Reset Layout
+        self.settle()
+        self.assertFalse(self.host.state().tree(Area.SIDEBAR).by_hand)
+
+    def test_a_split_saved_by_hand_keeps_its_sizes(self):
+        self.apply(dataclasses.replace(self.SIDEBAR, sizes=(100, 300, 200), by_hand=True))
+        a, b, c = self.split().sizes()
+        self.assertLess(a, c)  # not Branches with the most: the saved proportions
+        self.assertLess(c, b)

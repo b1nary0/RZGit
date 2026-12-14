@@ -154,6 +154,7 @@ class StashPanel(Panel):
         layout.addLayout(bar)
         layout.addWidget(self._tree, 1)
         layout.addWidget(self._placeholder, 1)
+        self.fit_to(self._tree, self._placeholder)  # sized to its rows in the Sidebar (RZG-90)
 
         self._muted = QColor(self.ctx.theme.current.colors.text_muted)
         self._ages = QTimer(self)

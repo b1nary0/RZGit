@@ -37,6 +37,7 @@ class FilesPanel(Panel):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._list)
+        self.fit_to(self._list.tree)  # sized to its rows in the Sidebar (RZG-90)
         self._list.count_changed.connect(self._on_count)
         self._list.render()
         self.ctx.selection.commit_changed.connect(self._update_collapsed)

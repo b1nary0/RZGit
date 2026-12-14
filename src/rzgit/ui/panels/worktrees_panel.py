@@ -182,6 +182,7 @@ class WorktreesPanel(Panel):
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(0)
         self._layout.addWidget(self._placeholder, 1)
+        self.fit_to(None, self._placeholder)  # the list comes later (RZG-90)
 
         # The header menu (spec §5.1). Enter in the list opens too.
         self.open_action = QAction("&Open", self)
@@ -245,6 +246,7 @@ class WorktreesPanel(Panel):
         tree.customContextMenuRequested.connect(self._show_menu)
         tree.addAction(self.open_action)
         self._layout.insertWidget(0, tree, 1)
+        self.fit_to(tree, self._placeholder)
         return tree
 
     @property

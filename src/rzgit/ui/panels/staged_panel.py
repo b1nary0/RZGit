@@ -52,6 +52,7 @@ class StagedPanel(Panel):
             # Styled before its first rows: a tree made after the window was
             # shown would size them before the stylesheet's row padding applies.
             self._list.ensurePolished()
+            self.fit_to(self._list.tree)  # sized to its rows in the Sidebar (RZG-90)
             self._list.count_changed.connect(self._on_count)
             self._list.render()
 

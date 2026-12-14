@@ -18,6 +18,10 @@ What a panel asks of the layout, which it never sees:
   size. Hiding is the user's choice (§6.6) and wins over it.
 - ``request_activation()``: raise its tab, only in answer to the user (the Diff
   panel when another file is selected), never on a refresh.
+- ``fit_to(view, placeholder)``: in the Sidebar, size its pane to show the view's
+  rows, or the placeholder while that is shown instead (RZG-90). ``fit_changed``
+  tells the layout when the rows change; ``fills`` (Branches) takes the height left
+  over. A panel that doesn't call it is sized to its ``sizeHint``.
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ from typing import Any, ClassVar
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QTreeView, QWidget
 
 from rzgit.core.column_prefs import ColumnPrefs
 from rzgit.core.commit_drafts import CommitDrafts
@@ -45,6 +49,7 @@ from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Surface, set_surface
 from rzgit.ui.widgets.message_box import Prompts
+from rzgit.ui.widgets.rows_height import one_row, rows_height
 from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.vscode import VSCode
 
@@ -94,11 +99,13 @@ class Panel(QWidget):
     fixed_height: ClassVar[bool] = False  # True: its pane in a vertical split can't be resized
     always_shown: ClassVar[bool] = False  # True: the layout never leaves it out (§6.6)
     movable: ClassVar[bool] = True  # False: can't be dragged, isn't a drop target (§6.2)
+    fills: ClassVar[bool] = False  # True: in a split fitted to rows, its pane takes the rest
 
     header_changed = Signal(str)
     activate_requested = Signal()  # "bring me to the front": the layout raises my tab
     collapsed_changed = Signal(bool)  # "nothing to show now": the layout lends my space out
     header_actions_changed = Signal()  # the header menu's actions changed (spec §5.1)
+    fit_changed = Signal()  # the rows of fit_to's view changed: the layout may refit (RZG-90)
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -118,6 +125,8 @@ class Panel(QWidget):
         self._header = self.title
         self._collapsed = False
         self._header_actions: tuple[QAction, ...] = ()
+        self._fit_view: QTreeView | None = None
+        self._fit_placeholder: QWidget | None = None
         set_surface(self, Surface.CONTENT)  # until the layout places it (§6.1)
         self._setup()
         self.apply_theme(ctx.theme.current)
@@ -170,6 +179,40 @@ class Panel(QWidget):
 
         self._collapsed = collapsed
         self.collapsed_changed.emit(collapsed)
+
+    # ---- fitting the rows (RZG-90) -------------------------------------------
+
+    def fit_to(self, view: QTreeView | None, placeholder: QWidget | None = None) -> None:
+        """Ask for the height that shows ``view``'s rows, or ``placeholder`` while it
+        is shown instead; ``fit_changed`` fires when the rows change. Call it again
+        for a view made later (None: none yet, only the placeholder)."""
+        self._fit_view, self._fit_placeholder = view, placeholder
+
+        if view is not None:
+            model = view.model()
+
+            for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset,
+                           model.layoutChanged, view.expanded, view.collapsed):
+                signal.connect(self.fit_changed)
+
+        self.fit_changed.emit()
+
+    def fit_height(self, limit: int) -> int | None:
+        """The height that shows every row of ``fit_to``'s view (at least one), or its
+        placeholder; rows are counted up to ``limit``. None if it isn't fitted."""
+        view, placeholder = self._fit_view, self._fit_placeholder
+
+        if view is not None and not view.isHidden():  # all but the viewport stays as it is
+            empty = one_row(view, self.ctx.theme.current.metrics)
+            return self.height() - view.viewport().height() + rows_height(view, limit, empty)
+
+        if placeholder is not None and not placeholder.isHidden():
+            width = placeholder.width()
+            need = placeholder.heightForWidth(width) if placeholder.hasHeightForWidth() else -1
+            need = need if need > 0 else placeholder.sizeHint().height()
+            return self.height() - placeholder.height() + need
+
+        return None
 
     # ---- the header menu (spec §5.1) ----------------------------------------
 

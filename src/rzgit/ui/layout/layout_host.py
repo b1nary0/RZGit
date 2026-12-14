@@ -16,6 +16,18 @@ ones shown, in proportion, and the rest keep theirs, so Commit Files lands
 exactly where the working tree's panels were. A stand-in has no size of its
 own, and ``state()`` reads a swap as swapped back.
 
+**Fitting** (RZG-90): each vertical split in the Sidebar sizes its panes to their
+rows: a pane asks for what its panel's ``fit_height`` needs (its header and one row
+at least, up to the split's height), or for its ``sizeHint`` if the panel doesn't
+fit to rows (Commit, a nested split). The pane holding a ``fills`` panel
+(Branches), else the first, takes what is left: when the others fit beside its
+header and first row, each gets what it asks and it the rest; when not, all shrink
+in proportion, the filler from its header and first row.
+A tab group asks for its current tab. Refits wait for the rows to settle (one
+zero-time timer for every change of a moment): the rows, the current tab, a
+collapse or the split's height changed. A split the user drags is ``by_hand``
+until a new state is applied (Reset Layout, a preset), and isn't fitted.
+
 **Dragging** is ``panel_drag.PanelDrag``'s; the tabs are ``panel_tabs.PanelTabs``.
 """
 
@@ -26,7 +38,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from PySide6.QtCore import (
-    QPoint, QRect, Qt, QTimer, Signal, Slot,
+    QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal, Slot,
 )
 from PySide6.QtWidgets import (
     QSplitter,
@@ -50,7 +62,7 @@ from rzgit.ui.layout.layout_model import (
 from rzgit.ui.layout.area_pane import AREA_SURFACES, AreaPane
 from rzgit.ui.layout.panel_drag import PanelDrag
 from rzgit.ui.layout.panel_tabs import PanelTabs
-from rzgit.ui.layout.split_sizes import lend, shares
+from rzgit.ui.layout.split_sizes import fitted, lend, shares
 from rzgit.ui.layout.layout_presets import default_anchor
 from rzgit.ui.layout.panel_frame import PanelFrame
 from rzgit.ui.panels.panel import Panel, PanelContext
@@ -94,6 +106,14 @@ class LayoutHost(QWidget):
         self._collapse_timer.setSingleShot(True)
         self._collapse_timer.setInterval(0)
         self._collapse_timer.timeout.connect(self._apply_collapses)
+        # The Sidebar's vertical splitters, fitted to their panels' rows unless the user
+        # dragged them (RZG-90); fits wait for a moment's changes to settle.
+        self._fitted: list[QSplitter] = []
+        self._by_hand: set[QSplitter] = set()
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.setInterval(0)
+        self._fit_timer.timeout.connect(self._fit_all)
         # Panes shown in place of others by a swap, and the panes they replace.
         self._stand_ins: set[str] = set()
         self._swapped_out: set[str] = set()
@@ -160,8 +180,10 @@ class LayoutHost(QWidget):
 
         self._state, self._containers = state, {}
         self._stand_ins, self._swapped_out = set(), set()
+        self._fitted, self._by_hand = [], set()
         self._root = self._build_areas(state)
         self._layout.addWidget(self._root)
+        self._fit_timer.start()
         self.layout_changed.emit()
 
     # ---- drag and drop (§6.2): panel_drag.py ---------------------------------
@@ -213,7 +235,8 @@ class LayoutHost(QWidget):
                     splitter = next(containers)
                     children = tuple(read(c) for c in node.children)
                     return dataclasses.replace(
-                        node, children=children, sizes=self._sizes(splitter)
+                        node, children=children, sizes=self._sizes(splitter),
+                        by_hand=splitter in self._by_hand,
                     )
                 case TabsNode():
                     tabs = next(containers)
@@ -304,6 +327,9 @@ class LayoutHost(QWidget):
                 for panel, collapsed in panels:
                     self._collapse_one(splitter, panel, collapsed)
 
+        if changes:
+            self._fit_timer.start()  # the panes shown now ask for their rows
+
     def _swap(self, splitter: QSplitter, hiding: list[Panel], showing: list[Panel]) -> bool:
         """Give the space of ``hiding`` to ``showing``, in proportion to their sizes
         when they collapsed; the other panes keep theirs. False if nothing is freed."""
@@ -366,6 +392,59 @@ class LayoutHost(QWidget):
         if new is not None and sum(sizes) > 0:
             splitter.setSizes(new)
 
+    # ---- fitting the Sidebar to its rows (RZG-90) -------------------------
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Resize and watched in self._fitted:
+            self._fit_timer.start()  # a new height to share out
+
+        return super().eventFilter(watched, event)
+
+    @Slot()
+    def _on_split_dragged(self) -> None:
+        splitter = self.sender()
+
+        if isinstance(splitter, QSplitter):
+            self._by_hand.add(splitter)  # its sizes are the user's from now on
+
+    @Slot()
+    def _schedule_fit(self) -> None:
+        self._fit_timer.start()
+
+    def _fit_all(self) -> None:
+        for splitter in self._fitted:
+            if splitter not in self._by_hand and splitter.isVisible():
+                self._fit(splitter)
+
+    def _fit(self, splitter: QSplitter) -> None:
+        splitter.refresh()  # panes shown or hidden this moment have their places
+        sizes = splitter.sizes()
+        total = sum(sizes)
+        wants: list[int | None] = []
+        filler = None
+
+        for i in range(splitter.count()):
+            pane = splitter.widget(i)
+
+            if pane is None or pane.isHidden():
+                wants.append(None)
+                continue
+
+            if filler is None and _fills(pane):
+                filler = i
+
+            wants.append(_wanted_height(pane, total))
+
+        least = 1
+
+        if filler is not None and (pane := splitter.widget(filler)) is not None:
+            least = _wanted_height(pane, 1)  # its header and its first row: it takes the rest
+
+        new = fitted(total, wants, filler, least)
+
+        if total > 0 and new != sizes:
+            splitter.setSizes(new)
+
     # ---- building --------------------------------------------------------
 
     def _place_collapsed(self, splitter: QSplitter, sizes: list[int] | None) -> None:
@@ -409,6 +488,7 @@ class LayoutHost(QWidget):
         if panel is None:
             panel = self._panels[panel_id] = panel_type(panel_id)(self._ctx)
             panel.collapsed_changed.connect(self._on_collapsed)
+            panel.fit_changed.connect(self._schedule_fit)
 
         set_surface(panel, AREA_SURFACES[area])  # repolished if it changed area
         return panel
@@ -469,6 +549,14 @@ class LayoutHost(QWidget):
                 if node.orientation is Orientation.VERTICAL:
                     _fix_heights(splitter)
 
+                    if area is Area.SIDEBAR:  # fitted to its panels' rows (RZG-90)
+                        self._fitted.append(splitter)
+                        splitter.installEventFilter(self)
+                        splitter.splitterMoved.connect(self._on_split_dragged)
+
+                        if node.by_hand:
+                            self._by_hand.add(splitter)
+
                 return splitter
             case TabsNode():
                 tabs = PanelTabs()
@@ -477,6 +565,7 @@ class LayoutHost(QWidget):
                     tabs.tabBar().installEventFilter(self._drag)
 
                 tabs.tabBar().tabMoved.connect(self._on_tab_moved)
+                tabs.currentChanged.connect(self._schedule_fit)  # it asks for its current tab
                 self._containers[area].append(tabs)
 
                 for child in node.children:
@@ -490,6 +579,33 @@ class LayoutHost(QWidget):
                 return tabs
 
         raise TypeError(f"not a layout node: {node!r}")
+
+
+def _fills(pane: QWidget) -> bool:
+    """A pane holding a ``fills`` panel (Branches): in a pane or one of a group's tabs."""
+    if isinstance(pane, PanelFrame):
+        return pane.panel.fills
+    if isinstance(pane, QTabWidget):
+        return any(isinstance(w := pane.widget(i), Panel) and w.fills
+                   for i in range(pane.count()))
+
+    return False
+
+
+def _wanted_height(pane: QWidget, limit: int) -> int:
+    """The height ``pane`` asks for in a fitted split: what its panel's rows need (the
+    current tab's, in a group), with the pane's own parts; else its ``sizeHint``. Never
+    below its ``minimumSizeHint``: the splitter wouldn't make it smaller, and would take
+    the difference from the others' rows."""
+    panel = pane.panel if isinstance(pane, PanelFrame) else (
+        pane.currentWidget() if isinstance(pane, QTabWidget) else None)
+
+    if isinstance(panel, Panel) and (rows := panel.fit_height(limit)) is not None:
+        wanted = pane.height() - panel.height() + rows
+    else:
+        wanted = pane.sizeHint().height()
+
+    return max(wanted, pane.minimumSizeHint().height())
 
 
 def _fixed_height(widget: QWidget) -> bool:

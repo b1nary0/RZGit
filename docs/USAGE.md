@@ -108,6 +108,13 @@ something is staged. Worktrees appears when the repository has a second worktree
 you select a commit in History, Commit Files takes the place of Unstaged Files, Staged
 Files and Commit, and the three come back when you select Uncommitted changes again.
 
+**Panels sized to fit.** In the Sidebar, each panel is as tall as its list needs: a
+Stashes panel with two stashes is two rows tall, and an empty one shows just its
+message. Branches takes the height that is left. When the lists need more than the
+Sidebar has, every panel shrinks in proportion and scrolls. The sizes follow as the
+lists change. Drag the line between two Sidebar panels to size them yourself: that
+column then keeps your sizes, also after a restart, until **View → Reset Layout**.
+
 **A panel's menu.** A panel's title bar has a **⋯** button on its right with that panel's
 own commands, such as its sort order. When a panel is a tab, right-click the tab to get
 the same menu.

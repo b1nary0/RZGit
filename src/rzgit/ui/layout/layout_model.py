@@ -18,6 +18,10 @@ something), keeping ``current`` on the same panel, and flattens a split into a
 parent of the same orientation, its share divided as it was (RZG-152); removing
 a panel does the same. A panel in two areas keeps its first place.
 
+**Set by hand** (RZG-90): a split whose sizes the user dragged has ``by_hand``, so
+the Sidebar stops fitting it to its panels' rows until the layout is reset. Edits
+of the split keep the flag; a split flattened into another one passes it on.
+
 **Moving:** ``drop_zone`` is the nearest edge within the outer quarter, else the
 centre (a tab); ``move_panel`` removes the panel (its neighbours take back its
 space) and inserts it beside the target with half its space. Dropping on itself
@@ -71,6 +75,7 @@ class SplitNode:
     orientation: Orientation
     children: tuple[LayoutNode, ...]
     sizes: tuple[int, ...] | None = None  # one per child; None = share evenly
+    by_hand: bool = False  # the user dragged its sizes: they aren't fitted (RZG-90)
 
 
 @dataclass(frozen=True)
@@ -303,7 +308,8 @@ def _normalize(node: LayoutNode, known: frozenset[str], seen: set[str]) -> Layou
                 return kids[0] if kids else None
 
             sizes = node.sizes if len(kids) == len(node.children) else None
-            return _flattened(node.orientation, kids, valid_sizes(sizes, len(kids)))
+            return _flattened(node.orientation, kids, valid_sizes(sizes, len(kids)),
+                              node.by_hand)
         case TabsNode():
             current_id = (
                 node.children[node.current].panel_id
@@ -328,11 +334,12 @@ _EVEN = 1000  # a child's share where a split has no sizes, to divide among its 
 
 
 def _flattened(orientation: Orientation, kids: tuple[LayoutNode, ...],
-               sizes: tuple[int, ...] | None) -> SplitNode:
+               sizes: tuple[int, ...] | None, by_hand: bool = False) -> SplitNode:
     """A split of ``kids``, each child split of the same orientation replaced by its
-    children, which divide its share as they did. ``sizes``: the kids'; None if even."""
+    children, which divide its share as they did. ``sizes``: the kids'; None if even.
+    Set by hand if it was, or a split flattened into it was."""
     if not any(isinstance(k, SplitNode) and k.orientation is orientation for k in kids):
-        return SplitNode(orientation, kids, sizes)
+        return SplitNode(orientation, kids, sizes, by_hand)
 
     children: list[LayoutNode] = []
     shares: list[int] = []
@@ -343,6 +350,7 @@ def _flattened(orientation: Orientation, kids: tuple[LayoutNode, ...],
             shares.append(share)
             continue
 
+        by_hand = by_hand or kid.by_hand
         weights = kid.sizes or (1,) * len(kid.children)
         total = sum(weights)
         parts = [share * w // total if total else share // len(weights) for w in weights]
@@ -350,7 +358,7 @@ def _flattened(orientation: Orientation, kids: tuple[LayoutNode, ...],
         children.extend(kid.children)
         shares.extend(parts)
 
-    return SplitNode(orientation, tuple(children), tuple(shares))
+    return SplitNode(orientation, tuple(children), tuple(shares), by_hand)
 
 
 def valid_sizes(sizes: Any, count: int) -> tuple[int, ...] | None:
@@ -420,7 +428,7 @@ def _without(node: LayoutNode, panel_id: str) -> LayoutNode | None:
 
             sizes = tuple(node.sizes[i] for _, i in kept) if node.sizes is not None else None
             # A child that collapsed into a split of this orientation joins this one.
-            return _flattened(node.orientation, tuple(k for k, _ in kept), sizes)
+            return _flattened(node.orientation, tuple(k for k, _ in kept), sizes, node.by_hand)
         case TabsNode():
             ids = [t.panel_id for t in node.children]
 
@@ -579,7 +587,7 @@ def _insert(
             rest[i] -= mine
             sizes = (*rest[:at], mine, *rest[at:])
 
-        return _replace(root, path[:-1], SplitNode(orientation, children, sizes))
+        return _replace(root, path[:-1], SplitNode(orientation, children, sizes, parent.by_hand))
 
     mine = round(1000 * share)
 
