@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from rzgit.core.git_commands import CommandKind, GitCommand
 from rzgit.core.refresh import Refresh
 from rzgit.git.git_models import FileStatus, LastCommit
+from rzgit.ui.display_text import count_phrase
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.style_roles import Role, set_role
 
@@ -261,7 +262,7 @@ class CommitPanel(Panel):
             elif not self._summary.text().strip():
                 text = TYPE_MESSAGE
             elif staged:
-                text = f"Amend with {staged} File{'s' if staged != 1 else ''}"
+                text = f"Amend with {count_phrase(staged, 'File', 'Files')}"
             else:
                 text = AMEND_ALONE
         elif not staged:
@@ -269,7 +270,7 @@ class CommitPanel(Panel):
         elif not self._summary.text().strip():
             text = TYPE_MESSAGE
         else:
-            text = f"Commit {staged} File{'s' if staged != 1 else ''}"
+            text = f"Commit {count_phrase(staged, 'File', 'Files')}"
 
         self._button.setText(text)
         self._button.setEnabled(self.ctx.actions.commit.isEnabled())

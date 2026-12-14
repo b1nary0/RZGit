@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QWidget
 
-from rzgit.git.git_models import LastCommit
+from rzgit.git.git_models import LastCommit, short_sha
 from rzgit.ui.widgets.message_box import Prompts
 
 
@@ -19,6 +19,6 @@ def confirm_pushed_amend(prompts: Prompts, last: LastCommit, parent: QWidget) ->
         return True
 
     return prompts.confirm(
-        parent, "Amend", f"Amend {last.sha[:8]}, a pushed commit?",
+        parent, "Amend", f"Amend {short_sha(last.sha)}, a pushed commit?",
         "It is already on a remote branch. Amending replaces it here only: the remote "
         "keeps the old commit, so pushing this branch will need a force push.", yes="Amend")

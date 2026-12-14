@@ -22,20 +22,17 @@ status still arrive meanwhile, and show when the filter goes.
 
 from __future__ import annotations
 
-from datetime import datetime
 from enum import Enum
 import re
-from types import MappingProxyType
 
-from PySide6.QtCore import (QAbstractTableModel, QDate, QDateTime, QLocale, QModelIndex,
-                            QPersistentModelIndex, Qt, QTime)
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtGui import QBrush, QColor, QFont
 
 from rzgit.core.commit_graph import CommitGraph, GraphRow
 from rzgit.core.commit_index import CommitIndex, is_append, is_prepend
-from rzgit.core.preferences import Setting, declare
 from rzgit.core.ref_labels import RefLabel, row_tooltip
 from rzgit.git.git_models import Commit
+from rzgit.ui.display_text import ISO, format_date, full_date
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.plain_text import plain_tip
 
@@ -54,24 +51,6 @@ class Change(Enum):
     RESET = "reset"  # anything else
 _ROOT = QModelIndex()  # an invalid index: the table's root, Qt's default parent
 
-# The Date column's format, a setting (spec §8.2): the commit's own time, as before.
-ISO, ISO_SECONDS, LOCALE = "iso", "iso_seconds", "locale"
-DATE_FORMAT = declare(Setting(
-    "history/date_format", ISO, "Date format", page="History",
-    choices=((ISO, "2026-11-17 14:05"), (ISO_SECONDS, "2026-11-17 14:05:09"),
-             (LOCALE, "The locale's short format")),
-    help="How the History panel's Date column shows a commit's date."))
-_STRFTIME = MappingProxyType({ISO: "%Y-%m-%d %H:%M", ISO_SECONDS: "%Y-%m-%d %H:%M:%S"})
-
-
-def format_date(date: datetime, date_format: str) -> str:
-    """``date`` in ``date_format`` (one of ``DATE_FORMAT``'s choices)."""
-    if date_format == LOCALE:
-        when = QDateTime(QDate(date.year, date.month, date.day),
-                         QTime(date.hour, date.minute, date.second))
-        return QLocale().toString(when, QLocale.FormatType.ShortFormat)
-
-    return date.strftime(_STRFTIME.get(date_format, _STRFTIME[ISO]))
 _STYLE_ROLES = (Qt.ItemDataRole.ForegroundRole, Qt.ItemDataRole.FontRole,
                 Qt.ItemDataRole.BackgroundRole)
 
@@ -365,6 +344,8 @@ class HistoryModel(QAbstractTableModel):
             return self._mono
         if role == Qt.ItemDataRole.ToolTipRole and col == HASH_COLUMN:
             return self._commits[row - self._offset].sha
+        if role == Qt.ItemDataRole.ToolTipRole and col == DATE_COLUMN:
+            return full_date(self._commits[row - self._offset].date)  # with its offset
 
         if role == Qt.ItemDataRole.ToolTipRole and col == GRAPH_COLUMN:
             labels = self.ref_labels(row)

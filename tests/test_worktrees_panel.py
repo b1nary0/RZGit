@@ -46,7 +46,8 @@ class TextTests(unittest.TestCase):
         self.assertEqual(branch_text(WT), "feature")
         self.assertEqual(branch_text(dataclasses.replace(WT, branch=None)),
                          "detached at 01234567")
-        self.assertEqual(branch_text(Worktree("/x/new", None, None)), "(no commits)")
+        self.assertEqual(branch_text(dataclasses.replace(WT, head=None)), "feature (no commits)")
+        self.assertEqual(branch_text(Worktree("/x/new", None, None)), "detached HEAD")  # not read
 
     def test_state(self):
         self.assertEqual(state_text(WT, None), "…")

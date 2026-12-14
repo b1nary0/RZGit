@@ -11,6 +11,7 @@ from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import FileSource
 from rzgit.git.git_models import FileDiff
 from rzgit.ui.app_actions import AppActions
+from rzgit.ui.display_text import count_phrase
 from rzgit.ui.widgets.message_box import Prompts
 
 _LISTED = 10  # files named in the discard confirmation
@@ -38,7 +39,7 @@ class DiscardDialogs(QObject):
             self._session.discard_lines(diff, lines)
 
     def confirm_discard_lines(self, path: str, count: int) -> bool:
-        lines = "1 changed line" if count == 1 else f"{count:,} changed lines"
+        lines = count_phrase(count, "changed line", "changed lines")
         return self._prompts.confirm(
             self._window, "Discard Lines", f"Discard {lines} of {path}?",
             "They are removed from the file in the working tree. This can't be undone.",
@@ -50,7 +51,7 @@ class DiscardDialogs(QObject):
         if len(paths) > _LISTED:
             shown += f"\n… and {len(paths) - _LISTED:,} more"
 
-        files = "1 file" if len(paths) == 1 else f"{len(paths):,} files"
+        files = count_phrase(len(paths), "file", "files")
         return self._prompts.confirm(
             self._window, "Discard Changes", f"Discard the unstaged changes to {files}?",
             f"{shown}\n\nThis can't be undone. Staged changes are kept, and new "

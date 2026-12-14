@@ -1,11 +1,13 @@
+import dataclasses
 import unittest
 
-from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt
 from PySide6.QtTest import QSignalSpy, QTest
 
 from rzgit.ui.widgets import find_bar
 from rzgit.ui.widgets.find_bar import FindBar
 from rzgit.core.find_query import FindOptions, FindQuery
+from rzgit.ui.theme.app_theme import LIGHT_THEME
 from tests.support import qt_app
 
 
@@ -18,12 +20,21 @@ class FindBarTests(unittest.TestCase):
 
     def setUp(self):
         self.options = FindOptions()
-        self.bar = FindBar(self.options)
+        self.bar = FindBar(self.options, LIGHT_THEME)
         self.addCleanup(self.bar.deleteLater)
 
     @classmethod
     def tearDownClass(cls):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    def test_the_theme_metrics_set_its_margins_and_buttons(self):
+        metrics = dataclasses.replace(LIGHT_THEME.metrics, bar_margins=(1, 2, 3, 4), icon_size=20)
+        bar = FindBar(self.options, dataclasses.replace(LIGHT_THEME, metrics=metrics))
+        self.addCleanup(bar.deleteLater)
+        m = bar.layout().contentsMargins()
+        self.assertEqual((m.left(), m.top(), m.right(), m.bottom()), (1, 2, 3, 4))
+        self.assertTrue(bar.case.autoRaise())
+        self.assertEqual(bar.case.iconSize(), QSize(20, 20))
 
     def test_the_query_follows_the_field_and_the_toggles(self):
         self.bar.field.setText("x")
@@ -102,7 +113,7 @@ class FindBarTests(unittest.TestCase):
     def test_the_toggles_are_kept_for_the_next_bar(self):
         self.bar.case.setChecked(True)
         self.bar.keep.setChecked(True)
-        other = FindBar(self.options)
+        other = FindBar(self.options, LIGHT_THEME)
         self.addCleanup(other.deleteLater)
         self.assertTrue(other.case.isChecked())
         self.assertTrue(other.keep.isChecked())
@@ -110,7 +121,7 @@ class FindBarTests(unittest.TestCase):
 
     def test_without_keep_and_with_a_message(self):
         """History's bar (RZG-88): no Keep toggle, and a count of its own."""
-        bar = FindBar(self.options, keep=False)
+        bar = FindBar(self.options, LIGHT_THEME, keep=False)
         self.addCleanup(bar.deleteLater)
         bar.show()
         self.assertFalse(bar.keep.isVisible())

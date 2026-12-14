@@ -29,12 +29,13 @@ from rzgit.core.trust_gate import TrustGate
 from rzgit.core.worktree_reader import WorktreeReader
 from rzgit.git.repo import GitError, canonical_path
 from rzgit.ui.app_actions import AppActions
+from rzgit.ui.bring_to_front import bring_to_front
 from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.main_window import MainWindow
 from rzgit.core.find_query import FindOptions
 from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.save_dialog import SaveDialog
-from rzgit.ui.settings_window import SettingsWindow, show_window
+from rzgit.ui.settings_window import SettingsWindow
 from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.trust_dialog import TrustDialog
 from rzgit.ui.vscode import VSCode
@@ -123,7 +124,7 @@ class AppWindows(QObject):
             return None
 
         if (window := self.window_for(repo.root)) is not None:
-            window.bring_to_front()
+            bring_to_front(window)
             return window
 
         window = self.new_window(from_window=from_window)
@@ -177,7 +178,7 @@ class AppWindows(QObject):
             self._settings_window = SettingsWindow(self._prefs, self._theme,
                                                    prompts=self._prompts)
 
-        show_window(self._settings_window)
+        bring_to_front(self._settings_window)
 
     @property
     def settings_window(self) -> SettingsWindow | None:

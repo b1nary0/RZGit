@@ -9,6 +9,7 @@ raises), and declare the attributes ``_setup`` makes in the class body.
 What a panel asks of the layout, which it never sees:
 - ``set_header(text)``: its header or tab label; kept, so a frame built later
   shows the latest one. Normal case (SectionHeader shows it in capitals).
+  ``set_count(n)`` sets it to the title and how many rows it lists.
 - ``set_header_actions(actions)``: its commands for the panel as a whole, shown
   as the header's **⋯** menu in a split and the tab's menu in a tab group. The
   panel owns them and their enabled state; Sort By goes last.
@@ -142,6 +143,11 @@ class Panel(QWidget):
 
         self._header = text
         self.header_changed.emit(text)
+
+    def set_count(self, n: int) -> None:
+        """The header as the title and how many rows the panel lists: "Stashes (1,234)";
+        the title alone for none."""
+        self.set_header(f"{self.title} ({n:,})" if n else self.title)
 
     def request_activation(self) -> None:
         """Ask the layout to show this panel: in tabs, its tab becomes current.

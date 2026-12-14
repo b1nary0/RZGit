@@ -27,7 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from rzgit.git.git_models import Commit, CommitDetails, Stash
+from rzgit.git.git_models import Commit, CommitDetails, Stash, short_sha
+from rzgit.ui.display_text import DATE_FORMAT, format_date, full_date
 from rzgit.ui.panels.commit_message_text import reflow
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
@@ -46,25 +47,13 @@ COPY_MESSAGE = "Copy Message (Git Format)"  # not the reflowed text: git's own l
 SELECT_ALL = "Select All"
 _SELECTABLE = (Qt.TextInteractionFlag.TextSelectableByMouse
                | Qt.TextInteractionFlag.TextSelectableByKeyboard)
-_SHORT = 8  # as Commit.short_sha
 WIDE = 700  # px: wider than this, Details is a column beside the message (RZG-65)
 DETAILS_WIDTH = 320  # px: that column's width
 MESSAGE_CHARS = 100  # the summary and body are at most this many average characters wide
 
 
-def format_date(date: datetime) -> str:
-    """Local time, to the minute: ``2026-11-16 21:50``."""
-    return date.astimezone().strftime("%Y-%m-%d %H:%M")
-
-
-def full_date(date: datetime) -> str:
-    """The time as git has it, with its offset: ``2026-11-16 21:50:03 +01:00``."""
-    text = date.strftime("%Y-%m-%d %H:%M:%S %z")  # ... +0100
-    return f"{text[:-2]}:{text[-2:]}"
-
-
-def _person(name: str, email: str, date: datetime) -> str:
-    return f"{name} <{email}>\n{format_date(date)}"
+def _person(name: str, email: str, date: datetime, date_format: str) -> str:
+    return f"{name} <{email}>\n{format_date(date, date_format)}"
 
 
 class CommitDetailsPanel(Panel):
@@ -107,6 +96,7 @@ class CommitDetailsPanel(Panel):
         self.ctx.selection.commit_changed.connect(self._on_commit)
         self.ctx.viewer.commit_details_changed.connect(self._render)
         self.ctx.session.history_changed.connect(self._render)  # which parents are links
+        self.ctx.prefs.changed.connect(self._on_pref_changed)
         self._on_commit(self.ctx.selection.commit)
 
     # ---- state ----------------------------------------------------------------
@@ -119,6 +109,10 @@ class CommitDetailsPanel(Panel):
 
         self._render()
         self.set_collapsed(commit is None)
+
+    def _on_pref_changed(self, key: str, _value: object) -> None:
+        if key == DATE_FORMAT.key:
+            self._render()
 
     def details(self) -> CommitDetails | None:
         """The selected commit's details, once they've arrived."""
@@ -363,6 +357,7 @@ class CommitDetailsPanel(Panel):
         stash = isinstance(commit, Stash)
         self._parents_name.setText(BASED_ON if stash else PARENTS)
         details = self.details()
+        date_format = self.ctx.prefs.value(DATE_FORMAT)
 
         if details is None:  # on its way: what History already knows
             self._summary.setText(commit.subject)
@@ -372,7 +367,7 @@ class CommitDetailsPanel(Panel):
             self._sha.setToolTip(plain_tip(commit.sha))
             self._set_parents(())
             self._set_row(self._refs_name, self._refs, "")
-            self._author.setText(f"{commit.author}\n{format_date(commit.date)}")
+            self._author.setText(f"{commit.author}\n{format_date(commit.date, date_format)}")
             self._author.setToolTip(plain_tip(full_date(commit.date)))
             self._set_row(self._committer_name, self._committer, "")
             return
@@ -384,12 +379,13 @@ class CommitDetailsPanel(Panel):
         self._sha.setToolTip(plain_tip(details.sha))
         self._set_parents(details.parents[:1] if stash else details.parents)
         self._set_row(self._refs_name, self._refs, ", ".join(details.refs))
-        self._author.setText(_person(details.author, details.author_email, details.author_date))
+        self._author.setText(_person(details.author, details.author_email, details.author_date,
+                                   date_format))
         self._author.setToolTip(plain_tip(full_date(details.author_date)))
         same = ((details.committer, details.committer_email, details.committer_date)
                 == (details.author, details.author_email, details.author_date))
         committer = "" if same else _person(details.committer, details.committer_email,
-                                            details.committer_date)
+                                            details.committer_date, date_format)
         self._set_row(self._committer_name, self._committer, committer)
         self._committer.setToolTip(plain_tip("" if same else full_date(details.committer_date)))
 
@@ -411,7 +407,7 @@ class CommitDetailsPanel(Panel):
             label.setFont(self.ctx.theme.current.mono_font())
             label.setProperty("sha", sha)
             label.setToolTip(plain_tip(sha))
-            short = escape(sha[:_SHORT])
+            short = escape(short_sha(sha))
 
             if self._loaded(sha) is not None:
                 label.setTextFormat(Qt.TextFormat.RichText)
@@ -421,7 +417,7 @@ class CommitDetailsPanel(Panel):
                 label.linkActivated.connect(self.select_parent)
             else:
                 label.setTextFormat(Qt.TextFormat.PlainText)
-                label.setText(sha[:_SHORT])
+                label.setText(short_sha(sha))
                 label.setTextInteractionFlags(_SELECTABLE)
 
             label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)

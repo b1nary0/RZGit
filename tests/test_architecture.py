@@ -21,7 +21,8 @@ DOC = SRC.parent.parent / "docs" / "ARCHITECTURE.md"
 # must be here (spec §2), and §2's diagram must list the same order.
 TOP_LAYERS = ("git", "core", "ui", "app")
 UI_LAYERS: tuple[str | tuple[str, ...], ...] = (
-    "theme", "app_icon", "widgets", "save_dialog", "trust_dialog", "settings_window",
+    "theme", "app_icon", ("display_text", "bring_to_front"), "widgets", "save_dialog",
+    "trust_dialog", "settings_window",
     "detached_launcher",
     ("vscode_launcher", "vscode_extension_installer", "vscode_definition", "vscode",
      "terminal_launcher"),

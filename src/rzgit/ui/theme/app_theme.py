@@ -194,6 +194,9 @@ class ThemeMetrics:
     ref_label_padding: int = 5  # left and right of a label's text
     ref_label_gap: int = 3  # between labels, and before the first
     ref_label_radius: float = 3
+    icon_size: int = 16  # a flat tool button's icon (set_flat)
+    tree_indent: int = 10  # px per level: rows under a heading, a folder's files
+    bar_margins: tuple[int, int, int, int] = (8, 2, 4, 2)  # a panel's thin bar: Diff's path, Find
 
 
 @dataclass(frozen=True)

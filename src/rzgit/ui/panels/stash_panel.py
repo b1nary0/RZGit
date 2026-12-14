@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from rzgit.core.sort_options import GroupOption, SortOption, SortOptions
 from rzgit.git.git_models import Commit, Stash
+from rzgit.ui.display_text import DATE_FORMAT, count_phrase, format_date
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.panels.ref_menus import RefMenus
 from rzgit.ui.theme.app_theme import AppTheme
@@ -70,8 +71,7 @@ def age(date: datetime, now: datetime | None = None) -> str:
 
     for size, unit in ((365, "year"), (30, "month"), (7, "week"), (1, "day")):
         if days >= size:
-            count = days // size
-            return f"{count} {unit}" + ("" if count == 1 else "s")
+            return count_phrase(days // size, unit, f"{unit}s")
 
     raise AssertionError("unreachable")
 
@@ -162,11 +162,16 @@ class StashPanel(Panel):
         self._ages.start()
 
         self.ctx.session.stashes_changed.connect(self._render)
+        self.ctx.prefs.changed.connect(self._on_pref_changed)
         self.ctx.session.repo_changed.connect(lambda _repo: self._tree.clear_folded())
         self.ctx.selection.commit_changed.connect(self._follow_selection)
         self._render()
 
     # ---- rendering --------------------------------------------------------
+
+    def _on_pref_changed(self, key: str, _value: object) -> None:
+        if key == DATE_FORMAT.key:  # the tooltips' dates
+            self._render()
 
     def _render(self, _value: object = None) -> None:
         stashes = self.ctx.session.stashes
@@ -182,12 +187,12 @@ class StashPanel(Panel):
         self._fit_columns()
         self._tree.setVisible(bool(stashes))
         self._placeholder.setVisible(not stashes)
-        self.set_header(f"{self.title} ({len(stashes):,})" if stashes else self.title)
+        self.set_count(len(stashes))
 
     def _item(self, stash: Stash) -> QTreeWidgetItem:
         item = QTreeWidgetItem([stash.message, stash.branch, age(stash.date)])
         item.setData(0, _SHA, stash.sha)
-        made = stash.date.astimezone().strftime("%Y-%m-%d %H:%M")
+        made = format_date(stash.date, self.ctx.prefs.value(DATE_FORMAT))
         tip = f"{stash.message}\n\n{stash.ref} · {made}"
 
         for column in range(len(COLUMNS)):

@@ -5,12 +5,14 @@ it's given."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QKeyEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidget
 
 from rzgit.core.find_query import FindOptions, FindQuery
+from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
+from rzgit.ui.widgets.flat_button import set_flat
 from rzgit.ui.widgets.plain_text import plain_tip
 
 SEARCH_DELAY_MS = 100  # after the last keystroke
@@ -24,13 +26,16 @@ class FindBar(QWidget):
     previous_requested = Signal()
     closed = Signal()
 
-    def __init__(self, options: FindOptions, parent: QWidget | None = None, keep: bool = True):
+    def __init__(self, options: FindOptions, theme: AppTheme, parent: QWidget | None = None,
+                 keep: bool = True):
         """``options``: the app's toggles (``ctx.find``), which the bar starts from
-        and keeps up to date. Without ``keep``, the bar has no Keep toggle (History's)."""
+        and keeps up to date. ``theme``: its margins and buttons' metrics. Without
+        ``keep``, the bar has no Keep toggle (History's)."""
         super().__init__(parent)
         self._options = options
+        self._metrics = theme.metrics
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 2, 4, 2)
+        layout.setContentsMargins(*self._metrics.bar_margins)
         layout.setSpacing(2)
         self.field = QLineEdit()
         self.field.setPlaceholderText("Find")
@@ -167,8 +172,7 @@ class FindBar(QWidget):
         button.setToolTip(plain_tip(tooltip))
         button.setCheckable(True)
         button.setChecked(checked)
-        button.setAutoRaise(True)
-        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        set_flat(button, self._metrics)
         return button
 
     def _button(self, icon: str, text: str, tooltip: str) -> QToolButton:
@@ -176,7 +180,5 @@ class FindBar(QWidget):
         button.setIcon(QIcon.fromTheme(icon))
         button.setText(text)
         button.setToolTip(plain_tip(tooltip))
-        button.setAutoRaise(True)
-        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        button.setIconSize(QSize(16, 16))
+        set_flat(button, self._metrics)
         return button

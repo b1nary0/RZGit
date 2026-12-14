@@ -21,16 +21,18 @@ from PySide6.QtWidgets import (
 
 from rzgit.core.remote_branch import remote_branches
 from rzgit.ui.app_actions import BranchOp, upstream_count
+from rzgit.ui.display_text import head_label
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.panels.ref_menus import RefMenus
+from rzgit.ui.theme.app_theme import ThemeMetrics
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.context_menu import menu_text
+from rzgit.ui.widgets.flat_button import set_flat
 from rzgit.ui.widgets.plain_text import plain_tip
 
 FILTER_AT = 15  # more branches (local and remote) than this: a filter box on top of the menu
 LABEL_WIDTH = 360  # px; a longer label is cut short in the middle
 MIN_LABEL_WIDTH = 60  # px: in a narrow window, the label gives up width down to this
-SHA_LENGTH = 8
 COUNT_GAP = 4  # px between Pull's or Push's text and its count
 NO_REPO = "No repository"
 
@@ -79,11 +81,13 @@ class ControlsPanel(Panel):
         layout.setSpacing(2)
         actions = self.ctx.actions
 
-        for action in (actions.open_repo, actions.refresh, actions.fetch):
-            layout.addWidget(_button(action))
+        metrics = self.ctx.theme.current.metrics
 
-        layout.addWidget(_CountButton(actions.pull, Role.UPSTREAM_BEHIND))
-        layout.addWidget(_CountButton(actions.push, Role.UPSTREAM_AHEAD))
+        for action in (actions.open_repo, actions.refresh, actions.fetch):
+            layout.addWidget(_button(action, metrics))
+
+        layout.addWidget(_CountButton(actions.pull, Role.UPSTREAM_BEHIND, metrics))
+        layout.addWidget(_CountButton(actions.push, Role.UPSTREAM_AHEAD, metrics))
         layout.addStretch(1)
 
         self._branch = _BranchButton()
@@ -149,7 +153,7 @@ class ControlsPanel(Panel):
 
         if not branches and session.head:
             # Fresh repo: the branch is in HEAD but has no ref yet.
-            fresh = menu.addAction(menu_text(f"{session.head} (no commits)"))
+            fresh = menu.addAction(menu_text(head_label(session.head, None)))
             fresh.setCheckable(True)
             fresh.setChecked(True)
             fresh.setEnabled(False)
@@ -198,9 +202,9 @@ class _CountButton(QToolButton):
     With a count, the button is wider by the label and draws its icon and text where
     it would without one; the background still fills the whole button."""
 
-    def __init__(self, action: QAction, role: Role) -> None:
+    def __init__(self, action: QAction, role: Role, metrics: ThemeMetrics) -> None:
         super().__init__()
-        _set_up(self, action)
+        _set_up(self, action, metrics)
         self.count = QLabel(self)
         set_role(self.count, role)
         # A click or hover on the count is the button's.
@@ -354,26 +358,17 @@ class _BranchButton(QToolButton):
 
 def _branch_label(has_repo: bool, head: str | None, head_sha: str | None) -> str:
     """The branch button's label: the branch, a detached HEAD, or a fresh repo's branch."""
-    if not has_repo:
-        return NO_REPO
-    if head is not None:
-        return head if head_sha is not None else f"{head} (no commits)"
-    if head_sha is not None:
-        return f"detached at {head_sha[:SHA_LENGTH]}"
-
-    return "detached HEAD"  # not loaded yet, or a repo git can't read HEAD of
+    return head_label(head, head_sha) if has_repo else NO_REPO
 
 
-def _button(action: QAction) -> QToolButton:
+def _button(action: QAction, metrics: ThemeMetrics) -> QToolButton:
     """A button like a toolbar's: flat, no keyboard focus, the action's icon text."""
     button = QToolButton()
-    _set_up(button, action)
+    _set_up(button, action, metrics)
     return button
 
 
-def _set_up(button: QToolButton, action: QAction) -> None:
+def _set_up(button: QToolButton, action: QAction, metrics: ThemeMetrics) -> None:
     button.setDefaultAction(action)
-    button.setAutoRaise(True)
-    button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    button.setIconSize(QSize(16, 16))
+    set_flat(button, metrics)
     button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonFollowStyle)

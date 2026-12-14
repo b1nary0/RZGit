@@ -241,7 +241,7 @@ class OpeningTests(unittest.TestCase):
     def test_one_window_for_the_app_closed_with_the_last_main_window(self):
         one, two = self.windows.new_window(), self.windows.new_window()
 
-        with mock.patch("rzgit.ui.app_windows.show_window") as show:
+        with mock.patch("rzgit.ui.app_windows.bring_to_front") as show:
             one.ctx.actions.settings.trigger()
             first = self.windows.settings_window
             two.ctx.actions.settings.trigger()

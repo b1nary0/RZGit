@@ -56,7 +56,7 @@ class StagedPanel(Panel):
             self._list.render()
 
     def _on_count(self, count: int) -> None:
-        self.set_header(f"{self.title} ({count})" if count else self.title)
+        self.set_count(count)
         self._update_collapsed()
 
     def _update_collapsed(self, *_args: object) -> None:

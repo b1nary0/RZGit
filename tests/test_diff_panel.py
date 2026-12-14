@@ -62,6 +62,11 @@ class DiffPanelTests(unittest.TestCase):
         self.panel = self.make_panel()
         self.panel.resize(600, 300)
 
+    def test_the_bar_has_the_theme_margins(self):
+        m = self.panel.layout().itemAt(0).layout().contentsMargins()
+        self.assertEqual((m.left(), m.top(), m.right(), m.bottom()),
+                         self.ctx.theme.current.metrics.bar_margins)
+
     def make_panel(self):
         panel = DiffPanel(self.ctx)
         # Live widgets make every later stylesheet change slower: delete them.

@@ -15,6 +15,7 @@ from rzgit.core.refresh import Refresh
 from rzgit.core.sort_options import GroupOption, SortOption, SortOptions
 from rzgit.git.git_models import Branch
 from rzgit.ui.app_actions import BranchOp
+from rzgit.ui.display_text import head_label
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.panels.ref_menus import RefMenus
 from rzgit.ui.theme.app_theme import AppTheme
@@ -40,7 +41,7 @@ def prefix(branch: Branch) -> str:
 
 
 def _detached_text(sha: str) -> str:
-    return f"HEAD (detached at {sha[:8]})"
+    return f"HEAD ({head_label(None, sha)})"
 
 
 # Sort By (spec §5.4): git's order is by name. Group By: prefix or merged. The
@@ -114,7 +115,7 @@ class BranchesPanel(Panel):
         sha = self.ctx.session.head_sha
         detached = [bold(QTreeWidgetItem([_detached_text(sha)]))] if head is None and sha else []
         # A fresh repo: the branch exists in HEAD but has no ref yet.
-        unborn = [QTreeWidgetItem([f"{head} (no commits)"])] if not branches and head else []
+        unborn = [QTreeWidgetItem([head_label(head, None)])] if not branches and head else []
         top, groups = self.sort.arrange(branches)
         blocked = self._list.blockSignals(True)
 

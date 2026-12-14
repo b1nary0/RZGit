@@ -34,8 +34,8 @@ holds it; a rule with no test says so.
   ↑
  core/  application state. QtCore only (QObject, Signal). No widgets.
   ↑
- ui/    widgets. theme/ → app_icon → widgets/ → save_dialog → trust_dialog → settings_window
-        → detached_launcher
+ ui/    widgets. theme/ → app_icon → (display_text, bring_to_front) → widgets/ → save_dialog
+        → trust_dialog → settings_window → detached_launcher
         → (vscode_launcher, vscode_extension_installer, vscode_definition, vscode,
            terminal_launcher)
         → app_actions → panels/ → layout/
@@ -689,7 +689,12 @@ Each convention says whether a test holds it.
   Not tested.
 - **User-visible text** lives in the panel, action or dialog that shows it. A command's
   error or notice may be written where it's raised (`git/`, `core/`), where the failure is
-  understood, until i18n is planned. Not tested.
+  understood, until i18n is planned. The small pieces that several places show have one
+  home each, so their wording can't drift: a panel's count through `Panel.set_count`, "n
+  things" through `count_phrase`, the head through `head_label`, dates through
+  `format_date` and `full_date` (all in `ui/display_text.py`), a short SHA through
+  `short_sha` (`git/git_models.py`), and raising a window through `bring_to_front`. Not
+  tested.
 - **Blank lines around control structures:** a blank line marks where one step of a
   function ends and the next begins.
   - An `if`, `for`, `while`, `with`, `try` or `match`, taken whole with its other parts,

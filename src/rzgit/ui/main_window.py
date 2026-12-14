@@ -32,6 +32,7 @@ from rzgit.git.git_models import Commit
 from rzgit.git.repo import GitError, Repo
 from rzgit.ui.app_actions import ViewToggles
 from rzgit.ui.branch_dialogs import BranchDialogs
+from rzgit.ui.bring_to_front import bring_to_front
 from rzgit.ui.commit_window import CommitWindow
 from rzgit.ui.discard_dialogs import DiscardDialogs
 from rzgit.ui.layout.layout_host import LayoutHost
@@ -47,7 +48,6 @@ from rzgit.ui.panels.worktrees_panel import WorktreesPanel
 from rzgit.ui.pull_dialogs import PullDialogs
 from rzgit.ui.push_dialogs import PushDialogs
 from rzgit.ui.recent_repos_menu import RecentReposMenu
-from rzgit.ui.settings_window import show_window
 from rzgit.ui.stash_dialogs import StashDialogs
 from rzgit.ui.trust_dialog import TrustDialog
 from rzgit.ui.theme.theme_manager import COLOUR_BLIND, THEME_MODE
@@ -232,14 +232,6 @@ class MainWindow(QMainWindow):
         if (repo := self.session.repo) is not None:
             self.ctx.recent.touch(repo)
 
-    def bring_to_front(self) -> None:
-        if self.isMinimized():
-            self.showNormal()
-
-        self.show()
-        self.raise_()
-        self.activateWindow()
-
     def open_last_repo(self) -> None:
         """Reopen the last repository, quietly: if it's gone, say so in the status bar
         and keep the setting (its drive may be back next time; spec §6.3). If the user
@@ -284,7 +276,7 @@ class MainWindow(QMainWindow):
         other = self.windows.window_for(repo.root)
 
         if other is not None and other is not self:
-            other.bring_to_front()
+            bring_to_front(other)
             return True
 
         return self.session.open(repo)
@@ -321,7 +313,7 @@ class MainWindow(QMainWindow):
             self._commit_windows[commit.sha] = window
             window.closed.connect(lambda sha=commit.sha: self._commit_windows.pop(sha, None))
 
-        show_window(window)
+        bring_to_front(window)
         return window
 
     def close_commit_windows(self) -> None:

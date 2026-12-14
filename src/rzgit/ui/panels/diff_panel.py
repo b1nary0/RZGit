@@ -26,7 +26,7 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from types import MappingProxyType
 
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -46,7 +46,7 @@ from rzgit.core.diff_patch import Line, all_lines, can_patch, copy_patch, hunk_l
 from rzgit.core.diff_request import DIFF_MAX_BYTES, DIFF_MAX_LINES, GIT_CONTEXT
 from rzgit.core.preferences import Setting, declare
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.git.git_models import FileDiff, LineKind
+from rzgit.git.git_models import FileDiff, LineKind, short_sha
 from rzgit.ui.panels.diff_rows import (
     FOLD_KEEP,
     FOLD_MIN_LINES,
@@ -61,8 +61,9 @@ from rzgit.ui.panels.diff_rows import (
 from rzgit.ui.panels.diff_view import TAB_WIDTH, DiffView, Numbers, Place
 from rzgit.ui.panels.diff_find import DiffFind
 from rzgit.ui.widgets.find_bar import FindBar
+from rzgit.ui.widgets.flat_button import set_flat
 from rzgit.ui.panels.panel import Panel
-from rzgit.ui.theme.app_theme import AppTheme
+from rzgit.ui.theme.app_theme import AppTheme, ThemeMetrics
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.context_menu import show_menu
 from rzgit.ui.widgets.plain_text import plain_label, plain_tip
@@ -153,7 +154,7 @@ class DiffPanel(Panel):
         self._message_page = self._build_message()
         self._stack.addWidget(self._message_page)
         layout.addWidget(self._stack, 1)
-        self.find_bar = FindBar(self.ctx.find)
+        self.find_bar = FindBar(self.ctx.find, self.ctx.theme.current)
         self.find_bar.hide()
         self.diff_find = DiffFind(self.find_bar, lambda: self.shown_views, self._built_views,
                                   self._unfold)
@@ -200,7 +201,7 @@ class DiffPanel(Panel):
 
     def _build_bar(self) -> QHBoxLayout:
         bar = QHBoxLayout()
-        bar.setContentsMargins(8, 2, 4, 2)
+        bar.setContentsMargins(*self.ctx.theme.current.metrics.bar_margins)
         self._path = plain_label()  # a file name can be anything (spec §8)
         self._path.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -210,7 +211,7 @@ class DiffPanel(Panel):
         self._hint.hide()
         bar.addWidget(self._hint)
         actions = self.ctx.actions
-        self._headers = _tool_button()
+        self._headers = _tool_button(self.ctx.theme.current.metrics)
         self._headers.setIcon(QIcon.fromTheme("view-list-text"))
         self._headers.setText("Hunk Headers")
         self._headers.setToolTip("Hunk headers in the whole file")
@@ -222,7 +223,7 @@ class DiffPanel(Panel):
         bar.addWidget(self._headers)
 
         for action in (actions.whole_file_diff, actions.side_by_side_diff):
-            toggle = _tool_button()
+            toggle = _tool_button(self.ctx.theme.current.metrics)
             toggle.setDefaultAction(action)
             bar.addWidget(toggle)
 
@@ -812,15 +813,13 @@ def _describe(file: FileSelection, diff: FileDiff | None) -> str:
     if diff is not None and diff.old_path and diff.old_path != path:
         path = f"{diff.old_path} → {path}"
 
-    source = _SOURCES.get(file.source) or (file.commit or "")[:8]
+    source = _SOURCES.get(file.source) or short_sha(file.commit or "")
     return f"{path}  ·  {source}"
 
 
-def _tool_button() -> QToolButton:
+def _tool_button(metrics: ThemeMetrics) -> QToolButton:
     button = QToolButton()
-    button.setAutoRaise(True)
-    button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    button.setIconSize(QSize(16, 16))
+    set_flat(button, metrics)
     button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonFollowStyle)
     # Without an icon theme the button shows its text: let it be cut short then,
     # so the bar never makes the panel wider than its icons would.

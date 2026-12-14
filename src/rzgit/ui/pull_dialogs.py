@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QWidget
 from rzgit.core.git_commands import GitCommand, PullDiverged, PullMode, pull_stash_message
 from rzgit.core.repo_session import RepoSession
 from rzgit.ui.app_actions import AppActions
+from rzgit.ui.display_text import count_phrase
 from rzgit.ui.widgets.message_box import ButtonRole, Prompts
 
 STASH, WITH_CHANGES = "Stash and Pull", "Pull with Changes"
@@ -38,7 +39,7 @@ class PullDialogs(QObject):
             return
 
         branch = session.head
-        files = "1 changed file" if changes == 1 else f"{changes:,} changed files"
+        files = count_phrase(changes, "changed file", "changed files")
         choice = self._prompts.ask(
             self._window, "Pull", f"Pull into {branch} with uncommitted changes?",
             f"There {'is' if changes == 1 else 'are'} {files}. {STASH} puts them in a stash "
@@ -60,10 +61,12 @@ class PullDialogs(QObject):
 
         current = next((b for b in session.branches if b.name == branch), None)
         upstream = current.upstream if current is not None and current.upstream else "its upstream"
+        ahead = count_phrase(diverged.ahead, "commit", "commits")
+        behind = count_phrase(diverged.behind, "commit", "commits")
         choice = self._prompts.ask(
             self._window, "Pull", f"{branch} and {upstream} have diverged.",
-            f"{branch} has {_commits(diverged.ahead)} that {upstream} doesn't, and {upstream} "
-            f"has {_commits(diverged.behind)} that {branch} doesn't. {REBASE} replays the "
+            f"{branch} has {ahead} that {upstream} doesn't, and {upstream} "
+            f"has {behind} that {branch} doesn't. {REBASE} replays the "
             f"commits of {branch} on top of {upstream}, so their hashes change; {MERGE} "
             "joins them with a merge commit. If there are conflicts, it is aborted and "
             "nothing changes.",
@@ -73,7 +76,3 @@ class PullDialogs(QObject):
         if choice in (REBASE, MERGE):
             session.pull_integrate(PullMode.REBASE if choice == REBASE else PullMode.MERGE,
                                    stash=command.stash)
-
-
-def _commits(n: int) -> str:
-    return "1 commit" if n == 1 else f"{n:,} commits"

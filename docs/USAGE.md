@@ -242,8 +242,9 @@ repository opens quickly. The status bar shows the total number of commits.
 list. If new commits arrive while you are scrolled down, it says how many, for example
 "↑ 3 new commits". Click it, or press Ctrl+Home, to go back to the top.
 
-**Dates** follow the *Date format* setting described in
-[Settings and themes](#settings-and-themes).
+**Dates** are in your local time, in the *Date format* setting described in
+[Settings and themes](#settings-and-themes). Point at a date to see the time as it was
+recorded, with its time zone offset.
 
 **Finding commits.** Press Ctrl+F in History to open the find bar (1) at its bottom.
 
@@ -477,7 +478,9 @@ When you select a commit in History (1), two more panels appear.
 
 **Commit Details** (2), at the bottom of the main pane, shows the commit's summary and
 message, and a **Details** section with its **SHA**, **Parents**, **Refs**, **Author** and,
-when it differs, **Committer**. The **Copy** button beside the SHA copies the full hash.
+when it differs, **Committer**, with their dates in your local time and the *Date format*
+setting's format. Point at a date to see it with its time zone offset. The **Copy** button
+beside the SHA copies the full hash.
 The message is rejoined into paragraphs that fit the panel: lines the author wrapped by
 hand are joined, while lists, indented lines and trailers such as `Co-Authored-By:` keep
 their own lines. For a stash, **Based on** takes the place of Parents: the commit the stash
@@ -661,7 +664,8 @@ needs a restart.
   opens, the **Tab width**, the length above which RZGit asks before showing a diff, and
   the **Context lines above and below a change** (3 by default).
 - **History:** the **Date format**, which is either the ISO format with or without
-  seconds, or your locale's short format.
+  seconds, or your locale's short format. It applies to the dates in History, Commit
+  Details and the Stashes panel's tooltips, which are all in your local time.
 - **Tools:** the **Terminal command** that Open Terminal starts, and the **VS Code
   command** that Open with VS Code starts (`code` when empty; for example `codium`, or
   `flatpak run com.visualstudio.code`). **VS Code extension: Install…** installs the

@@ -11,6 +11,7 @@ from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QEnterEvent, QMouseEvent, QPainter, QPaintEvent
 from PySide6.QtWidgets import QApplication, QWidget
 
+from rzgit.ui.display_text import count_phrase
 from rzgit.ui.theme.app_theme import ThemeColors
 from rzgit.ui.widgets.plain_text import plain_tip
 
@@ -26,7 +27,7 @@ def label(new_commits: int) -> str:
     if new_commits <= 0:
         return "↑ Back to top"
 
-    return f"↑ {new_commits} new commit{'' if new_commits == 1 else 's'}"
+    return f"↑ {count_phrase(new_commits, 'new commit', 'new commits')}"
 
 
 def animations_enabled() -> bool:

@@ -1,4 +1,6 @@
 import itertools
+from collections.abc import Iterator
+from contextlib import contextmanager
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,6 +32,16 @@ from tests.support import (commit_file, fake_prompts, git, make_app_windows, mak
 # A screen area wide enough that half of it is more than a window's minimum width
 # (the Controls panel's buttons need more than half of the 800 px offscreen screen).
 WIDE_AREA = QRect(0, 0, 1600, 1000)
+
+
+@contextmanager
+def raised_windows() -> Iterator[mock.Mock]:
+    """bring_to_front, recorded instead of run, wherever the windows call it."""
+    front = mock.Mock()
+
+    with (mock.patch("rzgit.ui.app_windows.bring_to_front", front),
+          mock.patch("rzgit.ui.main_window.bring_to_front", front)):
+        yield front
 
 
 class AppWindowsTests(unittest.TestCase):
@@ -175,11 +187,11 @@ class AppWindowsTests(unittest.TestCase):
         wait_idle(other.session)
         self.assertEqual(window.ctx.recent.repositories(), (self.one, self.two))
 
-        with mock.patch.object(other, "bring_to_front") as raised:
+        with raised_windows() as raised:
             self.recent_item(window, "one", "Open in &New Window").trigger()
             self.recent_item(window, "one", "Open in &Current Window").trigger()
 
-        self.assertEqual(raised.call_count, 2)
+        self.assertEqual(raised.call_args_list, [mock.call(other)] * 2)
         self.assertEqual(len(self.windows.windows()), 2)
         self.assertEqual(window.session.repo.root, self.two)  # unchanged
 
@@ -244,10 +256,10 @@ class AppWindowsTests(unittest.TestCase):
         git(self.one, "worktree", "add", "-q", "-b", "linked", str(linked))
         window, other = self.open(self.one), self.open(linked)
 
-        with mock.patch.object(other, "bring_to_front") as raised:
+        with raised_windows() as raised:
             window.ctx.actions.request_open_worktree_here(str(linked))
 
-        raised.assert_called_once_with()
+        raised.assert_called_once_with(other)
         self.assertEqual(window.session.repo.root, self.one.resolve())  # unchanged
         other.close()
         window.ctx.actions.request_open_worktree_here(str(linked))
@@ -295,10 +307,10 @@ class AppWindowsTests(unittest.TestCase):
         (self.one / "sub").mkdir()
 
         for path in (self.one, self.tmp / "link", self.one / "sub"):
-            with mock.patch.object(type(a), "bring_to_front") as front:
+            with raised_windows() as front:
                 self.assertIs(self.windows.open(path), a)
 
-            front.assert_called_once()
+            front.assert_called_once_with(a)
 
         self.assertEqual(self.windows.windows(), (a,))
 
@@ -314,7 +326,7 @@ class AppWindowsTests(unittest.TestCase):
     def test_file_open_of_a_repository_shown_elsewhere_raises_that_window(self):
         a, b = self.open(self.one), self.open(self.two)
 
-        with mock.patch.object(type(a), "bring_to_front", autospec=True) as front:
+        with raised_windows() as front:
             self.assertTrue(a.open_repo(self.two))
 
         front.assert_called_once_with(b)
@@ -394,10 +406,10 @@ class AppWindowsTests(unittest.TestCase):
     def test_open_in_new_window_raises_the_window_already_showing_it(self):
         a, b = self.open(self.one), self.open(self.two)
 
-        with mock.patch.object(type(a), "bring_to_front") as bring:
+        with raised_windows() as bring:
             self.choose_in_new_window(b, self.one)
 
-        bring.assert_called_once_with()
+        bring.assert_called_once_with(a)
         self.assertEqual(len(self.windows.windows()), 2)
         self.assertEqual(b.session.repo.root, self.two)
 

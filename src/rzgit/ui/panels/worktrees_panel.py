@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from rzgit.core.sort_options import SortOption, SortOptions
 from rzgit.git.git_models import Worktree, WorktreeState
 from rzgit.ui.app_actions import WorktreeOp
+from rzgit.ui.display_text import count_phrase, head_label
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
@@ -65,12 +66,7 @@ def short_path(path: str, home: str | None = None) -> str:
 
 
 def branch_text(worktree: Worktree) -> str:
-    if worktree.branch is not None:
-        return worktree.branch
-    if worktree.head is None:
-        return "(no commits)"
-
-    return f"detached at {worktree.head[:8]}"
+    return head_label(worktree.branch, worktree.head)
 
 
 def state_text(worktree: Worktree, state: WorktreeState | None) -> str:
@@ -82,7 +78,7 @@ def state_text(worktree: Worktree, state: WorktreeState | None) -> str:
     elif state.changed == 0:
         text = "clean"
     else:
-        text = f"{state.changed:,} changed file" + ("" if state.changed == 1 else "s")
+        text = count_phrase(state.changed, "changed file", "changed files")
 
     return text + (" · locked" if worktree.locked else "")
 
@@ -259,7 +255,7 @@ class WorktreesPanel(Panel):
         worktrees = self.worktrees
         error = self.ctx.worktrees.error
         self._placeholder.setText(CANT_LIST.format(error=error) if error else NO_WORKTREES)
-        self.set_header(f"{self.title} ({len(worktrees):,})" if worktrees else self.title)
+        self.set_count(len(worktrees))
         self.set_collapsed(len(worktrees) <= 1 and not error)  # nothing to choose from
         tree = self._tree
 

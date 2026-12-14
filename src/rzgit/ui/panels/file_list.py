@@ -79,7 +79,6 @@ STATUS_LETTERS = MappingProxyType({"M": "M", "A": "A", "D": "D", "R": "R", "C": 
 COLUMNS = ("Name", "Status")  # the column labels (spec §5.2)
 _STATUS_COLUMN = 1
 _FOLDER = Qt.ItemDataRole.UserRole + 1  # the folder path of a folder row
-_INDENT = 10  # px per tree level
 
 Row = tuple[FileStatus, str]  # a file row: its status and code (see rows_for())
 
@@ -336,7 +335,7 @@ class FileList(QWidget):
         try:
             self._tree.guide_color = QColor(theme.colors.tree_guide)
             self._tree.guides_from = 0 if groups is None else 1
-            self._tree.setIndentation(_INDENT if nested else 0)
+            self._tree.setIndentation(theme.metrics.tree_indent if nested else 0)
             # In a tree layout each group has a folder tree of its own.
             self._tree.fill(top, groups, items_of, decorated=nested, expand_all=nested)
             self._note_rows(file_of)

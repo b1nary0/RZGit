@@ -15,6 +15,7 @@ from rzgit.core.git_commands import stash_message
 from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.repo_session import RepoSession
 from rzgit.ui.app_actions import AppActions, BranchOp
+from rzgit.ui.display_text import count_phrase
 from rzgit.ui.widgets.message_box import ButtonRole, Prompts
 
 STASH, BRING = "Stash and Switch", "Bring Changes"
@@ -69,7 +70,7 @@ class BranchDialogs(QObject):
 
             return None
 
-        files = "1 changed file" if changes == 1 else f"{changes:,} changed files"
+        files = count_phrase(changes, "changed file", "changed files")
         choice = self._prompts.ask(
             self._window, "Switch Branch", text,
             (f"{info}\n\n" if info else "")

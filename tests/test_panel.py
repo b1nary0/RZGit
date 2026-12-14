@@ -106,6 +106,10 @@ class PanelTests(unittest.TestCase):
         panel.set_header("Branches (2)")
         self.assertEqual(panel.header, "Branches (2)")
         self.assertEqual(rec.events, [("header_changed", "Branches (2)")])
+        panel.set_count(1234)
+        self.assertEqual(panel.header, "Branches (1,234)")
+        panel.set_count(0)
+        self.assertEqual(panel.header, "Branches")
 
     def test_request_activation_emits(self):
         panel = BranchNamesPanel(self.ctx)

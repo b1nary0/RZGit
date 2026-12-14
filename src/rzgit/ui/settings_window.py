@@ -81,13 +81,6 @@ class Restore(Enum):
     PAGE = "page"
 
 
-def show_window(window: QWidget) -> None:
-    """Show ``window`` and bring it to the front."""
-    window.show()
-    window.raise_()
-    window.activateWindow()
-
-
 def monospaced_families() -> list[str]:
     """The installed fixed-pitch font families, sorted."""
     return sorted(f for f in QFontDatabase.families() if QFontDatabase.isFixedPitch(f))

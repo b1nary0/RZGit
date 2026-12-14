@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QLabel, QStatusBar, QWidget
 from rzgit.core.network_worker import NetworkCommand, NetworkKind
 from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
+from rzgit.ui.display_text import count_phrase, head_label
 from rzgit.ui.save_dialog import SaveDialog
 from rzgit.ui.widgets.plain_text import plain_label
 
@@ -28,7 +29,7 @@ def commit_summary(loaded: int, complete: bool, count: int | None) -> str:
         if not complete:
             return f"{count:,}+ commits"
 
-    return f"{count:,} commit" + ("" if count == 1 else "s")
+    return count_phrase(count, "commit", "commits")
 
 
 class WindowStatusBar(QStatusBar):
@@ -68,9 +69,9 @@ class WindowStatusBar(QStatusBar):
             return
 
         commits = commit_summary(len(s.history), s.history_complete, s.commit_count)
-        count = len(s.status)
-        files = "1 changed file" if count == 1 else f"{count:,} changed files"
-        self.showMessage(f"{s.repo.root}  ·  {s.head or 'detached HEAD'}  ·  {commits}  ·  {files}")
+        files = count_phrase(len(s.status), "changed file", "changed files")
+        head = head_label(s.head, s.head_sha)
+        self.showMessage(f"{s.repo.root}  ·  {head}  ·  {commits}  ·  {files}")
 
     def _on_job_applied(self, parts: Refresh) -> None:
         if parts & _SUMMARY_PARTS:  # once per job (RZG-149)

@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest
 
 from rzgit.git.git_models import Stash
 from rzgit.ui.app_actions import OPEN_COMMIT_TEXT, StashOp
+from rzgit.ui.display_text import DATE_FORMAT, ISO, ISO_SECONDS, format_date
 from rzgit.ui.panels import stash_panel
 from rzgit.ui.panels.ref_menus import NOT_CLEAN
 from rzgit.ui.panels.stash_panel import StashPanel, age
@@ -76,6 +77,12 @@ class StashPanelTests(unittest.TestCase):
         self.assertEqual(self.panel.header, "Stashes (2)")
         self.assertIn("stash@{1}", self.tree.topLevelItem(1).toolTip(0))
         self.assertFalse(self.panel.placeholder.isVisibleTo(self.panel))
+
+    def test_the_tooltip_date_follows_the_date_format(self):
+        tip = lambda: self.tree.topLevelItem(1).toolTip(0)
+        self.assertEqual(tip().rsplit(" · ", 1)[1], format_date(self.older.date, ISO))
+        self.ctx.prefs.set(DATE_FORMAT, ISO_SECONDS)
+        self.assertEqual(tip().rsplit(" · ", 1)[1], format_date(self.older.date, ISO_SECONDS))
 
     def test_columns_are_labelled(self):
         """RZG-41: Message, Branch and Age, on a ColumnHeader."""

@@ -26,6 +26,7 @@ from rzgit.core.repo_session import RepoSession
 from rzgit.core.worktree_reader import WorktreeReader
 from rzgit.git.git_models import Branch, Worktree
 from rzgit.ui.app_actions import AppActions, WorktreeOp
+from rzgit.ui.display_text import count_phrase
 from rzgit.ui.new_worktree_dialog import NewWorktree, NewWorktreeDialog
 from rzgit.ui.terminal_launcher import TerminalLauncher
 from rzgit.ui.widgets.message_box import Prompts
@@ -138,7 +139,7 @@ class WorktreeDialogs(QObject):
             return
 
         kept = [w for w in missing if w.locked]
-        count = "1 missing worktree" if len(gone) == 1 else f"{len(gone):,} missing worktrees"
+        count = count_phrase(len(gone), "missing worktree", "missing worktrees")
         info = _listed(gone)
         info += ("\n\nTheir folders are gone: this removes git's records of them. "
                  "Their branches are kept.")

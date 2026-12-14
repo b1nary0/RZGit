@@ -33,7 +33,6 @@ from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.plain_text import plain_tip
 
 HEADING = Qt.ItemDataRole.UserRole + 16  # a heading's (grouping key, group name)
-INDENT = 10  # px: rows under a heading, as the file panels' folders
 
 _Cursor = QAbstractItemView.CursorAction
 _UPWARD = (_Cursor.MoveUp, _Cursor.MovePrevious, _Cursor.MovePageUp, _Cursor.MoveEnd)
@@ -52,7 +51,7 @@ class GroupedTree(QTreeWidget):
         self._folded: set[tuple[str, str]] = set()  # headings the user folded
         self._filling = False  # in fill: its own expands aren't the user's
         self._colors(theme)
-        self.setIndentation(INDENT)
+        self.setIndentation(theme.metrics.tree_indent)
         self.itemCollapsed.connect(lambda item: self._set_folded(item, True))
         self.itemExpanded.connect(lambda item: self._set_folded(item, False))
 

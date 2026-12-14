@@ -46,7 +46,7 @@ class FilesPanel(Panel):
         self.set_collapsed(self.ctx.selection.commit is not None)
 
     def _on_count(self, count: int) -> None:
-        self.set_header(f"{self.title} ({count})" if count else self.title)
+        self.set_count(count)
 
     def apply_theme(self, theme: AppTheme) -> None:
         self._list.set_theme(theme)

@@ -1,3 +1,4 @@
+import dataclasses
 import unittest
 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
@@ -44,6 +45,13 @@ class GroupedTreeTests(unittest.TestCase):
                                                Qt.KeyboardModifier.NoModifier))
         current = tree.currentItem()
         return current.text(0) if current is not None else None
+
+    def test_rows_are_indented_by_the_theme(self):
+        theme = dataclasses.replace(
+            LIGHT_THEME, metrics=dataclasses.replace(LIGHT_THEME.metrics, tree_indent=17))
+        tree = GroupedTree(theme)
+        self.addCleanup(tree.deleteLater)
+        self.assertEqual(tree.indentation(), 17)
 
     def test_a_heading_shows_its_name_and_count_spanning_the_columns(self):
         tree = self.make()

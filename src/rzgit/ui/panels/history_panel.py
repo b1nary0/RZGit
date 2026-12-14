@@ -54,9 +54,10 @@ from rzgit.core.refresh import Refresh
 from rzgit.core.session_job import HISTORY_PAGE
 from rzgit.git.git_models import Commit, Stash
 from rzgit.ui.app_actions import OPEN_COMMIT_TEXT
+from rzgit.ui.display_text import DATE_FORMAT, count_phrase
 from rzgit.ui.panels.graph_painter import GraphPainter
-from rzgit.ui.panels.history_model import (DATE_FORMAT, GRAPH_COLUMN, Change,
-                                           MUTED_COLUMNS, SUBJECT_COLUMN, HistoryModel)
+from rzgit.ui.panels.history_model import (GRAPH_COLUMN, Change, MUTED_COLUMNS, SUBJECT_COLUMN,
+                                           HistoryModel)
 from rzgit.ui.panels.history_view import HistoryView
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.panels.ref_label_painter import RefLabelPainter
@@ -94,7 +95,7 @@ def matches_message(matches: HistoryMatches) -> str:
     if matches.capped:
         return f"{n:,}+ commits"
 
-    return f"{n:,} commit{'' if n == 1 else 's'}"
+    return count_phrase(n, "commit", "commits")
 
 
 class HistoryPanel(Panel):
@@ -137,7 +138,7 @@ class HistoryPanel(Panel):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self._view)
-        self.find_bar = FindBar(self.ctx.find, keep=False)
+        self.find_bar = FindBar(self.ctx.find, self.ctx.theme.current, keep=False)
         self.find_bar.hide()
         self.find_bar.changed.connect(self._search)
         self.find_bar.next_requested.connect(lambda: self.find_step(1))

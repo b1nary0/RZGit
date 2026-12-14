@@ -1,6 +1,5 @@
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -9,7 +8,8 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
 
 from rzgit.ui.panels import commit_details_panel
-from rzgit.ui.panels.commit_details_panel import CommitDetailsPanel, format_date, full_date
+from rzgit.ui.display_text import DATE_FORMAT, ISO, ISO_SECONDS, format_date
+from rzgit.ui.panels.commit_details_panel import CommitDetailsPanel
 from rzgit.ui.theme.app_theme import DARK_THEME
 from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
 
@@ -50,6 +50,12 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.selection.commit = commit
         wait_idle(self.session)
 
+    def test_dates_follow_the_date_format(self):
+        self.choose(self.second)
+        self.ctx.prefs.set(DATE_FORMAT, ISO_SECONDS)
+        self.assertEqual(self.panel.author_label.text(),
+                         f"Test User <test@example.com>\n{format_date(self.second.date, ISO_SECONDS)}")
+
     def test_collapsed_and_unbuilt_on_uncommitted_changes(self):
         self.assertTrue(self.panel.collapsed)
         self.assertIsNone(self.panel.content)
@@ -65,7 +71,7 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.assertEqual(p.sha_label.text(), self.second.sha)
         self.assertEqual([lbl.property("sha") for lbl in p.parent_links], [self.first.sha])
         self.assertEqual(p.author_label.text(),
-                         f"Test User <test@example.com>\n{format_date(self.second.date)}")
+                         f"Test User <test@example.com>\n{format_date(self.second.date, ISO)}")
         self.assertTrue(p.summary_label.font().bold())
         self.assertEqual(p.sha_label.font().family(), self.ctx.theme.current.mono_font().family())
         # The same, as text: refs and the committer aren't shown (none; the same as the author).
@@ -329,12 +335,3 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.assertTrue(self.panel.summary_label.font().bold())
         mono = DARK_THEME.mono_font().family()
         self.assertEqual(self.panel.parent_links[0].font().family(), mono)
-
-
-class DateTests(unittest.TestCase):
-    def test_local_to_the_minute_and_the_full_time_with_its_offset(self):
-        date = datetime(2026, 11, 16, 21, 50, 3, tzinfo=timezone(timedelta(hours=1)))
-        self.assertEqual(format_date(date), date.astimezone().strftime("%Y-%m-%d %H:%M"))
-        self.assertEqual(full_date(date), "2026-11-16 21:50:03 +01:00")
-        west = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone(-timedelta(hours=5, minutes=30)))
-        self.assertEqual(full_date(west), "2026-01-02 03:04:05 -05:30")

@@ -282,20 +282,6 @@ class DateFormatTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = qt_app()
 
-    def test_the_formats(self):
-        from datetime import datetime, timedelta, timezone
-
-        from PySide6.QtCore import QLocale
-
-        from rzgit.ui.panels.history_model import ISO, ISO_SECONDS, LOCALE, format_date
-        when = datetime(2026, 11, 17, 14, 5, 9, tzinfo=timezone(timedelta(hours=-5)))
-        self.assertEqual(format_date(when, ISO), "2026-11-17 14:05")
-        self.assertEqual(format_date(when, ISO_SECONDS), "2026-11-17 14:05:09")
-        saved = QLocale()
-        self.addCleanup(QLocale.setDefault, saved)
-        QLocale.setDefault(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
-        self.assertTrue(format_date(when, LOCALE).startswith("11/17/26 2:05"))
-
     def test_the_column_follows_the_setting(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -303,7 +289,8 @@ class DateFormatTests(unittest.TestCase):
         commit_file(repo, "a.txt", "1", "first")
         ctx = make_panel_context(self)
         self.addCleanup(ctx.session.shutdown)
-        from rzgit.ui.panels.history_model import DATE_COLUMN, DATE_FORMAT, ISO_SECONDS
+        from rzgit.ui.display_text import DATE_FORMAT, ISO_SECONDS
+        from rzgit.ui.panels.history_model import DATE_COLUMN
         ctx.prefs.set(DATE_FORMAT, ISO_SECONDS)
         panel = HistoryPanel(ctx)
         self.addCleanup(panel.deleteLater)
@@ -316,6 +303,8 @@ class DateFormatTests(unittest.TestCase):
         ctx.prefs.set(DATE_FORMAT, "iso")
         self.assertRegex(text(), r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
         self.assertEqual(len(changed.events), 1)
+        tip = model.data(model.index(1, DATE_COLUMN), Qt.ItemDataRole.ToolTipRole)
+        self.assertRegex(tip, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d\d:\d\d$")  # its own offset
 
 
 class HistoryPanelPagingTests(unittest.TestCase):

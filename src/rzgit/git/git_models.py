@@ -6,6 +6,13 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
+SHORT_SHA = 8  # characters of a SHA shown for it
+
+
+def short_sha(sha: str) -> str:
+    """``sha`` as it's shown: its first ``SHORT_SHA`` characters."""
+    return sha[:SHORT_SHA]
+
 
 @dataclass(frozen=True, slots=True)  # 100k loaded (spec §9, RZG-167)
 class Commit:
@@ -19,7 +26,7 @@ class Commit:
 
     @property
     def short_sha(self) -> str:
-        return self.sha[:8]
+        return short_sha(self.sha)
 
 
 class HistoryOrder(StrEnum):
