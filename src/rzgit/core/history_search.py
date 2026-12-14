@@ -15,6 +15,10 @@ Matches go out at most every 100 ms and once at the end, each list starting with
 the very same objects as the last (History appends), up to ``MAX_MATCHES``. The
 commits are whole, parents included, so the filter doesn't depend on which pages
 History loaded. A git error ends the search with what was found.
+
+**Stopping kills its git at once** (RZG-168): the token holds a ``StopHandle``, so a
+git still sorting the history before its first record (no commit-graph) doesn't
+keep the next search waiting on the one worker.
 """
 
 from __future__ import annotations
@@ -30,7 +34,7 @@ from PySide6.QtCore import QObject, Signal
 from rzgit.core.background_worker import BackgroundWorker, error_text
 from rzgit.core.find_query import FindQuery, filter_terms, sha_prefix
 from rzgit.git.git_models import Commit, HistoryOrder
-from rzgit.git.repo import GitError, Repo
+from rzgit.git.repo import GitError, Repo, StopHandle
 
 MAX_MATCHES = 10_000  # the search stops here
 BATCH_INTERVAL = 0.1  # s: at most this often the matches so far go out
@@ -84,11 +88,16 @@ def commit_matches(patterns: Sequence[re.Pattern[str]], prefix: str | None,
 
 
 class _Token:
-    """One search: its id, and the flag that stops it."""
+    """One search: its id, the flag that stops it, and the handle that kills its git."""
 
     def __init__(self, search_id: int) -> None:
         self.search_id = search_id
         self.stopped = threading.Event()
+        self.git = StopHandle()
+
+    def stop(self) -> None:
+        self.stopped.set()
+        self.git.kill()  # its read, blocked or not, ends at once
 
 
 @dataclass(frozen=True)
@@ -129,7 +138,7 @@ class HistorySearch(QObject):
     def stop(self) -> None:
         """Stop the running search; nothing more of it is emitted."""
         if self._token is not None:
-            self._token.stopped.set()  # its git is killed at the next commit
+            self._token.stop()
             self._token = None
             self._worker.drop()
 
@@ -169,7 +178,7 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
     last = time.monotonic()
     capped = False
     error: str | None = None
-    records = repo.search_log(order)
+    records = repo.search_log(order, token.git)
 
     try:
         for commit, email, refs, message in records:
@@ -189,7 +198,7 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
                 emit(HistoryMatches(token.search_id, tuple(found), done=False))
                 sent, last = len(found), now
     except GitError as exc:  # the search ends with what it found (a bug: BackgroundWorker)
-        error = str(exc)
+        error = str(exc)  # killed by stop(): dropped with the stopped search
     finally:
         records.close()  # kills git if it stopped early
 

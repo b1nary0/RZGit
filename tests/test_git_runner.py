@@ -7,6 +7,8 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,6 +17,7 @@ from rzgit.git import git_runner
 from rzgit.git.git_runner import (
     MESSAGE_LIMIT,
     GitError,
+    StopHandle,
     decode,
     display_text,
     run,
@@ -112,6 +115,54 @@ class StartTests(unittest.TestCase):
         out = run(self.tmp, ("config", "--file", "none", "--get", "a.b"), env=ENV,
                   ok_codes=(0, 1))
         self.assertEqual(out, b"")
+
+
+class StopHandleTests(unittest.TestCase):
+    """RZG-168: a git that hasn't printed yet is killed from another thread."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def waiting_git(self, stop):
+        """A git that prints nothing until its stdin closes, which it never does here:
+        as a log still sorting the history before its first record."""
+        proc = start(self.tmp, ("hash-object", "--stdin"), env=ENV, input=True, stop=stop)
+        self.addCleanup(proc.stdin.close)
+        # Should the kill fail, git ends normally after a while: the test fails, not hangs.
+        safety = threading.Timer(10, proc.stdin.close)
+        safety.start()
+        self.addCleanup(safety.cancel)
+        return proc
+
+    def test_kill_ends_a_blocked_read_at_once(self):
+        stop = StopHandle()
+        proc = self.waiting_git(stop)
+        killer = threading.Timer(0.2, stop.kill)
+        killer.start()
+        self.addCleanup(killer.cancel)
+        began = time.monotonic()
+
+        with self.assertRaises(GitError):  # killed: no clean end
+            list(stream_records(proc, 1))
+
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual(proc.returncode, -signal.SIGKILL)
+        self.assertTrue(stop.killed)
+
+    def test_killed_before_git_starts_kills_it_as_it_starts(self):
+        stop = StopHandle()
+        stop.kill()
+        proc = self.waiting_git(stop)
+        self.assertEqual(proc.wait(5), -signal.SIGKILL)
+
+    def test_killing_a_finished_git_does_nothing(self):
+        stop = StopHandle()
+        proc = start(self.tmp, ("hash-object", "--stdin"), env=ENV, stop=stop)  # ends at once
+        out, _err = proc.communicate()  # reaped
+        self.assertEqual(out.decode().strip(), EMPTY_BLOB)
+        stop.kill()  # no signal sent
+        self.assertEqual(proc.returncode, 0)
 
 
 class RunLimitedTests(unittest.TestCase):

@@ -24,6 +24,7 @@ import io
 import os
 import selectors
 import subprocess
+import threading
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -46,17 +47,44 @@ class GitError(Exception):
         self.returncode = returncode
 
 
+class StopHandle:
+    """A way to kill a git that another thread reads (RZG-168): ``start`` hands it
+    the process, and ``kill``, from any thread, kills it at once, or as soon as it
+    starts. A read blocked on it then ends, as git's output does. Plain Python."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proc: subprocess.Popen[bytes] | None = None
+        self.killed = False
+
+    def attach(self, proc: subprocess.Popen[bytes]) -> None:
+        with self._lock:
+            self._proc = proc
+
+            if self.killed:  # killed before git started
+                proc.kill()
+
+    def kill(self) -> None:
+        with self._lock:
+            self.killed = True
+
+            # Popen skips a process it has already reaped, so a finished git is safe.
+            if self._proc is not None:
+                self._proc.kill()
+
+
 def start(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str, str],
           input: bool = False, merge_stderr: bool = False,
-          new_session: bool = False) -> subprocess.Popen[bytes]:
+          new_session: bool = False, stop: StopHandle | None = None) -> subprocess.Popen[bytes]:
     """Start ``git *args`` in ``cwd`` (None: the app's own folder) with ``env``.
     Its stdout is a pipe, read as bytes; its stderr a pipe too, or with
     ``merge_stderr`` part of stdout. stdin is closed unless ``input``: git can never wait on
     the app's terminal. ``new_session``: a session of its own, with no terminal to
-    prompt on, so ``os.killpg`` kills whatever it started. Raises GitError if git
-    can't start (a missing ``cwd``, no git installed)."""
+    prompt on, so ``os.killpg`` kills whatever it started. ``stop``: a handle that
+    kills it from another thread. Raises GitError if git can't start (a missing
+    ``cwd``, no git installed)."""
     try:
-        return subprocess.Popen(
+        proc = subprocess.Popen(
             ["git", *args], cwd=cwd, env=dict(env),
             stdin=subprocess.PIPE if input else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -66,6 +94,11 @@ def start(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str, str]
     except OSError as exc:
         where = f" in {cwd}" if cwd is not None else ""
         raise GitError(f"Can't run git{where}: {exc.strerror or exc}") from exc
+
+    if stop is not None:
+        stop.attach(proc)
+
+    return proc
 
 
 def run(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str, str],

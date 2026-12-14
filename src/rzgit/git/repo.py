@@ -53,6 +53,7 @@ from rzgit.git.git_runner import (  # GitError and the decoding: re-exported (RZ
     MESSAGE_LIMIT as MESSAGE_LIMIT,
     NAME_LIMIT as NAME_LIMIT,
     GitError as GitError,
+    StopHandle as StopHandle,
     decode,
     display_text as display_text,
     run,
@@ -430,16 +431,17 @@ class Repo:
         return [Commit(**reader.fields(r), subject=display_text(r["subject"]))
                 for r in _LOG.records(out)]
 
-    def search_log(self, order: HistoryOrder = HistoryOrder.DATE,
+    def search_log(self, order: HistoryOrder = HistoryOrder.DATE, stop: StopHandle | None = None,
                    ) -> Generator[tuple[Commit, str, str, str], None, None]:
         """Every commit reachable from HEAD, in ``order``, as ``(commit, author
         email, refs, message)``: git's ``%D`` and ``%B`` (History's filter, spec
-        §4.1). Streamed as git writes it; closing the iterator early kills git."""
+        §4.1). Streamed as git writes it; closing the iterator early kills git, and
+        ``stop`` kills it from another thread, even before its first record (RZG-168)."""
         if not self.has_commits():
             return
 
         args = ("log", "-z", str(order), _SEARCH.arg)
-        proc = start(self.root, args, env=command_env(args, self.fsmonitor))
+        proc = start(self.root, args, env=command_env(args, self.fsmonitor), stop=stop)
         reader = CommitReader()
 
         for fields in stream_records(proc, _SEARCH.size):  # closed early, it kills git

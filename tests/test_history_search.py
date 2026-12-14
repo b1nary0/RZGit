@@ -1,6 +1,8 @@
 """History search: every commit from HEAD, matched for History's filter (spec §4.1, RZG-88)."""
 
+import os
 import re
+import signal
 import subprocess
 import tempfile
 import threading
@@ -16,7 +18,8 @@ from rzgit.core.find_query import FindQuery
 from rzgit.core.history_search import HistoryFilter, HistoryMatches, commit_matches
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import HistoryOrder
-from rzgit.git.repo import Repo
+from rzgit.git import git_runner
+from rzgit.git.repo import GitError, Repo, StopHandle
 from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle, wait_until
 import itertools
 
@@ -42,6 +45,15 @@ class SearchLogTests(unittest.TestCase):
 
     def test_empty_repo_yields_nothing(self):
         self.assertEqual(list(Repo(self.path).search_log(HistoryOrder.TOPO)), [])
+
+    def test_a_stop_handle_kills_its_git(self):
+        """RZG-168: killed before git starts, it's killed as it starts."""
+        commit_file(self.path, "a.txt", "1", "first")
+        stop = StopHandle()
+        stop.kill()
+
+        with self.assertRaises(GitError):  # killed: no clean end
+            list(Repo(self.path).search_log(stop=stop))
 
     def test_closing_early_ends_git(self):
         for n in range(3):
@@ -186,6 +198,41 @@ class SessionSearchTests(unittest.TestCase):
         self.assertEqual(result.search_id, second)
         self.assertNotIn(first, [m.search_id for m in self.rec.values("history_matches_changed")])
         self.assertEqual([c.subject for c in result.commits], ["even 6", "even 4", "even 2"])
+
+    def test_a_new_search_does_not_wait_for_the_stopped_one_s_git(self):
+        """RZG-168: the stopped search's git, still printing nothing (a log sorting the
+        whole history first), is killed, so the next search runs at once."""
+        real = Repo.search_log
+        waiting = []
+
+        def search_log(repo, order=HistoryOrder.DATE, stop=None):
+            if waiting:
+                yield from real(repo, order, stop)
+                return
+
+            # Prints nothing until its stdin closes, which never happens here.
+            proc = git_runner.start(repo.root, ("hash-object", "--stdin"), env=dict(os.environ),
+                                    input=True, stop=stop)
+            self.addCleanup(proc.stdin.close)
+            safety = threading.Timer(10, proc.stdin.close)  # not killed: fail, don't hang
+            safety.start()
+            self.addCleanup(safety.cancel)
+            waiting.append(proc)
+            yield from ()  # a generator, started on the worker
+            list(git_runner.stream_records(proc, 4))
+
+        with mock.patch.object(Repo, "search_log", search_log):
+            self.session.search_history(HistoryFilter((re.compile("odd"),)))
+            wait_until(lambda: bool(waiting))
+            began = time.monotonic()
+            second = self.session.search_history(HistoryFilter((re.compile("even"),)))
+            result = self.done()
+            self.assertLess(time.monotonic() - began, 5)  # not after the old git's end
+
+        self.assertEqual(result.search_id, second)
+        self.assertEqual([c.subject for c in result.commits], ["even 6", "even 4", "even 2"])
+        self.assertEqual(waiting[0].wait(5), -signal.SIGKILL)
+        self.assertEqual(self.rec.values("error_occurred"), [])
 
     def test_a_late_result_of_a_stopped_search_is_dropped(self):
         release = threading.Event()
