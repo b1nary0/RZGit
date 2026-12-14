@@ -20,9 +20,11 @@ and a signal carrying one is typed ``object``.
 from __future__ import annotations
 
 import codecs
+import contextlib
 import io
 import os
 import selectors
+import signal
 import subprocess
 import threading
 from collections.abc import Collection, Iterator, Mapping, Sequence
@@ -48,29 +50,47 @@ class GitError(Exception):
 
 
 class StopHandle:
-    """A way to kill a git that another thread reads (RZG-168): ``start`` hands it
-    the process, and ``kill``, from any thread, kills it at once, or as soon as it
-    starts. A read blocked on it then ends, as git's output does. Plain Python."""
+    """The one way to stop a git that another thread reads (RZG-168, RZG-174):
+    ``start`` hands it the process, and ``kill``, from any thread, stops it at once,
+    or as soon as it starts. A read blocked on it then ends, as git's output does.
+
+    How follows the start: git started in a session of its own (``new_session``, a
+    network command) gets SIGTERM for its whole process group, so it removes its
+    lock files and the ssh or https helper it started ends with it; any other git
+    is killed alone (SIGKILL). A git already reaped is left alone: its pid, and so
+    its group's id, may be another process's by then. Plain Python."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._proc: subprocess.Popen[bytes] | None = None
+        self._group = False
         self.killed = False
 
-    def attach(self, proc: subprocess.Popen[bytes]) -> None:
+    def attach(self, proc: subprocess.Popen[bytes], group: bool = False) -> None:
+        """``group``: ``proc`` leads a session of its own; stop the whole group."""
         with self._lock:
-            self._proc = proc
+            self._proc, self._group = proc, group
 
-            if self.killed:  # killed before git started
-                proc.kill()
+            if self.killed:  # stopped before git started
+                self._stop(proc)
 
     def kill(self) -> None:
         with self._lock:
             self.killed = True
 
-            # Popen skips a process it has already reaped, so a finished git is safe.
             if self._proc is not None:
-                self._proc.kill()
+                self._stop(self._proc)
+
+    def _stop(self, proc: subprocess.Popen[bytes]) -> None:
+        if not self._group:
+            proc.kill()  # Popen skips a process it has already reaped
+            return
+
+        if proc.poll() is not None:  # ended and reaped: its group id may be reused
+            return
+
+        with contextlib.suppress(ProcessLookupError, PermissionError):  # gone meanwhile
+            os.killpg(proc.pid, signal.SIGTERM)
 
 
 def start(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str, str],
@@ -80,8 +100,8 @@ def start(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str, str]
     Its stdout is a pipe, read as bytes; its stderr a pipe too, or with
     ``merge_stderr`` part of stdout. stdin is closed unless ``input``: git can never wait on
     the app's terminal. ``new_session``: a session of its own, with no terminal to
-    prompt on, so ``os.killpg`` kills whatever it started. ``stop``: a handle that
-    kills it from another thread. Raises GitError if git can't start (a missing
+    prompt on, so a ``stop`` reaches whatever it started. ``stop``: a handle that
+    stops it from another thread (its whole group with ``new_session``). Raises GitError if git can't start (a missing
     ``cwd``, no git installed)."""
     try:
         proc = subprocess.Popen(
@@ -96,7 +116,7 @@ def start(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str, str]
         raise GitError(f"Can't run git{where}: {exc.strerror or exc}") from exc
 
     if stop is not None:
-        stop.attach(proc)
+        stop.attach(proc, group=new_session)
 
     return proc
 

@@ -375,15 +375,16 @@ class Repo:
 
         return refs
 
-    def start_network_git(self, *args: str) -> subprocess.Popen[bytes]:
+    def start_network_git(self, *args: str, stop: StopHandle | None = None,
+                          ) -> subprocess.Popen[bytes]:
         """Start a git command that talks to a remote (spec §4.1, "Network commands").
 
-        It runs in a session of its own, so it has no terminal to prompt on and
-        can be killed with whatever it started (``os.killpg``). Its stdin is
-        closed and its stderr goes into its stdout, read as bytes.
+        It runs in a session of its own, so it has no terminal to prompt on, and
+        ``stop`` stops it with whatever it started (its process group, RZG-174). Its
+        stdin is closed and its stderr goes into its stdout, read as bytes.
         """
         return start(self.root, args, env=network_env(args, self.fsmonitor),
-                     merge_stderr=True, new_session=True)
+                     merge_stderr=True, new_session=True, stop=stop)
 
     def last_commit(self) -> LastCommit | None:
         """HEAD's commit: its full message and whether it's on a remote-tracking

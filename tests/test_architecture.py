@@ -482,7 +482,30 @@ def processes_started(source: str) -> list[str]:
     return found
 
 
+def processes_signalled(source: str) -> list[str]:
+    """Where ``source`` signals a process itself, ``os.kill``/``os.killpg`` (RZG-174:
+    only the git runner's ``StopHandle`` does). Line: code."""
+    return [f"{node.lineno}: {ast.get_source_segment(source, node.func)}"
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name) and node.func.value.id == "os"
+            and node.func.attr in ("kill", "killpg")]
+
+
 class GitRunnerRuleTests(unittest.TestCase):
+    def test_only_the_git_runner_stops_processes(self):
+        offenders = {
+            str(path.relative_to(SRC)): signalled
+            for path in sorted(SRC.rglob("*.py"))
+            if path != GIT_RUNNER and (signalled := processes_signalled(path.read_text()))
+        }
+        self.assertEqual(offenders, {})
+
+    def test_the_stop_rule_fires(self):
+        self.assertEqual(processes_signalled("os.killpg(p.pid, 15)\nos.kill(pid, 9)\n"
+                                             "stop.kill()\nos.getpid()"),
+                         ["1: os.killpg", "2: os.kill"])
+
     def test_only_the_git_runner_starts_processes(self):
         offenders = {
             str(path.relative_to(SRC)): started

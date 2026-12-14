@@ -19,9 +19,9 @@ a chosen remote, which sets the upstream. A rejected push (fetch first,
 non-fast-forward) says "Pull first, then push" before git's output.
 
 **Progress:** a segment ending in ``\r`` is git's progress line, overwritten in
-place; the latest is sent at most every 100 ms. **Cancel** sends SIGTERM to the
-process group: git's own cleanup removes its lock files, and a cancelled command
-reports nothing. **Errors** are the output without progress lines, the last 200
+place; the latest is sent at most every 100 ms. **Cancel** stops git through
+``git_runner.StopHandle`` (RZG-174), which sends SIGTERM to the process group: git's
+own cleanup removes its lock files, and a cancelled command reports nothing. **Errors** are the output without progress lines, the last 200
 lines, each cut at 1,000 characters, in one pass, so a remote that streams for
 ever costs neither memory nor time. Anything failing before git starts, a bug
 included, is an error too, so Fetch, Pull and Push are never left blocked.
@@ -37,14 +37,11 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable
-import contextlib
 from dataclasses import dataclass
 from enum import StrEnum
 import os
 import re
-import signal
 import subprocess
-import threading
 import time
 from types import MappingProxyType
 
@@ -53,7 +50,7 @@ from PySide6.QtCore import QObject, Signal
 from rzgit.core.background_worker import BackgroundWorker, error_text
 from rzgit.git.git_models import Branch
 from rzgit.git.git_runner import stream_decoder
-from rzgit.git.repo import GitError, Repo
+from rzgit.git.repo import GitError, Repo, StopHandle
 
 PROGRESS_INTERVAL = 0.1  # s: at most this often a progress line goes out
 
@@ -135,7 +132,7 @@ class NetworkWorker(QObject):
         super().__init__(parent)
         self._worker = BackgroundWorker(self, name="network worker")
         self._running: NetworkCommand | None = None
-        self._process: _Process | None = None
+        self._stop: StopHandle | None = None  # the running command's
 
     @property
     def running(self) -> NetworkCommand | None:
@@ -147,11 +144,11 @@ class NetworkWorker(QObject):
         if self._running is not None:
             return False
 
-        self._running, self._process = command, _Process()
-        process = self._process
+        self._running, self._stop = command, StopHandle()
+        stop = self._stop
         self.started.emit(command)
         self._worker.start(
-            lambda emit: _run(repo, command, process, emit), self._on_done,
+            lambda emit: _run(repo, command, stop, emit), self._on_done,
             failed=lambda exc: self._on_done(NetworkResult(command, ok=False,
                                                              error=error_text(exc))),
             item=lambda line: self.progress_changed.emit(command, line))
@@ -159,80 +156,44 @@ class NetworkWorker(QObject):
 
     def cancel(self) -> None:
         """Kill the running command, if any; it finishes as cancelled."""
-        if self._process is not None:
-            self._process.cancel()
+        if self._stop is not None:
+            self._stop.kill()
 
     def shutdown(self) -> None:
         """Cancel the running command and wait for it to end (on quit). Nothing is
         emitted after it."""
         self.cancel()
         self._worker.shutdown()
-        self._running, self._process = None, None
+        self._running, self._stop = None, None
 
     def _on_done(self, result: NetworkResult) -> None:
-        self._running, self._process = None, None
+        self._running, self._stop = None, None
         self.finished.emit(result)
 
 
-class _Process:
-    """The running git process, shared by the worker thread and ``cancel()``."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._popen: subprocess.Popen[bytes] | None = None
-        self._ended = False
-        self.cancelled = False
-
-    def attach(self, popen: subprocess.Popen[bytes]) -> None:
-        with self._lock:
-            self._popen = popen
-
-            if self.cancelled:  # cancelled before git started
-                self._kill()
-
-    def end(self) -> None:
-        with self._lock:
-            self._ended = True
-
-    def cancel(self) -> None:
-        with self._lock:
-            self.cancelled = True
-
-            if self._popen is not None and not self._ended:
-                self._kill()
-
-    def _kill(self) -> None:
-        assert self._popen is not None  # both callers kill only an attached git
-
-        # The group: git, and the ssh or https helper it started. Already gone: fine.
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(self._popen.pid, signal.SIGTERM)
-
-
-def _run(repo: Repo, command: NetworkCommand, process: _Process,
+def _run(repo: Repo, command: NetworkCommand, stop: StopHandle,
          emit: Callable[[str], None]) -> NetworkResult:
-    """The worker side: run ``command``, emitting its progress as it comes. A bug
-    goes to BackgroundWorker, which reports it (spec §4.1)."""
+    """The worker side: run ``command``, emitting its progress as it comes; ``stop``
+    stops it (``cancel``), even before it starts. A bug goes to BackgroundWorker, which
+    reports it (spec §4.1)."""
     try:
-        popen = repo.start_network_git(*command.git_args(repo))
+        popen = repo.start_network_git(*command.git_args(repo), stop=stop)
     except GitError as exc:
         return NetworkResult(command, ok=False, error=str(exc))
 
-    process.attach(popen)
     assert popen.stdout is not None  # start_network_git pipes it
 
     try:
         lines = _read(popen, emit)
         code = popen.wait()
     except Exception:  # a bug must not leave the command running for ever
-        popen.kill()
+        stop.kill()
         popen.wait()
         raise
     finally:
-        process.end()
         popen.stdout.close()
 
-    if process.cancelled:
+    if stop.killed:
         return NetworkResult(command, ok=False, cancelled=True)
     if code == 0:
         return NetworkResult(command, ok=True)

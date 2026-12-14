@@ -204,8 +204,12 @@ on the main thread only (`core/gc_on_main_thread.py` says why).
 
 **The git environment.** These hold for every git process:
 - **One git runner** (`git/git_runner.py`): every process starts in `start()`; no other
-  module calls `subprocess` or `os.system`/`exec`/`spawn`. `test_architecture.py`
-  (`GitRunnerRuleTests`). stdin is closed unless a command passes input.
+  module calls `subprocess` or `os.system`/`exec`/`spawn`. Every stop from another thread
+  goes through its `StopHandle` (RZG-174): a git started in a session of its own (a network
+  command) gets SIGTERM for its whole process group, so it cleans up and its helpers end;
+  any other git is killed alone. No other module calls `os.kill`/`killpg`.
+  `test_architecture.py` (`GitRunnerRuleTests`). stdin is closed unless a command passes
+  input.
 - **No prompt can hang:** no editor, no terminal prompt (`GIT_TERMINAL_PROMPT=0`); a
   network command may use a desktop askpass. `test_network_worker.py`.
 - **Reads write nothing** (`GIT_OPTIONAL_LOCKS=0`: `test_repo.py`), and paths go with

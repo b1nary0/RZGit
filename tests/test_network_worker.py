@@ -2,7 +2,6 @@
 
 import os
 import stat
-import subprocess
 import tempfile
 import time
 import unittest
@@ -37,17 +36,6 @@ def gone(pid: int) -> bool:
         return Path(f"/proc/{pid}/stat").read_text().split(") ")[1].startswith("Z")
     except (FileNotFoundError, IndexError):
         return True
-
-
-class ProcessTests(unittest.TestCase):
-    def test_cancelling_a_git_that_already_ended_is_quiet(self):
-        """Its process group is gone: killing it raises nothing (it ended meanwhile)."""
-        popen = subprocess.Popen(["true"], start_new_session=True)
-        popen.wait()  # reaped: its group no longer exists
-        process = network_worker._Process()
-        process.attach(popen)
-        process.cancel()  # killpg: ProcessLookupError, suppressed
-        self.assertTrue(process.cancelled)
 
 
 class OutputTests(unittest.TestCase):

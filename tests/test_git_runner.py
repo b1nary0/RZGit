@@ -1,6 +1,7 @@
 """The git runner: the one way git is started, and the decoding policy (spec §4.1,
 "One git runner" and "Output decoding", RZG-135)."""
 
+import contextlib
 import io
 import os
 import shutil
@@ -163,6 +164,69 @@ class StopHandleTests(unittest.TestCase):
         self.assertEqual(out.decode().strip(), EMPTY_BLOB)
         stop.kill()  # no signal sent
         self.assertEqual(proc.returncode, 0)
+
+
+class GroupStopTests(unittest.TestCase):
+    """RZG-174: a git started in a session of its own (a network command) is stopped
+    with its whole process group, by SIGTERM, so git cleans up and its helpers end."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def helper_git(self, stop):
+        """A git with a helper it can't clean up itself: git kills a shell alias's own
+        child as it exits, so the helper is that child's background job, as the
+        processes an ssh starts would be. It prints the helper's pid, then waits."""
+        proc = start(self.tmp, ("-c", "alias.wait=!sh -c 'sleep 30 & echo $!; wait'", "wait"),
+                     env=ENV, new_session=True, stop=stop)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(_kill_group, proc.pid)  # whatever a failing test left running
+        return proc
+
+    def test_kill_stops_git_and_its_helper(self):
+        stop = StopHandle()
+        proc = self.helper_git(stop)
+        helper = int(proc.stdout.readline())
+        stop.kill()
+        self.assertEqual(proc.wait(5), -signal.SIGTERM)
+        deadline = time.monotonic() + 5
+
+        while not _ended(helper) and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+        self.assertTrue(_ended(helper))  # the group got it, not git alone
+
+    def test_killed_before_it_starts_stops_it_as_it_starts(self):
+        stop = StopHandle()
+        stop.kill()
+        proc = self.helper_git(stop)
+        self.assertEqual(proc.wait(5), -signal.SIGTERM)
+
+    def test_a_reaped_git_s_group_gets_no_signal(self):
+        """Its group id may be another process's by now."""
+        stop = StopHandle()
+        proc = start(self.tmp, ("--version",), env=ENV, new_session=True, stop=stop)
+        proc.communicate()  # reaped
+
+        with mock.patch.object(git_runner.os, "killpg") as killpg:
+            stop.kill()
+
+        killpg.assert_not_called()
+        self.assertTrue(stop.killed)
+
+
+def _kill_group(pgid):
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pgid, signal.SIGKILL)
+
+
+def _ended(pid):
+    """Whether ``pid`` no longer runs (gone, or a zombie no one reaped yet)."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().split(") ")[1].startswith("Z")
+    except (FileNotFoundError, IndexError):
+        return True
 
 
 class RunLimitedTests(unittest.TestCase):
