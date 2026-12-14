@@ -41,7 +41,7 @@ PULLING_TEXT = "Pulling…"
 PUSH_TEXT = "Pus&h"  # P, u and s are taken in the Repository menu; Stas&h shares h
 PUSHING_TEXT = "Pushing…"
 COUNT_PROPERTY = "upstreamCount"  # the ↓n or ↑n on Pull or Push (spec §8, RZG-94)
-OPEN_COMMIT_TEXT = "Open in &New Window"  # History's and Stashes' menus (spec §5.4, RZG-84)
+OPEN_WINDOW_TEXT = "Open in &New Window"  # a commit, stash or branch (spec §5.4, RZG-84, RZG-85)
 # The session's parts the actions' states follow (RZG-149).
 _ENABLING_PARTS = (Refresh.STATUS | Refresh.HISTORY | Refresh.REMOTES | Refresh.BRANCHES
                    | Refresh.HEAD)

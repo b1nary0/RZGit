@@ -6,8 +6,10 @@ their ↓n and ↑n in colours of their own (RZG-94).
 
 The branch button's menu lists the local branches, then a submenu per remote with
 its branches (RZG-67): choosing one checks it out as ``RefMenus.add_checkout`` says.
-With more than ``FILTER_AT`` entries in all, a filter box on top narrows both, hides
-a submenu with no match, and Enter switches when one entry is left.
+Below them, Open in New Window has the local branches again, each opening as
+``RefMenus.add_open_window`` says (RZG-85). With more than ``FILTER_AT`` entries in
+all, a filter box on top narrows them all, hides a submenu with no match, and Enter
+switches when one branch to switch to is left.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from rzgit.core.remote_branch import remote_branches
-from rzgit.ui.app_actions import BranchOp, upstream_count
+from rzgit.ui.app_actions import OPEN_WINDOW_TEXT, BranchOp, upstream_count
 from rzgit.ui.display_text import head_label
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.panels.ref_menus import RefMenus
@@ -48,9 +50,11 @@ class ControlsPanel(Panel):
     _branch: _BranchButton
     _menu: QMenu
     _remote_menus: list[QMenu]  # a submenu per remote
+    _open_menu: QMenu | None  # Open in New Window's submenu
     _label: str  # the branch button's full label, before it is cut short
     _filter: QLineEdit | None
-    _branch_actions: list[QAction]
+    _branch_actions: list[QAction]  # the entries Enter may switch to
+    _open_actions: list[QAction]  # Open in New Window's
 
     # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------
 
@@ -103,6 +107,8 @@ class ControlsPanel(Panel):
         self._filter = None
         self._branch_actions = []
         self._remote_menus = []
+        self._open_menu = None
+        self._open_actions = []
         self._menus = RefMenus(self.ctx)
 
         session = self.ctx.session
@@ -128,6 +134,8 @@ class ControlsPanel(Panel):
         self._filter = None
         self._branch_actions = []
         self._remote_menus = []
+        self._open_menu = None
+        self._open_actions = []
         branches = session.branches
         remotes = remote_branches(session.refs, session.remotes)
 
@@ -168,6 +176,15 @@ class ControlsPanel(Panel):
                 self._branch_actions.append(action)
 
         menu.addSeparator()
+
+        if branches:
+            self._open_menu = menu.addMenu(OPEN_WINDOW_TEXT)
+
+            for b in branches:
+                action = self._menus.add_open_window(self._open_menu, b.name, menu_text(b.name))
+                action.setData(b.name)
+                self._open_actions.append(action)
+
         new = menu.addAction("New Branch…")
         start = session.head or session.head_sha
         new.setEnabled(start is not None and session.head_sha is not None)
@@ -179,10 +196,10 @@ class ControlsPanel(Panel):
     def _apply_filter(self, text: str) -> None:
         needle = text.casefold()
 
-        for action in self._branch_actions:
+        for action in self._branch_actions + self._open_actions:
             action.setVisible(needle in action.data().casefold())
 
-        for submenu in self._remote_menus:
+        for submenu in self._remote_menus + ([self._open_menu] if self._open_menu else []):
             submenu.menuAction().setVisible(any(a.isVisible() for a in submenu.actions()))
 
     def _switch_to_only_match(self) -> None:

@@ -378,6 +378,8 @@ class BranchesPanelTests(unittest.TestCase):
     def test_menu_of_another_branch(self):
         self.open_with_branches("feature")
         self.assertEqual(self.entries(self.panel.menu_for("feature")), [
+            ("Open in &New Window", True),
+            "---",
             ("Switch to feature", True),
             ("New Branch from feature…", True),
             ("New Worktree from feature…", True),
@@ -392,6 +394,8 @@ class BranchesPanelTests(unittest.TestCase):
     def test_menu_of_the_current_branch_disables_what_does_not_apply(self):
         self.open_with_branches("feature")
         self.assertEqual(self.entries(self.panel.menu_for("main")), [
+            ("Open in &New Window (current branch)", False),
+            "---",
             ("Switch to main (current branch)", False),
             ("New Branch from main…", True),
             ("New Worktree from main…", True),
@@ -413,14 +417,15 @@ class BranchesPanelTests(unittest.TestCase):
         self.ctx.actions.worktree_requested.connect(
             lambda op, target: worktree_seen.append((op, target)))
 
-        for action in [*actions[:5], *submenu.actions()]:
+        for action in [*actions[:6], *submenu.actions()]:
             action.trigger()
 
         self.assertEqual(seen, [(op, "feature") for op in (
             BranchOp.SWITCH, BranchOp.NEW, BranchOp.RENAME, BranchOp.DELETE,
             BranchOp.MERGE, BranchOp.REBASE)])
-        # New Worktree from X… asks for a worktree starting from X (spec §5.4).
-        self.assertEqual(worktree_seen, [(WorktreeOp.NEW, "feature")])
+        # Open in New Window, with no worktree on X, and New Worktree from X… both ask
+        # for a worktree on X (spec §5.4, RZG-85).
+        self.assertEqual(worktree_seen, [(WorktreeOp.NEW, "feature")] * 2)
 
     def test_copy_name(self):
         self.open_with_branches("feature/x")
@@ -434,13 +439,14 @@ class BranchesPanelTests(unittest.TestCase):
         self.ctx.session.refresh()
         wait_idle(self.ctx.session)
         entries = self.entries(self.panel.menu_for("main"))
-        self.assertEqual(entries[5], ("Merge / Rebase", [("Merge main into HEAD…", True),
+        self.assertEqual(entries[7], ("Merge / Rebase", [("Merge main into HEAD…", True),
                                                          ("Rebase HEAD onto main…", True)]))
-        self.assertTrue(entries[0][1])
+        self.assertTrue(entries[0][1])  # Open in New Window: no branch is current
+        self.assertTrue(entries[2][1])
 
     def test_an_ampersand_in_a_name_is_shown_not_a_shortcut(self):
         self.open_with_branches("a&b")
-        self.assertEqual(self.panel.menu_for("a&b").actions()[0].text(), "Switch to a&&b")
+        self.assertEqual(self.panel.menu_for("a&b").actions()[2].text(), "Switch to a&&b")
 
     def test_a_right_click_menu_is_freed_after_it_closes(self):
         # Not kept on the panel until it goes (spec §5.2, RZG-134).

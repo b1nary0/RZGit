@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QLineEdit, QToolButton, QWidget
 from rzgit.core.network_worker import NetworkCommand, NetworkKind
 from rzgit.core.refresh import Refresh
 from rzgit.git.git_models import Branch
-from rzgit.ui.app_actions import BranchOp
+from rzgit.ui.app_actions import OPEN_WINDOW_TEXT, BranchOp, WorktreeOp
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.panels.controls_panel import (
     COUNT_GAP, FILTER_AT, LABEL_WIDTH, MIN_LABEL_WIDTH, ControlsPanel,
@@ -161,15 +161,17 @@ class ControlsPanelTests(unittest.TestCase):
         git(self.repo, "branch", "feature")
         self.open()
         self.assertEqual(self.menu(), [("feature", False, True), ("main", True, False),
+                                       (OPEN_WINDOW_TEXT, False, True),
                                        ("New Branch…", False, True)])
         self.assertIsNone(self.panel.filter_box)  # few branches: no filter box
 
     def test_menu_follows_branches_made_elsewhere(self):
         self.open()
-        self.assertEqual([t for t, _, _ in self.menu()], ["main", "New Branch…"])
+        self.assertEqual([t for t, _, _ in self.menu()], ["main", OPEN_WINDOW_TEXT, "New Branch…"])
         git(self.repo, "branch", "later")
         self.refresh()
-        self.assertEqual([t for t, _, _ in self.menu()], ["later", "main", "New Branch…"])
+        self.assertEqual([t for t, _, _ in self.menu()],
+                         ["later", "main", OPEN_WINDOW_TEXT, "New Branch…"])
 
     def test_choosing_a_branch_requests_a_switch(self):
         git(self.repo, "branch", "feature")
@@ -277,11 +279,13 @@ class RemoteBranchMenuTests(unittest.TestCase):
         return seen
 
     def test_a_submenu_per_remote_after_the_local_branches(self):
-        self.assertEqual(self.texts(), ["main", "taken", "origin", "upstream", "New Branch…"])
+        self.assertEqual(self.texts(), ["main", "taken", "origin", "upstream", OPEN_WINDOW_TEXT,
+                                        "New Branch…"])
         self.assertEqual(self.submenus(), {
             "origin": [("feature", True), ("main (current branch)", False),
                        ("taken (local branch exists)", False)],
             "upstream": [("fix", True)],
+            OPEN_WINDOW_TEXT: [("main (current branch)", False), ("taken", True)],
         })
 
     def test_choosing_one_asks_to_check_it_out(self):
@@ -303,9 +307,35 @@ class RemoteBranchMenuTests(unittest.TestCase):
         self.assertEqual(shown, ["upstream/fix"])
         menus = {a.text(): a.isVisible() for a in self.panel.branch_menu.actions()
                  if a.menu() is not None}
-        self.assertEqual(menus, {"origin": False, "upstream": True})
+        self.assertEqual(menus, {"origin": False, "upstream": True, OPEN_WINDOW_TEXT: False})
         self.panel.filter_box.returnPressed.emit()
         self.assertEqual(seen, ["upstream/fix"])
+
+    def test_open_in_new_window_asks_as_the_branch_menu_does(self):  # RZG-85
+        asked = []
+        self.ctx.actions.worktree_requested.connect(lambda op, target: asked.append((op, target)))
+        self.texts()
+        submenu = next(a.menu() for a in self.panel.branch_menu.actions()
+                       if a.text() == OPEN_WINDOW_TEXT)
+        next(a for a in submenu.actions() if a.text() == "taken").trigger()
+        self.assertEqual(asked, [(WorktreeOp.NEW, "taken")])
+
+    def test_the_filter_narrows_open_in_new_window_but_enter_only_switches(self):
+        for i in range(FILTER_AT - 5):
+            git(self.repo, "branch", f"topic-{i:02}")
+
+        self.refresh()
+        self.texts()
+        seen = []
+        self.ctx.actions.branch_requested.connect(lambda op, name: seen.append((op, name)))
+        self.panel.filter_box.setText("taken")
+        submenu = next(a for a in self.panel.branch_menu.actions()
+                       if a.text() == OPEN_WINDOW_TEXT)
+        self.assertTrue(submenu.isVisible())
+        self.assertEqual([a.text() for a in submenu.menu().actions() if a.isVisible()],
+                         ["taken"])
+        self.panel.filter_box.returnPressed.emit()  # its Open entry isn't a second match
+        self.assertEqual(seen, [(BranchOp.SWITCH, "taken")])
 
     def test_the_filter_box_counts_both_kinds(self):
         for i in range(FILTER_AT - 6):  # FILTER_AT in all: not more

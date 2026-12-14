@@ -12,7 +12,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtTest import QTest
 
 from rzgit.git.git_models import Stash
-from rzgit.ui.app_actions import OPEN_COMMIT_TEXT, StashOp
+from rzgit.ui.app_actions import OPEN_WINDOW_TEXT, StashOp
 from rzgit.ui.display_text import DATE_FORMAT, ISO, ISO_SECONDS, format_date
 from rzgit.ui.panels import stash_panel
 from rzgit.ui.panels.ref_menus import NOT_CLEAN
@@ -149,7 +149,7 @@ class StashPanelTests(unittest.TestCase):
         self.ctx.actions.open_commit_requested.connect(opened.append)
         menu = self.panel.menu_for(self.older)
         texts = [a.text() for a in menu.actions() if not a.isSeparator()]
-        self.assertEqual(texts, [OPEN_COMMIT_TEXT, "Apply", "Pop", "Drop…"])
+        self.assertEqual(texts, [OPEN_WINDOW_TEXT, "Apply", "Pop", "Drop…"])
 
         for action in menu.actions():
             if not action.isSeparator():
@@ -178,7 +178,7 @@ class StashPanelTests(unittest.TestCase):
         wait_idle(self.session)
         menu = self.panel.menu_for(self.older)
         state = {a.text(): a.isEnabled() for a in menu.actions() if not a.isSeparator()}
-        self.assertEqual(state, {OPEN_COMMIT_TEXT: True, "Apply" + NOT_CLEAN: False,
+        self.assertEqual(state, {OPEN_WINDOW_TEXT: True, "Apply" + NOT_CLEAN: False,
                                  "Pop" + NOT_CLEAN: False, "Drop…": True})
 
     def test_the_stash_changes_button_is_the_action(self):

@@ -3,9 +3,11 @@ RZG-83), in one place: the Branches and Stashes panels and History's ref labels
 offer the same actions, so they can't drift apart. Each action asks ``ctx.actions``;
 nothing runs here.
 
-- A branch: Switch to, New Branch from, New Worktree from, Rename, Delete, the
-  Merge / Rebase submenu and Copy Name. What can't apply to the current branch is
-  disabled and says so.
+- A branch: Open in New Window (``add_open_window``, RZG-85), Switch to, New Branch
+  from, New Worktree from, Rename, Delete, the Merge / Rebase submenu and Copy Name.
+  What can't apply to the current branch is disabled and says so. A window shows a
+  worktree, so Open in New Window opens (or raises) the window of the worktree the
+  branch is checked out in, or asks for a New Worktree on it if none has it.
 - A remote branch: its checkout entry (``add_checkout``, RZG-67) and Copy Name. The
   entry makes a local branch tracking it ("Switch to New Branch x"), or switches to
   the local branch that tracks it; it is disabled for the current branch, and for a
@@ -27,7 +29,7 @@ from PySide6.QtWidgets import QMenu
 from rzgit.core.ref_labels import RefKind, RefLabel
 from rzgit.core.remote_branch import Checkout, RemoteBranch
 from rzgit.git.git_models import Stash
-from rzgit.ui.app_actions import OPEN_COMMIT_TEXT, BranchOp, StashOp, WorktreeOp
+from rzgit.ui.app_actions import OPEN_WINDOW_TEXT, BranchOp, StashOp, WorktreeOp
 from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.widgets.context_menu import menu_text
 
@@ -57,6 +59,8 @@ class RefMenus:
             action.setEnabled(not blocked)
             action.triggered.connect(lambda _=False: request(op, name))
 
+        self.add_open_window(menu, name)
+        menu.addSeparator()
         add(menu, f"Switch to {label}", BranchOp.SWITCH, not_current=True)
         add(menu, f"New Branch from {label}…", BranchOp.NEW)
         worktree = menu.addAction(f"New Worktree from {label}…")
@@ -69,6 +73,25 @@ class RefMenus:
         add(integrate, f"Rebase {current} onto {label}…", BranchOp.REBASE, not_current=True)
         menu.addSeparator()
         _add_copy(menu, name)
+
+    def add_open_window(self, menu: QMenu, name: str, text: str = OPEN_WINDOW_TEXT) -> QAction:
+        """The entry that shows branch ``name`` in a window of its own (RZG-85): the
+        window of the worktree it's checked out in, else New Worktree on it. Disabled,
+        and saying so, for the current branch: it is this window's."""
+        branch = next((b for b in self.ctx.session.branches if b.name == name), None)
+        current = branch is not None and branch.is_current
+        action = menu.addAction(text + (CURRENT if current else ""))
+        action.setEnabled(not current)
+        actions = self.ctx.actions
+
+        if branch is not None and branch.worktree is not None:
+            path = branch.worktree
+            action.triggered.connect(lambda _=False: actions.request_open_worktree(path))
+        else:
+            action.triggered.connect(
+                lambda _=False: actions.request_worktree(WorktreeOp.NEW, name))
+
+        return action
 
     def add_remote(self, menu: QMenu, name: str) -> None:
         """Remote branch ``name``'s actions (``origin/main``); a remote that's no longer
@@ -121,7 +144,7 @@ class RefMenus:
             action.setEnabled(not blocked)
             action.triggered.connect(lambda _=False: actions.request_stash(op, stash))
 
-        menu.addAction(OPEN_COMMIT_TEXT).triggered.connect(
+        menu.addAction(OPEN_WINDOW_TEXT).triggered.connect(
             lambda _=False: actions.request_open_commit(stash))
         menu.addSeparator()
         add("Apply", StashOp.APPLY, needs_clean=True)

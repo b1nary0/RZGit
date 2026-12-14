@@ -101,6 +101,7 @@ class Branch:
     date: datetime | None = None  # its tip's committer date (Branches' Last commit sort)
     remote: str | None = None  # the upstream's remote, "." for a local branch (Pull fetches it)
     sha: str | None = None  # its tip (RZG-154: with HEAD's, what ``merged`` depends on)
+    worktree: str | None = None  # the worktree it's checked out in, this one too (RZG-85)
 
 
 @dataclass(frozen=True)

@@ -305,11 +305,12 @@ class Repo:
         out = self.git(
             "for-each-ref",
             "--format=%(HEAD)%00%(refname)%00%(upstream)%00%(upstream:track,nobracket)"
-            "%00%(committerdate:iso-strict)%00%(upstream:remotename)%00%(objectname)",
+            "%00%(committerdate:iso-strict)%00%(upstream:remotename)%00%(objectname)"
+            "%00%(worktreepath)",
             "refs/heads",
         )
         rows = [line.split("\0") for line in out.splitlines()]
-        tips = [(_short(ref), sha) for _head, ref, *_rest, sha in rows]
+        tips = [(_short(ref), sha) for _head, ref, *_rest, sha, _worktree in rows]
         current = next((_short(ref) for head, ref, *_rest in rows if head == "*"), None)
         merged: set[str] = set()
 
@@ -323,13 +324,14 @@ class Repo:
 
         branches = []
 
-        for head, ref, upstream, track, date, remote, sha in rows:
+        for head, ref, upstream, track, date, remote, sha, worktree in rows:
             ahead, behind = _ahead_behind(upstream, track)
             branches.append(Branch(
                 name=_short(ref), is_current=head == "*", merged=_short(ref) in merged,
                 upstream=_short(upstream) or None, ahead=ahead, behind=behind,
                 date=datetime.fromisoformat(date) if date else None,
-                remote=(remote or None) if upstream else None, sha=sha or None))
+                remote=(remote or None) if upstream else None, sha=sha or None,
+                worktree=worktree or None))
 
         return branches
 

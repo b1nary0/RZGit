@@ -184,9 +184,12 @@ follows that remote branch, choosing it switches to that branch instead. If a lo
 branch of that name follows something else, the entry is disabled and says "(local
 branch exists)", so your branch is never changed.
 
+Below them, **Open in New Window** lists the local branches again. Choose one to open it
+in a window of its own, as [the Branches panel's menu](#branches) does.
+
 When there are more than 15 branches, local and remote together, the list has a filter
-box at the top. Type part of a branch name to narrow the list, remote branches included,
-and press Enter to switch when only one branch is left.
+box at the top. Type part of a branch name to narrow the list, remote branches and
+**Open in New Window** included, and press Enter to switch when only one branch is left.
 
 ## History
 
@@ -535,11 +538,17 @@ The current branch is always the first row, whatever the order or grouping, abov
 headings. When HEAD is detached, the first row is "HEAD (detached at *sha*)" instead.
 
 - Double-click a branch to switch to it.
-- Right-click a branch for its menu: **Switch to** the branch, **New Branch from** it,
-  **New Worktree from** it, **Rename** it, **Delete** it, and the **Merge / Rebase**
-  submenu, which can merge the branch into the current one or rebase the current branch
-  onto it. **Copy Name** copies the branch's name. Commands that can't apply to the
-  current branch are disabled and say "(current branch)".
+- Right-click a branch for its menu: **Open in New Window**, **Switch to** the branch,
+  **New Branch from** it, **New Worktree from** it, **Rename** it, **Delete** it, and the
+  **Merge / Rebase** submenu, which can merge the branch into the current one or rebase
+  the current branch onto it. **Copy Name** copies the branch's name. Commands that can't
+  apply to the current branch are disabled and say "(current branch)".
+- **Open in New Window** shows the branch in a window of its own. A window shows a
+  worktree, so if the branch is checked out in another worktree, that worktree's window
+  opens, or comes to the front if it's already open. If no worktree has the branch, the
+  New Worktree dialog opens with the branch filled in, ready to make one; leave **Open
+  it** checked to open it in a new window. The current branch is already in this window,
+  so its entry is disabled. Remote branches don't have it: check one out first.
 
 RZGit asks before each of these commands, and the button that confirms names the command.
 

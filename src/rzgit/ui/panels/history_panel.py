@@ -53,7 +53,7 @@ from rzgit.core.ref_labels import labels_by_commit
 from rzgit.core.refresh import Refresh
 from rzgit.core.session_job import HISTORY_PAGE
 from rzgit.git.git_models import Commit, Stash
-from rzgit.ui.app_actions import OPEN_COMMIT_TEXT
+from rzgit.ui.app_actions import OPEN_WINDOW_TEXT
 from rzgit.ui.display_text import DATE_FORMAT, count_phrase
 from rzgit.ui.panels.graph_painter import GraphPainter
 from rzgit.ui.panels.history_model import (GRAPH_COLUMN, Change, MUTED_COLUMNS, SUBJECT_COLUMN,
@@ -500,7 +500,7 @@ class HistoryPanel(Panel):
         """The right-click menu of ``commit``'s row: Open in New Window, then a submenu
         for each ref its labels stand for (``RefMenus``, RZG-83)."""
         menu = QMenu(self)
-        menu.addAction(OPEN_COMMIT_TEXT).triggered.connect(lambda _=False: self._open(commit))
+        menu.addAction(OPEN_WINDOW_TEXT).triggered.connect(lambda _=False: self._open(commit))
         self._menus.add_labels(menu, self._model.labels.get(commit.sha, ()))
         return menu
 

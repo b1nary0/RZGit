@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
 from rzgit.core.commit_graph import CommitGraph
 from rzgit.ui.panels.history_model import (AUTHOR_COLUMN, COLUMNS, DATE_COLUMN, GRAPH_COLUMN,
                                                  HASH_COLUMN, MUTED_COLUMNS, SUBJECT_COLUMN)
-from rzgit.ui.app_actions import OPEN_COMMIT_TEXT
+from rzgit.ui.app_actions import OPEN_WINDOW_TEXT
 from rzgit.ui.panels.history_panel import HistoryPanel
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.widgets.column_header import ColumnHeader
@@ -262,7 +262,7 @@ class HistoryPanelTests(unittest.TestCase):
         enter[0].activated.emit()
         self.assertEqual(opened, [first, second])
         menu = self.panel.menu_for(first)
-        self.assertEqual([a.text() for a in menu.actions()], [OPEN_COMMIT_TEXT])
+        self.assertEqual([a.text() for a in menu.actions()], [OPEN_WINDOW_TEXT])
         menu.actions()[0].trigger()
         self.assertEqual(opened, [first, second, first])
 

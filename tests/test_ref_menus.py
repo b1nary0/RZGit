@@ -5,10 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu
 
-from rzgit.ui.app_actions import OPEN_COMMIT_TEXT, StashOp
+from rzgit.ui.app_actions import OPEN_WINDOW_TEXT, StashOp, WorktreeOp
 from rzgit.ui.panels.history_panel import HistoryPanel
+from rzgit.ui.panels.ref_menus import RefMenus
 from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
 
 TAG = "v1&2"  # "&" is a shortcut mark in menu text
@@ -65,15 +66,15 @@ class HistoryRefMenuTests(unittest.TestCase):
 
     def test_a_submenu_per_ref_in_label_order(self):
         self.assertEqual([e if e == "---" else e[0] for e in entries(self.menu)], [
-            OPEN_COMMIT_TEXT, "---", "Branch main", "Remote branch origin/main",
+            OPEN_WINDOW_TEXT, "---", "Branch main", "Remote branch origin/main",
             "Branch feature", "Tag v1&&2", "Stash stash@{0}"])
 
     def test_a_commit_without_labels_has_only_open(self):
-        self.assertEqual(entries(self.panel.menu_for(self.first)), [(OPEN_COMMIT_TEXT, True)])
+        self.assertEqual(entries(self.panel.menu_for(self.first)), [(OPEN_WINDOW_TEXT, True)])
 
     def test_a_branch_has_the_branches_panel_s_menu(self):
         main = entries(submenu(self.menu, "Branch main"))
-        self.assertEqual(main[0], ("Switch to main (current branch)", False))
+        self.assertEqual(main[2], ("Switch to main (current branch)", False))
         self.assertEqual(main[-1], ("Copy Name", True))
         seen = []
         self.ctx.actions.branch_requested.connect(lambda op, name: seen.append(name))
@@ -121,13 +122,13 @@ class HistoryRefMenuTests(unittest.TestCase):
 
     def test_a_stash_has_the_stashes_panel_s_menu(self):
         stash = submenu(self.menu, "Stash stash@{0}")
-        self.assertEqual(entries(stash), [(OPEN_COMMIT_TEXT, True), "---", ("Apply", True),
+        self.assertEqual(entries(stash), [(OPEN_WINDOW_TEXT, True), "---", ("Apply", True),
                                           ("Pop", True), "---", ("Drop…", True)])
         seen, opened = [], []
         self.ctx.actions.stash_requested.connect(lambda op, s: seen.append((op, s.message)))
         self.ctx.actions.open_commit_requested.connect(lambda c: opened.append(c.sha))
         trigger(stash, "Drop…")
-        trigger(stash, OPEN_COMMIT_TEXT)
+        trigger(stash, OPEN_WINDOW_TEXT)
         self.assertEqual(seen, [(StashOp.DROP, "wip")])
         self.assertEqual(opened, [self.ctx.session.stashes[0].sha])
 
@@ -136,4 +137,66 @@ class HistoryRefMenuTests(unittest.TestCase):
         self.ctx.session.refresh()
         wait_idle(self.ctx.session)
         first = next(c for c in self.ctx.session.history if c.sha == self.first.sha)
-        self.assertEqual(entries(self.panel.menu_for(first)), [(OPEN_COMMIT_TEXT, True)])
+        self.assertEqual(entries(self.panel.menu_for(first)), [(OPEN_WINDOW_TEXT, True)])
+
+
+class OpenBranchWindowTests(unittest.TestCase):
+    """A branch's Open in New Window (RZG-85): a window shows a worktree. ``main`` is
+    current, ``feature`` is checked out in a linked worktree, ``free`` in none."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = make_repo(Path(self._tmp.name) / "repo")
+        commit_file(self.repo, "a.txt", "1", "first")
+        git(self.repo, "branch", "free")
+        self.linked = Path(self._tmp.name) / "linked"
+        git(self.repo, "worktree", "add", "-q", "-b", "feature", str(self.linked))
+        self.ctx = make_panel_context(self)
+        self.addCleanup(self.ctx.session.shutdown)
+        self.ctx.session.open(self.repo)
+        wait_idle(self.ctx.session)
+        self.menus = RefMenus(self.ctx)
+        self.opened, self.asked = [], []
+        self.ctx.actions.open_worktree_requested.connect(self.opened.append)
+        self.ctx.actions.worktree_requested.connect(
+            lambda op, target: self.asked.append((op, target)))
+
+    def entry(self, name):
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        return self.menus.add_open_window(menu, name)
+
+    def test_each_branch_knows_its_worktree(self):
+        worktrees = {b.name: b.worktree for b in self.ctx.session.branches}
+        self.assertEqual(Path(worktrees["main"]).resolve(), self.repo.resolve())
+        self.assertEqual(Path(worktrees["feature"]).resolve(), self.linked.resolve())
+        self.assertIsNone(worktrees["free"])
+
+    def test_the_current_branch_is_this_window_s(self):
+        action = self.entry("main")
+        self.assertEqual((action.text(), action.isEnabled()),
+                         ("Open in &New Window (current branch)", False))
+
+    def test_a_branch_in_a_worktree_opens_its_window(self):
+        action = self.entry("feature")
+        self.assertEqual((action.text(), action.isEnabled()), ("Open in &New Window", True))
+        action.trigger()
+        self.assertEqual([Path(p).resolve() for p in self.opened], [self.linked.resolve()])
+        self.assertEqual(self.asked, [])
+
+    def test_a_branch_in_no_worktree_asks_for_one_on_it(self):
+        self.entry("free").trigger()
+        self.assertEqual(self.asked, [(WorktreeOp.NEW, "free")])
+        self.assertEqual(self.opened, [])
+
+    def test_in_a_linked_worktree_the_main_one_s_branch_opens_its_window(self):
+        self.ctx.session.open(self.linked)
+        wait_idle(self.ctx.session)
+        self.assertFalse(self.entry("feature").isEnabled())  # this window's now
+        self.entry("main").trigger()
+        self.assertEqual([Path(p).resolve() for p in self.opened], [self.repo.resolve()])
