@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 
 from rzgit.core.git_commands import CommandKind, GitCommand
 from rzgit.core.refresh import Refresh
-from rzgit.git.git_models import LastCommit
+from rzgit.git.git_models import FileStatus, LastCommit
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.theme.style_roles import Role, set_role
 
@@ -100,6 +100,9 @@ class CommitPanel(Panel):
         self._root: str | None = None  # the repository whose draft is in the fields
         self._focused: set[int] = set()  # ids of the fields that have focus
         self._pending: GitCommand | None = None  # our commit, still running
+        # The staged files of a status, by its identity: counted once per status, not
+        # on each keystroke (RZG-166; 10k files took ~1 ms a keystroke).
+        self._staged: tuple[tuple[FileStatus, ...], int] = ((), 0)
         self._pending_text = ""
         self._loading = False  # filling the fields: not an edit to save
         self._summary = None
@@ -243,7 +246,12 @@ class CommitPanel(Panel):
         if self._summary is None:
             return
 
-        staged = sum(f.is_staged for f in self.ctx.session.status)
+        status = self.ctx.session.status
+
+        if self._staged[0] is not status:
+            self._staged = (status, sum(f.is_staged for f in status))
+
+        staged = self._staged[1]
 
         if self._pending is not None:
             text = AMENDING if self._pending.kind is CommandKind.AMEND else COMMITTING

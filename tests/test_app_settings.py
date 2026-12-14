@@ -1,6 +1,7 @@
 import stat
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray
@@ -28,6 +29,25 @@ class AppSettingsTests(unittest.TestCase):
 
     def mode(self, path):
         return stat.S_IMODE(path.stat().st_mode)
+
+    def test_the_same_value_isnt_written_again(self):
+        """RZG-166: each window activation sets the last repository."""
+        store = self.settings._settings
+        self.settings.last_repo = "/repos/one"
+
+        with mock.patch.object(store, "setValue") as set_value:
+            self.settings.last_repo = "/repos/one"
+
+        set_value.assert_not_called()
+        self.settings.last_repo = "/repos/two"
+        self.assertEqual(self.reopen().last_repo, str(Path("/repos/two").resolve()))
+        self.settings.last_repo = None
+        self.assertIsNone(self.reopen().last_repo)
+
+        with mock.patch.object(store, "remove") as remove:
+            self.settings.last_repo = None  # gone already: nothing to remove
+
+        remove.assert_not_called()
 
     def test_only_the_user_reads_a_new_settings_file(self):
         path = Path(self._tmp.name) / "new" / "settings.ini"

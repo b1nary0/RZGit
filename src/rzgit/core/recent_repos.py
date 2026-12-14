@@ -60,9 +60,15 @@ class RecentRepos(QObject):
     # ---- changing --------------------------------------------------------------
 
     def touch(self, repo: Repo) -> None:
-        """``repo`` was opened now: it, and its main repository, go to the top."""
-        entry = _Entry(canonical_path(repo.root), canonical_path(repo.main_root),
-                       self._clock())
+        """``repo`` was opened now: it, and its main repository, go to the top. If it's
+        there already, nothing changes: the times only order the entries (RZG-166:
+        each window activation touches its repository)."""
+        root, main = canonical_path(repo.root), canonical_path(repo.main_root)
+
+        if self._entries and (self._entries[0].root, self._entries[0].main) == (root, main):
+            return
+
+        entry = _Entry(root, main, self._clock())
         self._entries = [entry] + [e for e in self._entries if e.root != entry.root]
         self._save()
 

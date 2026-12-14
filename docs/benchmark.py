@@ -961,6 +961,9 @@ def m20_typing(ctx: Context) -> list[Row]:
                 QCoreApplication.processEvents()
                 keystrokes.append(time.perf_counter() - start)
 
+            while_typing = len(writes.seconds)
+            pump(1.0)  # typing has paused: a draft waiting is written (RZG-166)
+
         typed_updates = list(updates.seconds)
         window._save_last_repo()  # the first activation stores them: a real change
         window._mark_used()
@@ -970,12 +973,14 @@ def m20_typing(ctx: Context) -> list[Row]:
 
     key = median_ms(keystrokes)
     numbers = {"keystroke_ms": key, "draft_writes": len(writes.seconds),
+               "writes_while_typing": while_typing,
                "action_updates": len(typed_updates), "update_ms": median_ms(typed_updates),
                "last_repo_rewrites": rewrites["last_repo"],
                "recent_rewrites": rewrites["recent"], "activations": ctx.sizes.activations}
     return [
         Row("20", "RZG-166", f"per keystroke, {ctx.sizes.typed} typed: time / draft writes",
-            f"{key} ms / {len(writes.seconds)} writes", verdict(key, 1, None), numbers),
+            f"{key} ms / {len(writes.seconds)} writes ({while_typing} while typing)",
+            verdict(key, 1, None), numbers),
         Row("21", "RZG-166", "_update_enabled while typing: calls / median",
             f"{len(typed_updates)} / {median_ms(typed_updates)} ms", "recorded", numbers),
         Row("22", "RZG-166", "settings file rewrites per activation: last repo / recent list",
@@ -1037,7 +1042,9 @@ def chain_import_ms(importtime: str) -> float:
 
 @measurement("23", "RZG-166", "startup import time of the VS Code helpers' modules")
 def m23_imports(ctx: Context) -> list[Row]:
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    import rzgit  # the code being measured: the one this run imports
+
+    env = {**os.environ, "PYTHONPATH": str(Path(rzgit.__file__).parent.parent)}
     runs = []
 
     for _ in range(5):
@@ -1066,11 +1073,19 @@ def m24_word_spans(ctx: Context) -> list[Row]:
     from rzgit.ui.panels.diff_rows import word_spans
 
     old, new = long_lines()
+    clear = getattr(word_spans, "cache_clear", lambda: None)  # kept per pair since RZG-166
+
+    def shown() -> None:
+        """A pair on screen: each of its two rows asks for the spans."""
+        clear()
+        word_spans(old, new)
+        word_spans(old, new)
+
     number = 20
-    seconds = min(timeit.repeat(lambda: word_spans(old, new), number=number, repeat=5)) / number
-    once = ms(seconds)
-    return [Row("24", "RZG-166", "per pair (each pair is computed twice today)", f"{once} ms",
-                "recorded", {"pair_ms": once})]
+    seconds = min(timeit.repeat(shown, number=number, repeat=5)) / number
+    pair = ms(seconds)
+    return [Row("24", "RZG-166", "per pair shown, both rows asking", f"{pair} ms",
+                "recorded", {"pair_ms": pair})]
 
 
 def bytes_per(build: Callable[[], Any], count: Callable[[Any], int]) -> tuple[float, int]:

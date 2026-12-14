@@ -178,7 +178,9 @@ class MainWindowTests(unittest.TestCase):
         window = self.start()
         self.assertTrue(window.session.open(repo))
         wait_idle(window.session)
-        CommitDrafts(self.tmp / "drafts").set(window.session.repo.root, "Fix é 日本")
+        drafts = CommitDrafts(self.tmp / "drafts")  # another process's, say
+        drafts.set(window.session.repo.root, "Fix é 日本")
+        drafts.flush()
         self.quit(window)
         again = self.start()
         again.open_last_repo()

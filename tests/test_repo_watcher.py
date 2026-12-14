@@ -455,6 +455,62 @@ class RepoWatcherTests(unittest.TestCase):
         self.assertEqual(self.session.status, ())
         self.assertEqual(self.calls, [])
 
+    def commit_unseen(self, branch, name):
+        """Commit a new file ``name`` on ``branch`` without touching the working tree."""
+        blob_file = Path(self._tmp.name) / "blob"  # outside the repository
+        blob_file.write_text(name)
+        blob = git(self.path, "hash-object", "-w", str(blob_file)).strip()
+        env = {"GIT_INDEX_FILE": str(Path(self._tmp.name) / "index")}
+        git(self.path, "read-tree", branch, env=env)
+        git(self.path, "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}", env=env)
+        tree = git(self.path, "write-tree", env=env).strip()
+        commit = git(self.path, "commit-tree", tree, "-p", branch, "-m", name).strip()
+        git(self.path, "update-ref", f"refs/heads/{branch}", commit)
+
+    def test_a_switch_s_own_writes_don_t_refresh_again_but_its_new_folders_are_watched(self):
+        """RZG-166: the Switch reloads STATUS itself; a second one would queue behind it."""
+        self.first_branch = self.session.head
+        git(self.path, "switch", "-q", "-c", "other")
+        (self.path / "lib" / "deep").mkdir(parents=True)
+        (self.path / "lib" / "deep" / "x.txt").write_text("x")
+        (self.path / "a.txt").write_text("on other")
+        git(self.path, "add", ".")
+        git(self.path, "commit", "-q", "-m", "other")
+        git(self.path, "switch", "-q", "-")
+        self.commit_unseen("other", "c.txt")  # a name the watcher has never seen
+        self.settle()
+        folders = self.watcher.folder_count
+        self.calls.clear()
+        self.session.switch_branch("other")
+        self.settle()
+        self.assertEqual(self.session.head, "other")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.watcher.folder_count, folders + 2)  # lib and lib/deep
+        (self.path / "lib" / "deep" / "x.txt").write_text("edited")  # after it: counts
+        self.settle()
+        self.assertEqual(self.calls, [Refresh.STATUS])
+        self.assertIn("lib/deep/x.txt", self.status_paths())
+        git(self.path, "checkout", "-q", "--", ".")
+        self.settle()
+        self.calls.clear()
+        self.session.switch_branch(self.first_branch)  # lib/ goes: unwatched, no refresh
+        self.settle()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.watcher.folder_count, folders)
+
+    def test_a_stash_push_and_pop_don_t_refresh_again(self):
+        (self.path / "a.txt").write_text("changed")
+        (self.path / "src" / "b.txt").write_text("changed too")
+        self.settle()
+        self.calls.clear()
+        self.session.stash_changes("wip")
+        self.settle()
+        self.assertEqual(self.session.status, ())
+        self.session.apply_stash(self.session.stashes[0].sha, pop=True)
+        self.settle()
+        self.assertEqual(sorted(self.status_paths()), ["a.txt", "src/b.txt"])
+        self.assertEqual(self.calls, [])
+
     def test_a_refresh_causes_no_refresh(self):
         (self.path / "a.txt").write_text("a")  # same content: the index's stat info is stale
         self.settle()

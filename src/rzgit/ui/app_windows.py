@@ -183,9 +183,12 @@ class AppWindows(QObject):
         return self._settings_window
 
     def shutdown(self) -> None:
-        """Stop every window's work (app.py, after the event loop)."""
+        """Stop every window's work, and write the drafts still waiting (app.py, after
+        the event loop)."""
         for w in self._open:
             w.shutdown()
+
+        self._drafts.flush()
 
     # ---- internals ------------------------------------------------------------
 

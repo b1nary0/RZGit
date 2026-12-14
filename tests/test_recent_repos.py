@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -114,6 +115,23 @@ class RecentReposTests(unittest.TestCase):
         signals = SignalRecorder(self.recent, "changed")
         self.recent.touch(repo(self.tmp / "a"))
         self.assertEqual(signals.names(), ["changed"])
+
+    def test_touching_the_newest_again_changes_nothing(self):
+        """RZG-166: each window activation touches its repository."""
+        a, b = self.tmp / "a", self.tmp / "b"
+        self.recent.touch(repo(a))
+        signals = SignalRecorder(self.recent, "changed")
+        saved = AppSettings(self.path).recent_repos
+
+        with mock.patch.object(AppSettings, "recent_repos", new_callable=mock.PropertyMock) as prop:
+            self.recent.touch(repo(a))
+
+        prop.assert_not_called()
+        self.assertEqual((signals.names(), AppSettings(self.path).recent_repos), ([], saved))
+        self.recent.touch(repo(b))  # another goes to the top: saved, and changed
+        self.recent.touch(repo(a))  # back: a is newest again, so it moves
+        self.assertEqual(signals.names(), ["changed", "changed"])
+        self.assertEqual(self.recent.repositories(), (a, b))
 
     def test_malformed_entries_are_dropped(self):
         good = {"root": str(self.tmp / "a"), "main": str(self.tmp / "a"), "opened": 5}

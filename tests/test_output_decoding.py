@@ -195,6 +195,7 @@ class FolderNameTests(unittest.TestCase):
             drafts = CommitDrafts(folder)
             root = Path(folder) / "caf\udce9"
             drafts.set(root, "draft")
+            drafts.flush()
             self.assertEqual(CommitDrafts(folder).get(root), "draft")
             self.assertEqual(drafts.get(Path(folder) / "caf"), "")
 

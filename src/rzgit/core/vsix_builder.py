@@ -3,15 +3,15 @@
 A .vsix is a zip: ``[Content_Types].xml``, ``extension.vsixmanifest`` and the
 extension's files under ``extension/``. ``vsce`` would make one, but needs npm;
 this needs nothing, so RZGit can install the extension itself. Plain Python.
+``zipfile`` and ``xml.sax.saxutils`` are imported where used: they pull in dozens of
+modules, and the app imports this one at every start (RZG-166).
 """
 
 from __future__ import annotations
 
 import json
-import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from xml.sax.saxutils import escape, quoteattr
 
 # Only these go into the package (no tests or editor files).
 FILES = ("package.json", "extension.js", "README.md")
@@ -51,6 +51,8 @@ def extension_info(folder: Path) -> ExtensionInfo:
 
 
 def manifest(info: ExtensionInfo) -> str:
+    from xml.sax.saxutils import escape, quoteattr  # only when packing (see the top)
+
     attr = quoteattr  # a quoted, escaped attribute value
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
@@ -79,6 +81,8 @@ def manifest(info: ExtensionInfo) -> str:
 
 def build_vsix(folder: Path, out: Path) -> ExtensionInfo:
     """Write the extension in ``folder`` to ``out`` as a .vsix; its identity."""
+    import zipfile  # only when packing (see the top)
+
     info = extension_info(folder)
 
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as vsix:

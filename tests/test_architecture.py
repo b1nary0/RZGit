@@ -5,7 +5,10 @@ test that feeds it a small source breaking its rule, so every rule is shown to f
 from __future__ import annotations
 
 import ast
+import os
 import re
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -529,6 +532,22 @@ def badly_named_signals(source: str) -> list[str]:
                     found.append(f"{node.lineno}: {cls.name}.{name}")
 
     return found
+
+
+class StartupImportTests(unittest.TestCase):
+    """Modules only the rare VS Code actions use load when they're used, not at every
+    start (RZG-166: 35 ms of imports): packing the extension, and the definition
+    socket. (zipfile itself PySide6 imports.)"""
+
+    LATER = ("xml.sax.saxutils", "PySide6.QtNetwork", "urllib.request", "http.client", "ssl")
+
+    def test_starting_the_app_doesn_t_import_them(self):
+        code = ("import sys, rzgit.app\n"
+                f"print(' '.join(m for m in {self.LATER!r} if m in sys.modules))")
+        env = {**os.environ, "PYTHONPATH": str(SRC.parent), "QT_QPA_PLATFORM": "offscreen"}
+        found = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                               env=env, check=True).stdout.split()
+        self.assertEqual(found, [])
 
 
 class SignalNameTests(unittest.TestCase):

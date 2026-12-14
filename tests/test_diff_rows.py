@@ -104,6 +104,17 @@ class UnifiedRowsTests(unittest.TestCase):
         diff = FileDiff("f", (Hunk(HEADER, 1, 1, (DiffLine(A, None, 1, "a\rb\u2029c\r"),)),))
         self.assertEqual(unified_rows(diff)[1].text, "a␍b¶c␍")
 
+        for alone, shown in (("a\u2028b", "a␤b"), ("a\u2029b", "a¶b")):  # each on its own
+            diff = FileDiff("f", (Hunk(HEADER, 1, 1, (DiffLine(A, None, 1, alone),)),))
+            self.assertEqual(unified_rows(diff)[1].text, shown)
+
+    def test_a_plain_line_keeps_its_own_string(self):
+        """RZG-166: translating every line made a copy of each (~1.8 MB at 20k lines)."""
+        line = DiffLine(A, None, 1, "plain text\twith a tab")
+        row = unified_rows(FileDiff("f", (Hunk(HEADER, 1, 1, (line,)),)))[1]
+        self.assertIs(row.text, line.text)
+        self.assertIsNone(row.raw)
+
     def test_no_hunks_no_rows(self):
         self.assertEqual(unified_rows(FileDiff("f")), ())
 

@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from rzgit.core.commit_drafts import CommitDrafts, drafts_folder
+from PySide6.QtTest import QTest
+
+from rzgit.core.commit_drafts import SAVE_DELAY_MS, CommitDrafts, drafts_folder
 from tests.support import qt_app
 
 
@@ -36,6 +38,7 @@ class CommitDraftsTests(unittest.TestCase):
         drafts = CommitDrafts(self.folder)
         drafts.set("/repos/one", "Fix one")
         drafts.set("/repos/two", "Fix two")
+        drafts.flush()
         files = self.files()
         self.assertEqual(len(files), 2)
         self.assertEqual({json.loads(f.read_text())["root"] for f in files},
@@ -48,7 +51,9 @@ class CommitDraftsTests(unittest.TestCase):
         first.get("/repos/one"), second.get("/repos/two")
         first.set("/repos/one", "From the first")
         second.set("/repos/two", "From the second")
+        second.flush()
         first.set("/repos/one", "From the first, again")
+        first.flush()
         self.assertEqual(second.get("/repos/one"), "From the first, again")  # read, not cached
         self.assertEqual(first.get("/repos/two"), "From the second")
         self.assertEqual(CommitDrafts(self.folder).get("/repos/two"), "From the second")
@@ -67,26 +72,33 @@ class CommitDraftsTests(unittest.TestCase):
     def test_a_blank_draft_is_removed(self):
         drafts = CommitDrafts(self.folder)
         drafts.set("/repos/one", "Fix")
+        drafts.flush()
         drafts.set("/repos/one", "  \n")
         self.assertEqual(drafts.get("/repos/one"), "")
+        drafts.flush()
         self.assertEqual(self.files(), [])
 
     def test_an_unchanged_draft_isnt_written_again(self):
         drafts = CommitDrafts(self.folder)
         drafts.set("/repos/one", "Fix")
+        drafts.flush()
 
         with mock.patch.object(CommitDrafts, "_replace") as replace:
             drafts.set("/repos/one", "Fix")
+            drafts.flush()
 
         replace.assert_not_called()
 
     def test_drafts_survive_a_restart(self):
-        CommitDrafts(self.folder).set("/repos/one", "Half written\n\nBody é 日本")
+        drafts = CommitDrafts(self.folder)
+        drafts.set("/repos/one", "Half written\n\nBody é 日本")
+        drafts.flush()  # as the app does when it quits
         self.assertEqual(CommitDrafts(self.folder).get("/repos/one"), "Half written\n\nBody é 日本")
 
     def test_a_file_that_isnt_valid_reads_as_no_draft(self):
         drafts = CommitDrafts(self.folder)
         drafts.set("/repos/one", "Fix")
+        drafts.flush()
         (file,) = self.files()
 
         for content in ("{not json", "[1]", json.dumps({"root": "/repos/other", "text": "x"}),
@@ -97,13 +109,33 @@ class CommitDraftsTests(unittest.TestCase):
                 self.assertEqual(drafts.get("/repos/one"), "")
 
         drafts.set("/repos/one", "Fixed")  # replaces it
-        self.assertEqual(drafts.get("/repos/one"), "Fixed")
+        drafts.flush()
+        self.assertEqual(CommitDrafts(self.folder).get("/repos/one"), "Fixed")
 
     def test_a_failed_write_is_logged_not_raised(self):
         self.folder.write_text("a file, not a folder")
 
+        drafts = CommitDrafts(self.folder)
+        drafts.set("/repos/one", "Fix")
+
         with self.assertLogs("rzgit.core.commit_drafts", "WARNING"):
-            CommitDrafts(self.folder).set("/repos/one", "Fix")
+            drafts.flush()
+
+    def test_typing_writes_once_it_pauses_and_meanwhile_reads_get_the_text(self):
+        """RZG-166: each keystroke used to read, parse and rewrite the file."""
+        drafts = CommitDrafts(self.folder)
+
+        with mock.patch.object(CommitDrafts, "_replace", wraps=CommitDrafts._replace) as replace:
+            for typed in ("F", "Fi", "Fix"):  # one per keystroke
+                drafts.set("/repos/one", typed)
+
+            self.assertEqual(drafts.get("/repos/one"), "Fix")  # this process sees it at once
+            self.assertEqual(CommitDrafts(self.folder).get("/repos/one"), "")  # not written
+            replace.assert_not_called()
+            QTest.qWait(SAVE_DELAY_MS + 300)
+            self.assertEqual(replace.call_count, 1)
+
+        self.assertEqual(CommitDrafts(self.folder).get("/repos/one"), "Fix")
 
     def test_the_app_keeps_drafts_in_its_data_folder(self):
         self.assertEqual(drafts_folder().name, "commit-drafts")

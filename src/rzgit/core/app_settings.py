@@ -313,9 +313,12 @@ class AppSettings:
         return value if isinstance(value, bool) else default
 
     def _set(self, key: str, value: object) -> None:
+        """Store ``value`` (None removes it); the same value isn't written again
+        (RZG-166: each window activation sets the last repository)."""
         if value is None:
-            self._settings.remove(key)
-        else:
+            if self._settings.contains(key):
+                self._settings.remove(key)
+        elif self._settings.value(key) != value:
             self._settings.setValue(key, value)
 
 

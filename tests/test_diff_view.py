@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit
 
+from rzgit.ui.panels import diff_rows
 from rzgit.ui.panels.diff_rows import NO_NEWLINE, DiffRow, RowKind, TextPos
 from rzgit.ui.panels.diff_gutter import MARKS
 from rzgit.ui.panels.diff_view import DiffView, Numbers
@@ -188,6 +189,21 @@ class DiffViewWordTests(unittest.TestCase):
                 return top, height
 
         raise AssertionError(n)
+
+    def test_a_pair_is_compared_once_in_one_view_or_two(self):
+        """RZG-166: each row of a pair ran the matcher, in each view showing it."""
+        diff_rows.word_spans.cache_clear()
+
+        with mock.patch.object(diff_rows, "SequenceMatcher",
+                               wraps=diff_rows.SequenceMatcher) as matcher:
+            view = self.make_view()
+            spans = [view.word_spans_of(n) for n in (1, 2, 3, 4)]
+            other = self.make_view()  # as the other side of side by side would
+            again = [other.word_spans_of(n) for n in (1, 2, 3, 4)]
+
+        self.assertEqual(matcher.call_count, 2)  # two pairs
+        self.assertEqual(spans, again)
+        self.assertTrue(all(spans))
 
     def test_the_rects_cover_the_changed_word_only(self):
         view = self.make_view()

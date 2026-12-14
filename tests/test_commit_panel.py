@@ -273,6 +273,21 @@ class CommitPanelTests(unittest.TestCase):
         self.assertEqual(self.panel.count_label.text(), "14/50")
         self.assertTrue(self.action.isEnabled())
 
+    def test_typing_doesn_t_count_the_staged_files_again(self):
+        """RZG-166: the button's count walked the whole status on each keystroke."""
+        self.stage()
+        self.open()
+
+        with mock.patch("rzgit.ui.panels.commit_panel.sum", create=True, wraps=sum) as counted:
+            self.type("One")
+            self.type("One more")
+
+        counted.assert_not_called()
+        self.assertEqual(self.button()[0], "Commit 1 File")
+        self.stage("b.txt")  # a new status: counted again
+        self.refresh()
+        self.assertEqual(self.button()[0], "Commit 2 Files")
+
     def test_summary_counter_warns_past_72(self):
         self.stage()
         self.open()

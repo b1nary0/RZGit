@@ -28,9 +28,9 @@ import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QTimer, Signal
-from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtWidgets import QWidget
 
 from rzgit.core.symbol_at import find_symbol_near
@@ -46,6 +46,9 @@ from rzgit.core.vscode_socket import (
 from rzgit.ui.vscode_extension_installer import VSCodeExtensionInstaller
 from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCodeLauncher
 from rzgit.ui.widgets.message_box import ButtonRole, Prompts
+
+if TYPE_CHECKING:  # imported where the socket is made
+    from PySide6.QtNetwork import QLocalSocket
 
 log = logging.getLogger(__name__)
 
@@ -262,6 +265,9 @@ class _Exchange(QObject):
         self._folder, self._path, self._data = path.parent, str(path), request.data()
         self._done: Callable[[Reply | None], None] | None = done  # None once called
         self._connect_ms, self._buffer = CONNECT_MS, b""
+        # QtNetwork loads only when a definition is asked for, not at every start (RZG-166).
+        from PySide6.QtNetwork import QLocalSocket
+
         self._socket = QLocalSocket(self)
         self._socket.connected.connect(self._on_connected)
         self._socket.errorOccurred.connect(self._on_error)

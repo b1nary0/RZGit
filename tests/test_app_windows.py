@@ -458,6 +458,15 @@ class AppWindowsTests(unittest.TestCase):
         self.windows.shutdown()  # after the loop: not shut down twice
         shutdown.assert_called_once()
 
+    def test_quitting_writes_the_drafts_still_waiting(self):
+        """RZG-166: a draft is written once typing pauses, or as the app quits."""
+        self.open(self.one)
+        self.drafts.set(self.one, "Typed just before quitting")
+        self.assertEqual(CommitDrafts(self.tmp / "drafts").get(self.one), "")  # waiting
+        self.windows.shutdown()
+        self.assertEqual(CommitDrafts(self.tmp / "drafts").get(self.one),
+                         "Typed just before quitting")
+
     def test_quit_closes_every_window(self):
         a, b = self.open(self.one), self.open(self.two)
         a.ctx.actions.quit.trigger()

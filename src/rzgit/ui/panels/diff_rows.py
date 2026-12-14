@@ -19,6 +19,7 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from enum import StrEnum
+from functools import lru_cache
 import re
 from types import MappingProxyType
 
@@ -65,6 +66,7 @@ _KINDS = MappingProxyType({LineKind.CONTEXT: RowKind.CONTEXT, LineKind.ADDED: Ro
 # A text view starts a new row at these; show them as symbols instead, so rows
 # and lines stay one to one (a CRLF line end shows as "␍").
 _VISIBLE = str.maketrans({"\r": "␍", "\u2028": "␤", "\u2029": "¶"})
+_INVISIBLE = re.compile("[\r\u2028\u2029]")  # a line to translate: most need no copy
 
 
 def unified_rows(diff: FileDiff) -> tuple[DiffRow, ...]:
@@ -294,7 +296,10 @@ def fold_built(built: BuiltRows, folded: Collection[FoldKey]
 
 
 def _rows(line: DiffLine, hunk: int, index: int) -> list[DiffRow]:
-    text = line.text[:MAX_LINE_CHARS].translate(_VISIBLE)
+    text = line.text[:MAX_LINE_CHARS]  # a short line's own string, not a copy
+
+    if _INVISIBLE.search(text):
+        text = text.translate(_VISIBLE)
 
     if len(line.text) > MAX_LINE_CHARS:
         text += f"… ({len(line.text) - MAX_LINE_CHARS:,} more characters)"
@@ -478,9 +483,11 @@ def split_partners(left: Sequence[DiffRow],
     return old, new
 
 
+@lru_cache(maxsize=1024)
 def word_spans(old: str, new: str) -> tuple[Spans, Spans] | None:
     """The changed character ranges of ``old`` and of ``new``, or None when the
-    two have too little in common (or are too long) to compare by words."""
+    two have too little in common (or are too long) to compare by words. Kept for
+    the last pairs asked: each of a pair's rows asks, in one view or in two (RZG-166)."""
     if len(old) > WORD_MAX_LENGTH or len(new) > WORD_MAX_LENGTH:
         return None
 

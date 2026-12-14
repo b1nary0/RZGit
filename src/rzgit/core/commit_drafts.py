@@ -4,11 +4,15 @@ The Commit panel keeps its message here as it is typed, so it comes back
 after switching repositories or restarting. Panels don't get AppSettings;
 this holds only the drafts.
 
-Each repository's draft is a file of its own, and nothing is cached: every
-read goes to the file and every write replaces only that file, atomically.
-One CommitDrafts is shared by every window, and a second app process can
-run beside it: none of them can overwrite another repository's draft, or
-put back an older copy of one.
+Each repository's draft is a file of its own: a write replaces only that file,
+atomically. One CommitDrafts is shared by every window, and a second app process
+can run beside it: none of them can overwrite another repository's draft, or put
+back an older copy of one.
+
+**Written once typing pauses** (RZG-166): ``set`` keeps the text in memory and
+writes it ``SAVE_DELAY_MS`` after the last change, or at ``flush`` (the app
+flushes as it quits). Until then a read in this process gets the waiting text;
+any other read goes to the file. Another process sees the text once it's written.
 
 A file is named by the SHA-1 of its key, the root's ``canonical_path`` (so every
 path to one repository finds one draft), and holds ``{"root", "text"}``. One that
@@ -25,11 +29,13 @@ import os
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths
+from PySide6.QtCore import QObject, QStandardPaths, QTimer
 
 from rzgit.git.repo import canonical_path
 
 log = logging.getLogger(__name__)
+
+SAVE_DELAY_MS = 500  # a draft is written once typing has paused this long
 
 
 def drafts_folder() -> Path:
@@ -38,15 +44,26 @@ def drafts_folder() -> Path:
     return Path(QStandardPaths.writableLocation(location)) / "commit-drafts"
 
 
-class CommitDrafts:
-    def __init__(self, folder: str | Path):
+class CommitDrafts(QObject):
+    def __init__(self, folder: str | Path, parent: QObject | None = None):
         """``folder``: where the draft files are (made when the first is written)."""
+        super().__init__(parent)
         self._folder = Path(folder)
+        self._keys: dict[str, str] = {}  # each root as given → its key
+        self._waiting: dict[str, str] = {}  # each key's text not written yet
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(SAVE_DELAY_MS)
+        self._timer.timeout.connect(self.flush)
 
-    @staticmethod
-    def _key(root: str | Path) -> str:
+    def _key(self, root: str | Path) -> str:
         """The canonical ``root``, so every path to a repository is one key (§6.3)."""
-        return str(canonical_path(root))
+        given = str(root)
+
+        if (key := self._keys.get(given)) is None:
+            key = self._keys[given] = str(canonical_path(root))
+
+        return key
 
     def _file(self, key: str) -> Path:
         # surrogateescape: a folder name that isn't UTF-8 (spec §4.1, "Output decoding")
@@ -57,6 +74,13 @@ class CommitDrafts:
         """The draft for the repository at ``root`` ("" if none)."""
         key = self._key(root)
 
+        if (text := self._waiting.get(key)) is not None:
+            return text if text.strip() else ""  # a blank one is no draft
+
+        return self._read(key)
+
+    def _read(self, key: str) -> str:
+        """The draft of ``key`` in its file ("" if none)."""
         path = self._file(key)
 
         try:
@@ -76,16 +100,24 @@ class CommitDrafts:
         return text
 
     def set(self, root: str | Path, text: str) -> None:
-        """Keep ``text`` as the draft for ``root``; a blank text removes it."""
-        key = self._key(root)
+        """Keep ``text`` as the draft for ``root``; a blank text removes it. It is
+        written once no change has come for ``SAVE_DELAY_MS``."""
+        self._waiting[self._key(root)] = text
+        self._timer.start()
 
-        if text.strip() and self.get(key) == text:
-            return
+    def flush(self) -> None:
+        """Write every waiting draft now."""
+        self._timer.stop()
+        waiting, self._waiting = self._waiting, {}
 
-        try:
-            self._write(key, text)
-        except OSError as exc:
-            log.warning("Can't save the commit draft for %s (%s)", key, exc)
+        for key, text in waiting.items():
+            if text.strip() and self._read(key) == text:
+                continue
+
+            try:
+                self._write(key, text)
+            except OSError as exc:
+                log.warning("Can't save the commit draft for %s (%s)", key, exc)
 
     def _write(self, key: str, text: str) -> None:
         """Replace the file of ``key`` with ``text``, or delete it for a blank text."""

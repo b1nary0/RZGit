@@ -29,8 +29,11 @@ tree name git doesn't ignore → STATUS; locks, objects and logs → nothing.
 ``max_delay_ms`` after the first, so a checkout or a build is one refresh.
 
 **Not the app's own:** while ``session.commands_in_flight`` isn't empty, changes in
-``.git`` and to the paths of an in-flight Discard are theirs and dropped; events
-already waiting are read on ``command_finished``, so late ones are dropped too.
+``.git`` and to the paths of an in-flight Discard are theirs and dropped; while a
+Switch, Merge, Rebase, Pull or stash push or apply runs, so are all working tree
+changes, whose STATUS the command's own reload has (RZG-166): their new names and
+folders are still checked and watched. Events already waiting are read on
+``command_finished``, so late ones are dropped too.
 While a network command runs, remote refs and tags are dropped (the session
 refreshes BRANCHES when it ends), but local refs still count.
 
@@ -86,7 +89,11 @@ _REF_NAMESPACES = MappingProxyType({
 _RECOUNT_REFS = frozenset({"replace"})
 # Written by a fetch or a push, whose own refresh covers them when it ends (§4.1).
 _NETWORK_REFS = frozenset({"remotes", "tags"})
-_WRITES_WORKTREE = frozenset({CommandKind.DISCARD, CommandKind.DISCARD_LINES})
+# Commands that write the working tree, which reload STATUS themselves: a Discard
+# writes only its paths; these may write anywhere in it.
+_WRITES_PATHS = frozenset({CommandKind.DISCARD, CommandKind.DISCARD_LINES})
+_WRITES_ANYWHERE = frozenset({CommandKind.SWITCH, CommandKind.MERGE, CommandKind.REBASE,
+                              CommandKind.PULL, CommandKind.STASH_PUSH, CommandKind.STASH_APPLY})
 _MAX_IGNORED = 10_000  # ignored names remembered at most (RZG-157)
 WATCHES_FILE = "/proc/sys/fs/inotify/max_user_watches"
 MAX_FOLDERS = 100_000  # watched at most, however many watches the system allows
@@ -229,6 +236,7 @@ class RepoWatcher(QObject):
         self._recount = False  # a replace ref or shallow changed (RZG-154)
         self._unknown: set[str] = set()  # names to check with check-ignore
         self._new_folders: set[str] = set()
+        self._quiet: set[str] = set()  # of those, the ones an own command wrote (RZG-166)
         self._rebuild = False
         self._first_change = 0.0
         self._network = False  # a fetch or push runs: its ref changes are its own
@@ -296,6 +304,7 @@ class RepoWatcher(QObject):
         self._recount = False
         self._unknown.clear()
         self._new_folders.clear()
+        self._quiet.clear()
         self._rebuild = False
         self._flush_waiting = False
         self._timer.stop()
@@ -405,7 +414,8 @@ class RepoWatcher(QObject):
             return
 
         in_flight = self._session.commands_in_flight
-        own_paths = {p for c in in_flight if c.kind in _WRITES_WORKTREE for p in c.paths}
+        own_paths = {p for c in in_flight if c.kind in _WRITES_PATHS for p in c.paths}
+        own_tree = any(c.kind in _WRITES_ANYWHERE for c in in_flight)
         changed = False
 
         for event in events:
@@ -415,7 +425,7 @@ class RepoWatcher(QObject):
             if event.folder in self._git_folders:
                 changed |= self._on_git_event(event, bool(in_flight))
             else:
-                changed |= self._on_worktree_event(event, own_paths)
+                changed |= self._on_worktree_event(event, own_paths, own_tree)
 
         if changed:
             self._schedule()
@@ -462,7 +472,9 @@ class RepoWatcher(QObject):
             if self._inotify.add(folder):
                 self._git_folders.add(folder)
 
-    def _on_worktree_event(self, event: InotifyEvent, own_paths: set[str]) -> bool:
+    def _on_worktree_event(self, event: InotifyEvent, own_paths: set[str], own_tree: bool) -> bool:
+        """``own_tree``: a command that writes anywhere in the working tree is running:
+        the change asks for no STATUS, but a new name or folder is still checked."""
         base = self._rel(event.folder)
 
         if base is None:
@@ -484,6 +496,10 @@ class RepoWatcher(QObject):
                     return False  # it was ignored
 
                 self._unwatch_tree(rel)
+
+                if own_tree:
+                    return False
+
                 self._parts |= Refresh.STATUS
                 return True
 
@@ -492,6 +508,10 @@ class RepoWatcher(QObject):
                     return False  # found ignored before (RZG-157)
 
                 self._new_folders.add(rel)
+
+                if own_tree:
+                    self._quiet.add(rel)
+
                 return True
 
             return False
@@ -502,9 +522,15 @@ class RepoWatcher(QObject):
             return False  # found ignored before: no task, no check-ignore (RZG-157)
 
         if rel in self._known:
+            if own_tree:
+                return False
+
             self._parts |= Refresh.STATUS
         else:
             self._unknown.add(rel)
+
+            if own_tree:
+                self._quiet.add(rel)
 
         return True
 
@@ -529,6 +555,8 @@ class RepoWatcher(QObject):
         unknown, self._unknown = tuple(sorted(self._unknown)), set()
         new, self._new_folders = tuple(sorted(self._new_folders)), set()
         rebuild, self._rebuild = self._rebuild, False
+        quiet, self._quiet = self._quiet, set()
+        loud = any(p not in quiet for p in (*unknown, *new))  # not all an own command's
 
         if not (unknown or new or rebuild):
             if parts:
@@ -538,7 +566,7 @@ class RepoWatcher(QObject):
 
         repo, max_folders, clears = self._repo, self._max_folders, self._ignored_clears
         self._start_task(lambda: _check(repo, unknown, new, rebuild, max_folders),
-                         lambda result: self._apply_check(result, parts, recount, clears))
+                         lambda result: self._apply_check(result, parts, recount, clears, loud))
 
     def _forget_ignored(self) -> None:
         """Check every name again: a rule may have changed (RZG-157)."""
@@ -546,7 +574,9 @@ class RepoWatcher(QObject):
         self._ignored_clears += 1
 
     def _apply_check(self, result: _CheckResult, parts: Refresh, recount: bool = False,
-                     clears: int = -1) -> None:
+                     clears: int = -1, loud: bool = True) -> None:
+        """``loud``: some name checked isn't from a command that writes anywhere in the
+        working tree, so a name or folder kept asks for STATUS."""
         if result.watch_set is not None:
             self._apply_watch_set(result.watch_set)
         elif not self._polling:
@@ -562,7 +592,7 @@ class RepoWatcher(QObject):
 
             self._ignored |= result.ignored
 
-        if result.kept or result.folders or result.watch_set is not None:
+        if (loud and (result.kept or result.folders)) or result.watch_set is not None:
             parts |= Refresh.STATUS
 
         if parts:
