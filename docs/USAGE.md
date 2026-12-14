@@ -392,6 +392,13 @@ window show the same number, and the lines you were looking at stay in view. Gro
 changes stay the same whatever that number is, and a line between two groups shows only
 once. While **Show Whole File** is on, the box is off: every line already shows.
 
+**Hunk headers.** A full `@@` line, git's hunk header, means lines are skipped above that
+group of changes. Where none are, as in the whole file or where a larger Context makes two
+groups share the unchanged lines between them, the **Hunk Headers** button in the bar (also
+**View → Hunk Headers**) chooses how each group starts: **Full** shows git's `@@` lines,
+**Slim** (the default) shows a thin row just above the group's changes, and **Off** shows
+nothing.
+
 **Next and previous difference.** The **↓** and **↑** buttons in the bar, **View → Next
 Difference** (F7) and **View → Previous Difference** (Shift+F7) move to the next or previous
 block of changed lines: lines added or removed in a row. They go from the text cursor while
@@ -407,15 +414,11 @@ column, because one side would be empty.
 
 **Whole file.** **View → Show Whole File**, or the **Show Whole File** button (2), shows
 every line of the file with the changes highlighted where they are, instead of only the
-changes and a few lines around them. While it is on:
-
-- A **Hunk Headers** button in the bar, also in **View → Hunk Headers**, chooses how each
-  group of changes is introduced: **Full** shows git's `@@` lines, **Slim** (the default)
-  shows a thin row above each group, and **Off** shows nothing.
-- Long stretches of unchanged lines can be folded. Click the **▾** mark beside such a
-  stretch to fold it into one "⋯ N unchanged lines" row, and click that row to unfold it.
-  Right-click for **Fold All Unchanged** and **Unfold All**. The *Diff* settings say how
-  long a stretch must be and whether files open folded.
+changes and a few lines around them. While it is on, long stretches of unchanged lines can
+be folded. Click the **▾** mark beside such a stretch to fold it into one "⋯ N unchanged
+lines" row, and click that row to unfold it. Right-click for **Fold All Unchanged** and
+**Unfold All**. The *Diff* settings say how long a stretch must be and whether files open
+folded.
 
 **Overview bar.** A thin bar beside the scroll bar shows the whole diff at once, from top
 to bottom. Removed lines are marked on its left half and added lines on its right half,

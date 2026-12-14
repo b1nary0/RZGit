@@ -14,7 +14,7 @@ from rzgit.core.selection import FileSelection, FileSource
 from rzgit.ui.app_actions import HunkHeaders
 from rzgit.ui.panels import diff_panel
 from rzgit.ui.panels.diff_panel import DiffPanel
-from rzgit.ui.panels.diff_view import DiffView
+from rzgit.ui.panels.diff_view import DiffView, Place
 from rzgit.ui.panels.diff_rows import (
     MAX_LINE_CHARS,
     RowKind,
@@ -799,9 +799,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
 
     def test_it_shows_every_line_and_off_shows_the_hunks_again(self):
         hunks_rows = self.view().rows
-        self.assertTrue(self.panel.headers_button.isHidden())
         self.whole()
-        self.assertFalse(self.panel.headers_button.isHidden())
         self.assertTrue(self.viewer.diff_whole)
         rows = self.view().rows
         self.assertEqual([r.new_no for r in rows if r.new_no], list(range(1, 101)))
@@ -811,7 +809,6 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.assertEqual([rows[n + 1].text for n in headers], ["line 30", "line 70"])
         self.assertEqual(self.view().hunk_link, "Stage Hunk")
         self.whole(False)
-        self.assertTrue(self.panel.headers_button.isHidden())
         self.assertEqual(self.view().rows, hunks_rows)
 
     def test_hunk_headers_full_slim_and_off(self):
@@ -1278,8 +1275,57 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.assertEqual([b.toolTip() for b in buttons],
                          ["Previous difference (Shift+F7)", "Next difference (F7)"])
 
-    def header_rows(self, view):
-        return [n for n, r in enumerate(view.rows) if r.kind is RowKind.HUNK]
+    def test_context_two_hunks_share_follows_the_hunk_headers_mode(self):
+        """RZG-98: at 20 lines the run between the changes is cut in two; nothing is
+        skipped there, so its header follows Hunk Headers, as in the whole file.
+        Lines 1 to 9 are skipped above the first: its full header stays."""
+        self.assertFalse(self.panel.headers_button.isHidden())  # here too, not only whole
+        self.assertEqual(self.panel.headers_button.toolTip(), diff_panel.HEADERS_TIP)
+        self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 20)
+        self.settle()
+
+        def headers(view):
+            return [(r.text[:11], view.rows[n + 1].text) for n, r in enumerate(view.rows)
+                    if r.kind is RowKind.HUNK]
+
+        first = ("@@ -10,41 +", "line 10")
+
+        for mode, expected in ((HunkHeaders.SLIM, [first, ("", "line 70")]),
+                               (HunkHeaders.OFF, [first]),
+                               (HunkHeaders.FULL, [first, ("@@ -51,40 +", "line 51")])):
+            self.actions.hunk_headers[mode].setChecked(True)
+
+            for side_by_side in (False, True):
+                with self.subTest(mode=mode, side_by_side=side_by_side):
+                    self.actions.side_by_side_diff.setChecked(side_by_side)
+                    self.settle()
+                    self.assertEqual(headers(self.panel.shown_views[0]), expected)
+
+    def test_with_headers_off_a_new_count_keeps_the_hunk_where_it_starts(self):
+        self.actions.hunk_headers[HunkHeaders.OFF].setChecked(True)
+        self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 10)  # apart: two full headers
+        self.settle()
+        view = self.view()
+        second = self.hunk_starts(view)[1]
+        self.assertIs(view.rows[second].kind, RowKind.HUNK)
+        view.verticalScrollBar().setValue(second - 3)
+        self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 20)  # joined: no header, starts at line 51
+        self.settle()
+        start = self.hunk_starts(view)[1]
+        self.assertEqual(view.rows[start].text, "line 51")
+        self.assertEqual(self.first_row(view), start - 3)
+        view.go_to(Place(frozenset(), None, (2, 0)), by_hunk=True)  # a hunk gone meanwhile
+        self.assertEqual(self.first_row(view), start - 3)
+
+    def hunk_starts(self, view):
+        """Where each hunk starts: its full header, or its first line (RZG-98)."""
+        starts = {}
+
+        for n, r in enumerate(view.rows):
+            if r.hunk is not None:
+                starts.setdefault(r.hunk, n)
+
+        return list(starts.values())
 
     def first_row(self, view):
         return view.verticalScrollBar().value()
@@ -1307,7 +1353,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
                 view = views[-1]
                 seventy = next(n for n, r in enumerate(view.rows) if r.text == "SEVENTY")
                 view.selection.set_rows([seventy])
-                second = self.header_rows(view)[1]
+                second = self.hunk_starts(view)[1]
 
                 for v in views:
                     v.verticalScrollBar().setValue(second - 3)  # its header 3 rows down
@@ -1316,7 +1362,7 @@ class DiffPanelWholeFileTests(unittest.TestCase):
                 self.settle()
 
                 for v in views:
-                    self.assertEqual(self.first_row(v), self.header_rows(v)[1] - 3)
+                    self.assertEqual(self.first_row(v), self.hunk_starts(v)[1] - 3)
 
                 self.assertEqual([view.rows[n].text for n in view.selection.rows], ["SEVENTY"])
                 self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 10)

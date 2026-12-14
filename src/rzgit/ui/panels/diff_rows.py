@@ -132,23 +132,42 @@ FOLD_KEEP = 3  # unchanged lines kept in view next to a change when it is
 _CHANGES = (RowKind.ADDED, RowKind.REMOVED, RowKind.FILLER)
 
 
-def whole_rows(diff: FileDiff, headers: str) -> tuple[DiffRow, ...]:
+def headed_rows(diff: FileDiff, headers: str) -> tuple[DiffRow, ...]:
     """``unified_rows`` with the hunk headers ``headers`` asks for (``HunkHeaders``,
-    in ``app_actions``): "full", "slim" or "off"."""
-    return _place_headers(headers, unified_rows(diff))[0]
+    in ``app_actions``: "full", "slim" or "off") where no lines are skipped before
+    a hunk (``joined_hunks``); a full header everywhere else (RZG-98)."""
+    return _place_headers(headers, joined_hunks(diff), unified_rows(diff))[0]
 
 
-def whole_split_rows(diff: FileDiff, headers: str
-                     ) -> tuple[tuple[DiffRow, ...], tuple[DiffRow, ...]]:
+def headed_split_rows(diff: FileDiff, headers: str
+                      ) -> tuple[tuple[DiffRow, ...], tuple[DiffRow, ...]]:
     """``split_rows`` with the hunk headers ``headers`` asks for, on both sides."""
-    left, right = _place_headers(headers, *split_rows(diff))
+    left, right = _place_headers(headers, joined_hunks(diff), *split_rows(diff))
     return left, right
 
 
-def _place_headers(headers: str,
+def joined_hunks(diff: FileDiff) -> frozenset[int]:
+    """The hunks with no lines skipped before them: the first if it starts at line 1,
+    and each that starts where the one before ends (a run of unchanged lines cut
+    in two, or the whole file). Only before the others does a full header tell of
+    a gap (RZG-98)."""
+    joined: set[int] = set()
+    old_next = 1  # the old line after the hunk before; skipped lines are on both sides
+
+    for k, hunk in enumerate(diff.hunks):
+        if hunk.old_start <= old_next:  # before it only as 0: an empty old file
+            joined.add(k)
+
+        old_next = hunk.old_start + sum(line.kind is not LineKind.ADDED for line in hunk.lines)
+
+    return frozenset(joined)
+
+
+def _place_headers(headers: str, joined: Collection[int],
                    *sides: Sequence[DiffRow]) -> list[tuple[DiffRow, ...]]:
-    """Rows of one or two sides that line up: full headers stay; slim ones go
-    before each hunk's first changed row (on either side); off, none."""
+    """Rows of one or two sides that line up: a ``joined`` hunk's full header stays,
+    a slim one goes before its first changed row (on either side), or with "off"
+    none; another hunk's full header always stays."""
     if headers == "full":
         return [tuple(rows) for rows in sides]
 
@@ -156,13 +175,13 @@ def _place_headers(headers: str,
     seen: set[int] = set()
 
     for n in range(len(sides[0])):
-        if sides[0][n].kind is RowKind.HUNK:
+        if sides[0][n].kind is RowKind.HUNK and sides[0][n].hunk in joined:
             continue
 
         hunk = next((rows[n].hunk for rows in sides
                      if rows[n].kind in _CHANGES and rows[n].hunk is not None), None)
 
-        if headers == "slim" and hunk is not None and hunk not in seen:
+        if headers == "slim" and hunk is not None and hunk in joined and hunk not in seen:
             seen.add(hunk)
 
             for rows in out:
@@ -292,14 +311,15 @@ class BuiltRows:
 
 def build_rows(diff: FileDiff, *, side_by_side: bool, whole: bool, headers: str,
                fold_min: int = FOLD_MIN_LINES, fold_kept: int = FOLD_KEEP) -> BuiltRows:
-    """``diff``'s rows, unified or side by side, with ``headers`` (whole file only)."""
+    """``diff``'s rows, unified or side by side, with ``headers``; the whole file's
+    with its foldable stretches."""
     sides: tuple[tuple[DiffRow, ...], ...]
 
     if side_by_side:
-        sides = whole_split_rows(diff, headers) if whole else split_rows(diff)
+        sides = headed_split_rows(diff, headers)
         partners: tuple[dict[int, str], ...] = split_partners(*sides)
     else:
-        sides = (whole_rows(diff, headers) if whole else unified_rows(diff),)
+        sides = (headed_rows(diff, headers),)
         partners = (unified_partners(sides[0]),)
 
     found = tuple(stretches(sides[0], fold_min, fold_kept)) if whole else ()

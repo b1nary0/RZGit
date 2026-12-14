@@ -216,19 +216,19 @@ class DiffView(QPlainTextEdit):
         return Place(selected, top, self._top_hunk(first))
 
     def _top_hunk(self, first: int) -> tuple[int, int] | None:
-        """The hunk at the top, as (its number, its header's row less ``first``):
-        the first whose header is on screen, else the one row ``first`` is in."""
-        headers = [n for n, r in enumerate(self._rows) if r.kind is RowKind.HUNK]
+        """The hunk at the top, as (its number, its mark's row less ``first``): the
+        first whose mark is on screen, else the one row ``first`` is in."""
+        marks = _hunk_marks(self._rows)
         page = self.verticalScrollBar().pageStep()
-        on_screen = [k for k, n in enumerate(headers) if first <= n < first + page]
-        above = [k for k, n in enumerate(headers) if n <= first]
+        on_screen = [k for k, n in marks.items() if first <= n < first + page]
+        above = [k for k, n in marks.items() if n <= first]
         k = on_screen[0] if on_screen else above[-1] if above else None
-        return None if k is None else (k, headers[k] - first)
+        return None if k is None else (k, marks[k] - first)
 
     def go_to(self, place: Place, show_selection: bool = True, by_hunk: bool = False) -> None:
         """Select ``place``'s lines again and, with ``show_selection``, scroll the
-        first of them into the middle; with ``by_hunk``, put its hunk's header back
-        at the same height (the same hunks, read with other context); otherwise
+        first of them into the middle; with ``by_hunk``, put its hunk's mark (``_hunk_marks``)
+        back at the same height (the same hunks, read with other context); otherwise
         (or with none) put its top line back at the top, or the nearest line after it."""
         rows = [n for n, r in enumerate(self._rows)
                 if _line_key(r) in place.selected and self.selection.selectable(n)]
@@ -237,11 +237,11 @@ class DiffView(QPlainTextEdit):
             self.selection.set_rows(rows)
 
         bar = self.verticalScrollBar()
-        headers = [n for n, r in enumerate(self._rows) if r.kind is RowKind.HUNK]
+        marks = _hunk_marks(self._rows)
 
-        if by_hunk and place.hunk is not None and place.hunk[0] < len(headers):
+        if by_hunk and place.hunk is not None and place.hunk[0] in marks:
             k, offset = place.hunk
-            bar.setValue(max(0, headers[k] - offset))
+            bar.setValue(max(0, marks[k] - offset))
         elif rows and show_selection:
             bar.setValue(max(0, rows[0] - bar.pageStep() // 2))
         elif place.top is not None:
@@ -813,6 +813,18 @@ class Place:
     selected: frozenset[LineKey]
     top: LineKey | None
     hunk: tuple[int, int] | None = None  # the top hunk: its number, its header's row less the top's
+
+
+def _hunk_marks(rows: Sequence[DiffRow]) -> dict[int, int]:
+    """Each hunk's number and the row it starts at, in order: its full header, or
+    its first line where its header is slim or off (RZG-98), the same place."""
+    marks: dict[int, int] = {}
+
+    for n, row in enumerate(rows):
+        if row.hunk is not None and row.hunk not in marks:
+            marks[row.hunk] = n
+
+    return marks
 
 
 def _line_key(row: DiffRow) -> LineKey:

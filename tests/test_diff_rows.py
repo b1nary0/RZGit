@@ -20,13 +20,14 @@ from rzgit.ui.panels.diff_rows import (
     stretches,
     unified_partners,
     unified_rows,
-    whole_rows,
-    whole_split_rows,
+    headed_rows,
+    headed_split_rows,
     word_spans,
     copy_text,
     touched_rows,
     difference_from,
     difference_starts,
+    joined_hunks,
 )
 from rzgit.core.diff_request import split_hunks
 
@@ -219,6 +220,71 @@ def whole_diff(n, changed):
     return split_hunks(FileDiff("f", (Hunk(f"@@ -1,{n} +1,{n} @@", 1, 1, tuple(lines)),)))
 
 
+def context_diff(first, last, changed):
+    """Lines ``first`` to ``last`` read as one hunk (wide context), the lines in
+    ``changed`` replaced, cut into hunks as the worker does."""
+    lines = []
+
+    for i in range(first, last + 1):
+        if i in changed:
+            lines += [DiffLine(R, i, None, f"old {i}"), DiffLine(A, None, i, f"new {i}")]
+        else:
+            lines.append(DiffLine(C, i, i, f"line {i}"))
+
+    count = last - first + 1
+    return split_hunks(FileDiff("f", (Hunk(f"@@ -{first},{count} +{first},{count} @@ f()",
+                                           first, first, tuple(lines)),)))
+
+
+class JoinedHunksTests(unittest.TestCase):
+    """RZG-98: a full header tells of skipped lines; elsewhere the Hunk Headers mode."""
+
+    SHARED = context_diff(10, 80, {30, 60})  # cut at line 45/46; lines 1 to 9 skipped
+
+    def headers(self, rows):
+        return [(r.text, r.hunk, rows[n + 1].text) for n, r in enumerate(rows)
+                if r.kind is K.HUNK]
+
+    def test_which_hunks_have_no_lines_skipped_before_them(self):
+        self.assertEqual(joined_hunks(whole_diff(80, {30, 60})), {0, 1})
+        self.assertEqual(len(self.SHARED.hunks), 2)
+        self.assertEqual(joined_hunks(self.SHARED), {1})
+        self.assertEqual(joined_hunks(DIFF), {0})  # from line 1
+        apart = FileDiff("f", (*context_diff(27, 33, {30}).hunks, *context_diff(57, 63, {60}).hunks))
+        self.assertEqual(joined_hunks(apart), set())
+        one_apart = FileDiff("f", (*context_diff(27, 33, {30}).hunks,
+                                   *context_diff(35, 41, {38}).hunks))  # line 34 skipped
+        self.assertEqual(joined_hunks(one_apart), set())
+        touching = FileDiff("f", (*context_diff(27, 33, {30}).hunks,
+                                  *context_diff(34, 40, {37}).hunks))
+        self.assertEqual(joined_hunks(touching), {1})
+        added = FileDiff("f", (Hunk("@@ -0,0 +1,1 @@", 0, 1, (DiffLine(A, None, 1, "a"),)),))
+        self.assertEqual(joined_hunks(added), {0})
+        removed = FileDiff("f", (Hunk("@@ -1,1 +0,0 @@", 1, 0, (DiffLine(R, 1, None, "a"),)),))
+        self.assertEqual(joined_hunks(removed), {0})
+        self.assertEqual(joined_hunks(FileDiff("e")), set())
+
+    def test_shared_context_follows_the_mode_after_a_gap_a_full_header_stays(self):
+        first = self.SHARED.hunks[0].header
+        self.assertEqual(self.headers(headed_rows(self.SHARED, "full")),
+                         [(first, 0, "line 10"), (self.SHARED.hunks[1].header, 1, "line 46")])
+        self.assertEqual(self.headers(headed_rows(self.SHARED, "slim")),
+                         [(first, 0, "line 10"), ("", 1, "old 60")])
+        self.assertEqual(self.headers(headed_rows(self.SHARED, "off")), [(first, 0, "line 10")])
+        self.assertEqual([r for r in headed_rows(self.SHARED, "off") if r.kind is not K.HUNK],
+                         [r for r in unified_rows(self.SHARED) if r.kind is not K.HUNK])
+
+    def test_side_by_side_both_sides_get_the_same_headers(self):
+        for headers in ("full", "slim", "off"):
+            with self.subTest(headers=headers):
+                left, right = headed_split_rows(self.SHARED, headers)
+                self.assertEqual(len(left), len(right))
+                self.assertEqual([n for n, r in enumerate(left) if r.kind is K.HUNK],
+                                 [n for n, r in enumerate(right) if r.kind is K.HUNK])
+                self.assertEqual([r.text for r in left if r.kind is K.HUNK],
+                                 [h for h, _k, _next in self.headers(headed_rows(self.SHARED, headers))])
+
+
 class WholeRowsTests(unittest.TestCase):
     """RZG-60: the whole file's hunk headers and folds."""
 
@@ -228,13 +294,13 @@ class WholeRowsTests(unittest.TestCase):
         return [(n, r.text, r.hunk) for n, r in enumerate(rows) if r.kind is K.HUNK]
 
     def test_full_headers_are_where_the_hunks_meet(self):
-        rows = whole_rows(self.DIFF, "full")
+        rows = headed_rows(self.DIFF, "full")
         self.assertEqual(rows, unified_rows(self.DIFF))
         self.assertEqual([h[1] for h in self.headers(rows)],
                          [h.header for h in self.DIFF.hunks])
 
     def test_slim_headers_have_no_text_and_sit_above_each_first_change(self):
-        rows = whole_rows(self.DIFF, "slim")
+        rows = headed_rows(self.DIFF, "slim")
         found = self.headers(rows)
         self.assertEqual([(t, h) for _n, t, h in found], [("", 0), ("", 1)])
 
@@ -243,22 +309,22 @@ class WholeRowsTests(unittest.TestCase):
             self.assertIs(rows[n - 1].kind, K.CONTEXT)
 
     def test_off_has_no_headers_and_every_line(self):
-        rows = whole_rows(self.DIFF, "off")
+        rows = headed_rows(self.DIFF, "off")
         self.assertEqual(self.headers(rows), [])
         self.assertEqual(len(rows), 82)
 
     def test_side_by_side_sides_get_the_same_headers(self):
         for headers in ("full", "slim", "off"):
-            left, right = whole_split_rows(self.DIFF, headers)
+            left, right = headed_split_rows(self.DIFF, headers)
             self.assertEqual(len(left), len(right))
             self.assertEqual(self.headers(left), self.headers(right))
 
-        left, right = whole_split_rows(self.DIFF, "slim")
+        left, right = headed_split_rows(self.DIFF, "slim")
         n = self.headers(left)[0][0]
         self.assertEqual((left[n + 1].kind, right[n + 1].kind), (K.REMOVED, K.ADDED))
 
     def test_long_unchanged_stretches_keep_three_lines_next_to_a_change(self):
-        rows = whole_rows(self.DIFF, "slim")
+        rows = headed_rows(self.DIFF, "slim")
         found = stretches(rows)
         # Lines 1-29 (at the top: none kept above), 31-59 and 61-80 (at the end).
         self.assertEqual([s.key for s in found], [(1, 1), (34, 34)])
@@ -268,24 +334,24 @@ class WholeRowsTests(unittest.TestCase):
 
     def test_the_numbers_are_parameters(self):
         """They are settings (spec §8.2)."""
-        rows = whole_rows(self.DIFF, "slim")
+        rows = headed_rows(self.DIFF, "slim")
         self.assertEqual(len(stretches(rows, min_lines=15)), 3)  # 61-80 too
         found = stretches(rows, keep_lines=5)
         self.assertEqual([s.lines for s in found], [29 - 5, 29 - 10])
         self.assertEqual(stretches(rows, min_lines=30), [])
 
     def test_a_stretch_with_nothing_left_to_fold_isnt_one(self):
-        rows = whole_rows(self.DIFF, "slim")
+        rows = headed_rows(self.DIFF, "slim")
         # 31-59 is 29 lines: keeping 15 on each side leaves none.
         self.assertEqual([s.key for s in stretches(rows, keep_lines=15)], [(1, 1)])
 
     def test_a_header_inside_a_stretch_doesnt_break_it(self):
-        full = stretches(whole_rows(self.DIFF, "full"))
+        full = stretches(headed_rows(self.DIFF, "full"))
         self.assertEqual([(s.key, s.lines) for s in full],
-                         [(s.key, s.lines) for s in stretches(whole_rows(self.DIFF, "slim"))])
+                         [(s.key, s.lines) for s in stretches(headed_rows(self.DIFF, "slim"))])
 
     def test_fold_and_unfold(self):
-        rows = whole_rows(self.DIFF, "off")
+        rows = headed_rows(self.DIFF, "off")
         found = stretches(rows)
         folded, marks = fold(rows, found, {(34, 34)})
         self.assertEqual(len(folded), len(rows) - found[1].lines + 1)
@@ -296,7 +362,7 @@ class WholeRowsTests(unittest.TestCase):
         self.assertEqual(fold(rows, found, set()), (rows, {0: (1, 1), found[1].start: (34, 34)}))
 
     def test_side_by_side_folds_both_sides_at_the_same_rows(self):
-        left, right = whole_split_rows(self.DIFF, "full")
+        left, right = headed_split_rows(self.DIFF, "full")
         found = stretches(left)
         self.assertEqual(found, stretches(right))
         keys = {s.key for s in found}
@@ -379,7 +445,7 @@ class CopyTextTests(unittest.TestCase):
 
     def test_a_fold_row_copies_its_hidden_lines(self):
         diff = whole_diff(80, {30, 60})
-        rows = whole_rows(diff, "full")
+        rows = headed_rows(diff, "full")
         found = stretches(rows)
         folded, _marks = fold(rows, found, {found[1].key})
         n = next(i for i, r in enumerate(folded) if r.kind is K.FOLD)
@@ -477,7 +543,7 @@ class BuiltRowsTests(unittest.TestCase):
 
         for side_by_side in (False, True):
             built = build_rows(diff, side_by_side=side_by_side, whole=True, headers="slim")
-            sides = whole_split_rows(diff, "slim") if side_by_side else (whole_rows(diff, "slim"),)
+            sides = headed_split_rows(diff, "slim") if side_by_side else (headed_rows(diff, "slim"),)
             self.assertEqual(built.sides, tuple(sides))
             self.assertEqual(list(built.stretches), stretches(sides[0]))
 

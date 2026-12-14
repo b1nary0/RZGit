@@ -112,6 +112,8 @@ CONTEXT_LINES = declare(Setting(
 CONTEXT_TIP = "Unchanged lines shown above and below each change (also in Settings → Diff)"
 CONTEXT_OFF_TIP = "Show Whole File shows every line"
 CONTEXT_GAP = 8  # px before the Context label
+# The Hunk Headers mode is for hunks with no lines skipped before them (RZG-98).
+HEADERS_TIP = "Hunk headers where no lines are skipped: the whole file, or context shared by two hunks"
 _FOLD_KEYS = (FOLD_MIN.key, FOLD_KEPT.key, FOLD_ON_OPEN.key)
 
 
@@ -276,12 +278,11 @@ class DiffPanel(Panel):
         self._headers = _tool_button(self.ctx.theme.current.metrics)
         self._headers.setIcon(QIcon.fromTheme("view-list-text"))
         self._headers.setText("Hunk Headers")
-        self._headers.setToolTip("Hunk headers in the whole file")
+        self._headers.setToolTip(plain_tip(HEADERS_TIP))
         menu = QMenu(self._headers)
         menu.addActions(list(actions.hunk_headers.values()))
         self._headers.setMenu(menu)
         self._headers.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self._headers.setVisible(actions.whole_file_diff.isChecked())
         bar.addWidget(self._headers)
         bar.addWidget(self._build_context_box())
 
@@ -515,7 +516,6 @@ class DiffPanel(Panel):
             self._rerender()
 
     def _on_whole_toggled(self, on: bool) -> None:
-        self._headers.setVisible(on)
         self._set_context_enabled(not on)
 
         if self._file is None:
@@ -637,7 +637,7 @@ class DiffPanel(Panel):
         prefs = self.ctx.prefs
         headers = self.ctx.actions.hunk_headers_mode()
         fold_min, fold_kept = prefs.value(FOLD_MIN), prefs.value(FOLD_KEPT)
-        settings = (self._whole, headers if self._whole else None, fold_min, fold_kept)
+        settings = (self._whole, headers, fold_min, fold_kept)
 
         if self._built is None or self._built[0] is not diff:
             self._clear_views(keep=self._ways_views(side_by_side))
