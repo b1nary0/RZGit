@@ -5,12 +5,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QWidget
 
 from rzgit.core.preferences import Preferences
 from rzgit.core.repo_session import RepoSession
-from rzgit.core.vscode_socket import Reply, socket_path
+from rzgit.core.vscode_socket import socket_path
 from rzgit.ui import vscode_definition
 from rzgit.ui.vscode import NO_SYMBOL, VSCode
 from rzgit.ui.vscode_definition import DefinitionRequest, VSCodeDefinition
@@ -27,7 +28,7 @@ class FakeExtension:
     """A window's extension: listens on its socket, records the requests, and
     answers with ``reply``."""
 
-    def __init__(self, path: Path, reply: bytes = b'{"ok": true, "how": "definition"}\n'):
+    def __init__(self, path: Path, reply: bytes = b'{"ok": true}\n'):
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # as the extension makes it
         self.path, self.reply, self.requests = path, reply, []
         self.server = QLocalServer()
@@ -82,8 +83,6 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.definition = self.vscode.definition
         self.installed = True  # what --list-extensions says (None: it couldn't run)
         self.definition.list_extensions = lambda done: done(self.installed)
-        self.replies = []
-        self.definition.finished.connect(self.replies.append)
 
         for name, value in (("CONNECT_MS", 1500), ("RETRY_MS", 50), ("REPLY_MS", 1500)):
             patch = mock.patch.object(vscode_definition, name, value)
@@ -105,9 +104,14 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.addCleanup(fake.close)
         return fake
 
-    def wait_reply(self, timeout=5000):
-        wait_until(lambda: bool(self.replies), timeout / 1000, "the extension's reply")
-        return self.replies[0]
+    def exchanging(self) -> bool:
+        """Whether a request to an extension is still open: each exchange deletes itself
+        once it has its answer and has acted on it (deferred deletes run here)."""
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        return bool(self.definition.findChildren(vscode_definition._Exchange))
+
+    def wait_exchanged(self, timeout=5.0):
+        wait_until(lambda: not self.exchanging(), timeout, "the exchange with the extension")
 
     def test_the_check(self):
         self.assertEqual(self.definition.problem(), NO_REPO)
@@ -136,8 +140,8 @@ class VSCodeDefinitionTests(unittest.TestCase):
         fake = self.extension()
         fake.listen()
         self.assertTrue(self.vscode.go_to_definition("helper", "a.py", 8))
-        self.assertEqual(self.wait_reply(), Reply(True, "definition", ""))
-        self.assertEqual(self.started, [[sys.executable, str(self.root)]])  # no --goto
+        self.wait_exchanged()
+        self.assertEqual(self.started, [[sys.executable, str(self.root)]])  # answered: no --goto
         self.assertEqual(fake.requests, [{"cmd": "definition", "symbol": "helper",
                                           "file": str(self.file), "line": 8, "col": 9}])
         self.assertEqual(self.prompts.asked, [])
@@ -147,15 +151,16 @@ class VSCodeDefinitionTests(unittest.TestCase):
         fake = self.extension()
         self.vscode.go_to_definition("helper", "a.py", 8)
         pump(300)  # a few failed tries
-        self.assertEqual(self.replies, [])
+        self.assertTrue(self.exchanging())
         fake.listen()
-        self.assertEqual(self.wait_reply().how, "definition")
+        self.wait_exchanged()
         self.assertEqual(len(fake.requests), 1)
+        self.assertEqual(len(self.started), 1)  # answered: no --goto
 
     def test_no_window_listens_the_file_opens_at_the_symbol(self):
         self.open_repo()
         self.vscode.go_to_definition("helper", "a.py", 8)
-        self.assertIsNone(self.wait_reply())
+        self.wait_exchanged()
         self.assertEqual(self.started, [
             [sys.executable, str(self.root)],
             [sys.executable, str(self.root), "--goto", f"{self.file}:8:9"]])
@@ -165,7 +170,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         fake = self.extension(reply=b"")
         fake.listen()
         self.vscode.go_to_definition("helper", "a.py", 8)
-        self.assertIsNone(self.wait_reply())
+        self.wait_exchanged()
         self.assertEqual(self.started[-1][-1], f"{self.file}:8:9")
 
     def test_a_socket_folder_other_users_can_open_isnt_used(self):
@@ -177,7 +182,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
 
         with self.assertLogs("rzgit.ui.vscode_definition", "WARNING") as logs:
             self.vscode.go_to_definition("helper", "a.py", 8)
-            self.assertIsNone(self.wait_reply())
+            self.wait_exchanged()
 
         self.assertIn("other users", logs.output[0])
         self.assertEqual(fake.requests, [])
@@ -189,14 +194,14 @@ class VSCodeDefinitionTests(unittest.TestCase):
         fake = self.extension(reply=json.dumps({"ok": True, "message": message}).encode() + b"\n")
         fake.listen()
         self.vscode.go_to_definition("helper", "a.py", 8)
-        self.assertIsNone(self.wait_reply())
+        self.wait_exchanged()
         self.assertEqual(self.started[-1][-1], f"{self.file}:8:9")
 
     def test_without_the_extension_the_file_opens_and_installing_is_offered_once(self):
         self.open_repo()
         self.installed = False
         self.vscode.go_to_definition("helper", "a.py", 8)
-        self.assertEqual(self.replies, [None])
+        self.assertFalse(self.exchanging())  # not asked: the file opens
         self.assertEqual(self.started, [[sys.executable, str(self.root), "--goto",
                                          f"{self.file}:8:9"]])
         self.vscode.go_to_definition("missing", "a.py", 6)
@@ -222,9 +227,10 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.definition.list_extensions = lambda done: self.fail("asked again")
         fake = self.extension()
         fake.listen()
-        self.replies.clear()
         self.vscode.go_to_definition("helper", "a.py", 8)
-        self.assertEqual(self.wait_reply().how, "definition")
+        self.wait_exchanged()
+        self.assertEqual(len(fake.requests), 1)
+        self.assertNotIn("--goto", self.started[-1])  # answered
 
     def test_list_extensions_runs_the_command(self):
         self.open_repo()

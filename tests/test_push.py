@@ -81,16 +81,12 @@ class SessionPushTests(Clones, unittest.TestCase):
         self.make_clones()
         self.session = RepoSession()
         self.addCleanup(self.session.shutdown)
-        self.rec = SignalRecorder(self.session, "network_finished", "error_occurred",
-                                  "remotes_changed")
-        self.finished = []  # (command, ok): the recorder keeps only the first argument
-        self.session.network_finished.connect(lambda c, ok: self.finished.append((c, ok)))
+        self.rec = SignalRecorder(self.session, "error_occurred", "remotes_changed")
 
     def open(self):
         self.assertTrue(self.session.open(self.path))
         wait_network(self.session)
         self.rec.clear()
-        self.finished.clear()
 
     def origin(self, rev="main"):
         return git(self.tmp / "origin.git", "rev-parse", rev).strip()
@@ -110,7 +106,6 @@ class SessionPushTests(Clones, unittest.TestCase):
         self.assertIsNone(self.session.pull())
         wait_network(self.session)
         self.assertEqual(self.origin(), self.head())
-        self.assertEqual(self.finished, [(command, True)])
         self.assertEqual(self.rec.values("error_occurred"), [])
         self.assertEqual(self.current().ahead, 0)  # the branches reloaded
 
@@ -127,9 +122,8 @@ class SessionPushTests(Clones, unittest.TestCase):
 
     def test_up_to_date_pushes_without_an_error(self):
         self.open()
-        command = self.session.push()
+        self.assertIsNotNone(self.session.push())
         wait_network(self.session)
-        self.assertEqual(self.finished, [(command, True)])
         self.assertEqual(self.rec.values("error_occurred"), [])
 
     def test_a_branch_with_no_upstream_needs_a_remote_and_then_tracks_it(self):
@@ -162,10 +156,9 @@ class SessionPushTests(Clones, unittest.TestCase):
         git(self.path, "fetch", "-q")
         self.open()
         theirs = self.origin()
-        command = self.session.push()
+        self.session.push()
         wait_network(self.session)
         self.assertEqual(self.origin(), theirs)
-        self.assertEqual(self.finished, [(command, False)])
         [error] = self.rec.values("error_occurred")
         self.assertTrue(error.startswith("origin has commits that main doesn't. "
                                          "Pull first, then push.\n\n"), error)
@@ -216,7 +209,6 @@ class SessionPushTests(Clones, unittest.TestCase):
 
         self.assertEqual(self.origin(), before)
         self.assertEqual(self.rec.values("error_occurred"), [])
-        self.assertEqual(self.finished, [])
 
     def test_the_push_default_loads_with_the_remotes(self):
         self.open()

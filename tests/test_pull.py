@@ -205,9 +205,8 @@ class SessionPullTests(Clones, unittest.TestCase):
         self.make_clones()
         self.session = RepoSession()
         self.addCleanup(self.session.shutdown)
-        self.rec = SignalRecorder(self.session, "network_changed", "network_finished",
-                                  "pull_diverged", "error_occurred", "notice_occurred",
-                                  "command_finished")
+        self.rec = SignalRecorder(self.session, "network_changed", "pull_diverged",
+                                  "error_occurred", "notice_occurred", "command_finished")
 
     def open(self):
         self.assertTrue(self.session.open(self.path))

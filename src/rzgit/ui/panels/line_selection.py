@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter
+from PySide6.QtGui import QColor, QPainter
 
 from rzgit.ui.panels.diff_rows import RowKind
 
@@ -66,10 +66,6 @@ class LineSelection(QObject):
     def text(self) -> str:
         rows = self._view.rows
         return "\n".join(rows[n].text for n in sorted(self._rows))
-
-    def copy(self) -> None:
-        if self._rows:
-            QGuiApplication.clipboard().setText(self.text())
 
     # ---- changing it, by row -----------------------------------------------------
 

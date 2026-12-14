@@ -54,7 +54,7 @@ class GroupedTreeTests(unittest.TestCase):
         self.assertTrue(heading.isFirstColumnSpanned())
         self.assertTrue(heading.isExpanded())
         self.assertTrue(heading.font(0).bold())
-        self.assertEqual(tree.heading(Group("g", "C", [1]), count=1234).text(0), "C (1,234)")
+        self.assertEqual(tree.heading(Group("g", "C", list(range(1234)))).text(0), "C (1,234)")
         self.assertEqual([i.text(0) for i in tree.rows()], ["a1", "a2", "b1"])
         self.assertEqual([i.text(0) for i in tree.headings()], ["A (2)", "B (1)"])
 

@@ -12,7 +12,8 @@ from rzgit.git.git_models import (Commit, DiffLine, DiffSource, FileStatus, Hist
                                         LineKind, Ref)
 from rzgit.git.git_models import Remotes, Worktree, WorktreeState
 from rzgit.git.diff_parser import parse_diff
-from rzgit.git.repo import (GitError, Repo, canonical_path, parse_worktree_status, parse_worktrees, run_git, run_git_bytes, worktree_state)
+from rzgit.git.repo import (GitError, Repo, canonical_path, list_worktrees, parse_worktree_status,
+                            parse_worktrees, run_git, run_git_bytes, worktree_state)
 from tests.support import add_hook, clone_repo, commit_file, git, make_branched_repo, make_repo
 
 
@@ -707,9 +708,6 @@ class RepoOneProcessTests(unittest.TestCase):
         self.assertEqual(list(remotes.names), self.repo.remotes())
         self.assertEqual(remotes.push_default, self.repo.push_default())
 
-    def test_git_dirs_need_no_git(self):
-        with mock.patch.object(self.repo, "git", side_effect=AssertionError("ran git")):
-            self.assertEqual(self.repo.git_dirs(), (self.repo.root / ".git",) * 2)
 
 
 class RepoCommitDetailsTests(unittest.TestCase):
@@ -898,7 +896,7 @@ class WorktreeCommandTests(unittest.TestCase):
         self.repo = Repo(self.main)
 
     def listed(self):
-        return {w.path: w.branch for w in self.repo.worktrees()}
+        return {w.path: w.branch for w in list_worktrees(self.repo.common_dir)}
 
     def test_add_on_a_new_branch_from_a_start_point(self):
         git(self.main, "switch", "-q", "-c", "later")
@@ -982,15 +980,15 @@ class RepoWatchListingTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def test_git_dirs(self):
-        git_dir, common = self.repo.git_dirs()
-        self.assertEqual(git_dir, self.repo.root / ".git")
-        self.assertEqual(common, git_dir)
+    def test_git_dir_and_common_dir(self):
+        self.assertEqual(self.repo.git_dir, self.repo.root / ".git")
+        self.assertEqual(self.repo.common_dir, self.repo.git_dir)
 
-    def test_git_dirs_of_a_linked_worktree(self):
+    def test_git_dir_and_common_dir_of_a_linked_worktree(self):
         other = Path(self._tmp.name) / "linked"
         git(self.path, "worktree", "add", "-q", str(other))
-        git_dir, common = Repo(other).git_dirs()
+        linked = Repo(other)
+        git_dir, common = linked.git_dir, linked.common_dir
         self.assertEqual(common, self.repo.root / ".git")
         self.assertEqual(git_dir.parent, common / "worktrees")
 
@@ -1368,16 +1366,16 @@ class WorktreeTests(unittest.TestCase):
         self.add("feature", "-b", "feature")
         self.add("loose", "--detach")
         head = git(self.main, "rev-parse", "HEAD").strip()
-        self.assertEqual(self.repo.worktrees(), [
+        self.assertEqual(list_worktrees(self.repo.common_dir), [
             Worktree(str(self.main), head, "main", main=True),
             Worktree(str(self.tmp / "feature"), head, "feature"),
             Worktree(str(self.tmp / "loose"), head, None),
         ])
-        self.assertEqual(self.repo.worktrees()[1].name, "feature")
+        self.assertEqual(list_worktrees(self.repo.common_dir)[1].name, "feature")
 
     def test_the_same_list_from_a_linked_worktree(self):
         linked = self.add("feature", "-b", "feature")
-        self.assertEqual(Repo(linked).worktrees(), self.repo.worktrees())
+        self.assertEqual(list_worktrees(Repo(linked).common_dir), list_worktrees(self.repo.common_dir))
         self.assertEqual(Repo(linked).common_dir, self.repo.common_dir)
         self.assertEqual(self.repo.common_dir, self.main / ".git")
 
@@ -1386,7 +1384,7 @@ class WorktreeTests(unittest.TestCase):
         git(self.main, "worktree", "lock", "--reason", "on a usb stick", str(self.tmp / "usb"))
         gone = self.add("gone", "-b", "gone")
         gone.rename(self.tmp / "moved")
-        listed = {w.name: w for w in self.repo.worktrees()}
+        listed = {w.name: w for w in list_worktrees(self.repo.common_dir)}
         self.assertTrue(listed["usb"].locked)
         self.assertEqual(listed["usb"].lock_reason, "on a usb stick")
         self.assertFalse(listed["usb"].missing)
@@ -1397,7 +1395,7 @@ class WorktreeTests(unittest.TestCase):
         bare = self.tmp / "bare.git"
         git(self.tmp, "clone", "-q", "--bare", str(self.main), str(bare))
         git(bare, "worktree", "add", "-q", str(self.tmp / "work"), "main")
-        listed = Repo(self.tmp / "work").worktrees()
+        listed = list_worktrees(Repo(self.tmp / "work").common_dir)
         self.assertEqual([w.name for w in listed], ["work"])
         self.assertFalse(listed[0].main)
 

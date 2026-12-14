@@ -486,19 +486,7 @@ class Repo:
                        _DETAILS.arg, sha, "--")
         return _details(_DETAILS.parse(out.split("\0", _DETAILS.size - 1)))
 
-    # ---- for the repo watcher (spec §4.3) ----------------------------------
-
-    def git_dirs(self) -> tuple[Path, Path]:
-        """The git dir (HEAD, index) and the common dir (refs, packed-refs).
-        They differ in a linked worktree. Read when the repository was opened."""
-        return self.git_dir, self.common_dir
-
     # ---- worktrees (spec §4.4) -----------------------------------------------
-
-    def worktrees(self) -> list[Worktree]:
-        """Every worktree of the repository, the main one first; a bare main
-        repository's entry is left out."""
-        return list_worktrees(self.common_dir)
 
     def worktree_add(self, path: str | Path, branch: str, start: str | None = None) -> None:
         """A worktree at ``path``: on a new branch ``branch`` from ``start``, or,

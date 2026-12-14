@@ -131,11 +131,9 @@ class RepoSession(QObject):
     notice_occurred = Signal(str)  # a command worked, but not quite as asked
     busy_changed = Signal(bool)  # True while git work is queued or running
     remotes_changed = Signal(object)  # tuple[str, ...]: the remotes' names
-    workspace_files_changed = Signal(object)  # tuple[str, ...]: tracked *.code-workspace files
     # Network commands, on a worker of their own (spec §4.1).
     network_changed = Signal(object)  # NetworkCommand | None: the one running
     network_progress_changed = Signal(str)  # its latest progress line
-    network_finished = Signal(object, bool)  # NetworkCommand, whether it ran without error
     pull_diverged = Signal(object, object)  # GitCommand (the PULL), PullDiverged
     history_matches_changed = Signal(object)  # HistoryMatches: History's filter, as it's found (RZG-88)
     job_applied = Signal(object)  # Refresh: the parts a job changed, after their own signals (RZG-149)
@@ -196,9 +194,8 @@ class RepoSession(QObject):
             Refresh.STASHES: self.stashes_changed,
             Refresh.COUNT: self.commit_count_changed,
             Refresh.REMOTES: self.remotes_changed,
-            Refresh.WORKSPACE_FILES: self.workspace_files_changed,
             Refresh.LAST_COMMIT: self.last_commit_changed,
-        }
+        }  # WORKSPACE_FILES has none: ``workspace_files`` is read when VS Code is opened
         # Network commands (spec §4.1): their own worker, so loads go on meanwhile.
         self._network = NetworkWorker(self)
         self._network_generation = 0  # the repo generation the running one is for
@@ -410,7 +407,7 @@ class RepoSession(QObject):
         """Fetch every remote in the background (``git fetch --all --prune``).
 
         None with no repository, or while a network command runs. The end comes
-        as ``network_changed(None)``, then any error, then ``network_finished``.
+        as ``network_changed(None)``, then any error.
         """
         if self._repo is None or self._network.running is not None:
             return None
@@ -503,8 +500,6 @@ class RepoSession(QObject):
 
         if result.error is not None:
             self.error_occurred.emit(result.error)
-
-        self.network_finished.emit(command, result.ok)
 
     # ---- loading ------------------------------------------------------------
 
@@ -890,7 +885,7 @@ class RepoSession(QObject):
                     signal.emit(value[i])  # type: ignore[index]
         elif part is Refresh.REMOTES:
             self.remotes_changed.emit(value.names)  # type: ignore[attr-defined]
-        else:
+        elif part in self._signals:
             self._signals[part].emit(value)
 
         return True

@@ -44,10 +44,11 @@ class ProtocolTests(unittest.TestCase):
                           "col": None})
 
     def test_the_reply(self):
-        self.assertEqual(parse_reply(b'{"ok": true, "how": "symbol", "message": ""}\n'),
-                         Reply(True, "symbol", ""))
+        self.assertEqual(parse_reply(b'{"ok": true, "message": ""}\n'), Reply(True, ""))
+        # An extension before 0.2.0 also sends "how": ignored.
+        self.assertEqual(parse_reply(b'{"ok": true, "how": "symbol", "message": ""}\n'), Reply(True, ""))
         self.assertEqual(parse_reply(b'{"ok": false, "message": "Not a symbol."}\nmore'),
-                         Reply(False, "", "Not a symbol."))
+                         Reply(False, "Not a symbol."))
 
         for bad in (b"", b"not json\n", b"[1]\n", b'{"ok": "yes"}\n', b"\xff\n"):
             self.assertIsNone(parse_reply(bad), bad)

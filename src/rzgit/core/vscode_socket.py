@@ -29,7 +29,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 EXTENSION_ID = "rzgit.rzgit-vscode"  # publisher.name, in assets/vscode/package.json
-HOW = ("definition", "symbol", "pick", "none")  # how the extension found it
 MAX_REPLY = 64 * 1024  # a longer reply isn't one
 
 
@@ -83,7 +82,6 @@ def definition_request(symbol: str, file: Path | str | None = None,
 @dataclass(frozen=True)
 class Reply:
     ok: bool
-    how: str = ""  # one of HOW when ok
     message: str = ""
 
 
@@ -97,4 +95,4 @@ def parse_reply(data: bytes) -> Reply | None:
     if not isinstance(reply, dict) or not isinstance(reply.get("ok"), bool):
         return None
 
-    return Reply(reply["ok"], str(reply.get("how") or ""), str(reply.get("message") or ""))
+    return Reply(reply["ok"], str(reply.get("message") or ""))

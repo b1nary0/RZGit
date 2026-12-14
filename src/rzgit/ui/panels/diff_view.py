@@ -16,7 +16,6 @@ the panel to fold or unfold.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -58,7 +57,6 @@ from rzgit.ui.widgets.plain_text import plain_tip
 
 _LINK_PADDING = 8  # px around a hunk header's link
 TAB_WIDTH = 4  # in spaces, unless set (a setting, spec §8.2)
-_WORD = re.compile(r"\w+")
 _FIND_OUTLINE = 1  # px: the current Find match's outline
 
 
@@ -342,19 +340,6 @@ class DiffView(QPlainTextEdit):
         if cursor.hasSelection():
             cursor.clearSelection()
             self.setTextCursor(cursor)
-
-    def word_at_cursor(self) -> str:
-        """The word (a run of word characters) the caret is in or next to; "" for none."""
-        if not self._rows:
-            return ""
-
-        pos = self.text_cursor()
-
-        for match in _WORD.finditer(self._rows[pos.row].text):
-            if match.start() <= pos.col <= match.end():
-                return match.group()
-
-        return ""
 
     def copied_text(self) -> str:
         """What Copy copies: the selected text as code only, or else the selected lines."""

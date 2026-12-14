@@ -434,18 +434,16 @@ class DiffViewTextSelectionTests(unittest.TestCase):
 
     # ---- the API -------------------------------------------------------------------
 
-    def test_select_text_cursor_and_word(self):
+    def test_select_text_and_the_cursor(self):
         view = self.view
         view.select_text(TextPos(1, 6), TextPos(1, 10))
         self.assertEqual(view.text_range(), (TextPos(1, 6), TextPos(1, 10)))
         self.assertEqual(view.text_cursor(), TextPos(1, 10))
-        self.assertEqual(view.word_at_cursor(), "beta")
         view.select_text(TextPos(6, 2), TextPos(6, 3))  # columns are characters
         self.assertEqual(view.copied_text(), "y")
         self.assertEqual(view.text_cursor(), TextPos(6, 3))
         view.select_text(TextPos(1, 5), TextPos(1, 5))
         self.assertIsNone(view.text_range())
-        self.assertEqual(view.word_at_cursor(), "alpha")
 
     def test_selected_lines_come_from_the_text_when_no_line_is(self):
         view = self.view

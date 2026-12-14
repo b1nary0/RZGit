@@ -8,7 +8,7 @@ from rzgit.core import git_commands
 from rzgit.core.diff_patch import hunk_lines
 from rzgit.core.git_commands import CommandKind, GitCommand, run_command
 from rzgit.git.git_models import DiffSource
-from rzgit.git.repo import GitError, Repo
+from rzgit.git.repo import GitError, Repo, list_worktrees
 from tests.support import commit_file, git, make_repo
 
 
@@ -351,7 +351,7 @@ class WorktreeWorkerTests(unittest.TestCase):
         self.repo = Repo(self.path)
 
     def listed(self):
-        return {w.path: w.branch for w in self.repo.worktrees()}
+        return {w.path: w.branch for w in list_worktrees(self.repo.common_dir)}
 
     def test_add_remove_and_prune(self):
         new, side = str(self.tmp / "new"), str(self.tmp / "side")

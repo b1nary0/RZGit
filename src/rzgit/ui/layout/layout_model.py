@@ -443,13 +443,12 @@ def insert_panel(
     root: LayoutNode | None,
     panel_id: str,
     anchor: Anchor | None,
-    fallback: Anchor | None = None,
     make_current: bool = True,
 ) -> LayoutNode:
     """``root`` with ``panel_id`` placed by ``anchor`` (spec §6.6).
 
-    Uses ``fallback`` if none of the anchor's neighbours is shown, and the
-    right-hand edge if neither fits. A panel already shown is left where it is.
+    Uses the right-hand edge if none of the anchor's neighbours is shown (a fallback
+    anchor is ``LayoutState.insert``'s). A panel already shown is left where it is.
     Added to tabs, it becomes the current tab unless ``make_current`` is False.
     """
     if root is None:
@@ -459,10 +458,8 @@ def insert_panel(
 
     if panel_id in shown:
         return root
-
-    for a in (anchor, fallback):
-        if a is not None and (present := [n for n in a.neighbors if n in shown]):
-            return _insert(root, panel_id, a, present, make_current)
+    if anchor is not None and (present := [n for n in anchor.neighbors if n in shown]):
+        return _insert(root, panel_id, anchor, present, make_current)
 
     right_edge = Anchor(tuple(shown), orientation=Orientation.HORIZONTAL, before=False)
     return _insert(root, panel_id, right_edge, shown, make_current)

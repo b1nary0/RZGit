@@ -85,7 +85,7 @@ const names = (calls) => calls.commands.map((c) => c[0]);
 test('the definition provider at the position, when the word there is the symbol', async () => {
   const { vscode, calls } = stub({ files: { [FILE]: LINES }, definitions: [[where(0)]] });
   const reply = await extension.createHandler(vscode, fast)(ask());
-  assert.deepEqual(reply, { ok: true, how: 'definition', message: '' });
+  assert.deepEqual(reply, { ok: true, message: '' });
   assert.equal(calls.commands[0][1].fsPath, FILE);
   assert.deepEqual(calls.commands[0][2], new Position(2, 4));
   assert.deepEqual(names(calls), ['vscode.executeDefinitionProvider', 'vscode.executeDeclarationProvider']);
@@ -99,7 +99,7 @@ test('always the definition: never a declaration or a list to choose from', asyn
   const { vscode, calls } = stub({
     files: { [FILE]: LINES }, definitions: [[decl, def]], declarations: () => [decl],
   });
-  assert.equal((await extension.createHandler(vscode, fast)(ask())).how, 'definition');
+  assert.deepEqual((await extension.createHandler(vscode, fast)(ask())), { ok: true, message: '' });
   assert.deepEqual(calls.shown, [[`${ROOT}/x.cpp`, { preview: false, selection: def.range }]]);
   assert.deepEqual(calls.picks, []);
 });
@@ -125,8 +125,9 @@ test('without a declaration provider, not the header', async () => {
 test('it retries while the language server starts', async () => {
   const { vscode, calls } = stub({ files: { [FILE]: LINES }, definitions: [[], [], [where(0)]] });
   const reply = await extension.createHandler(vscode, { retryMs: 1000, stepMs: 1 })(ask());
-  assert.equal(reply.how, 'definition');
+  assert.deepEqual(reply, { ok: true, message: '' });
   assert.equal(names(calls).filter((n) => n === 'vscode.executeDefinitionProvider').length, 3);
+  assert.deepEqual(calls.shown, [[`${ROOT}/b.py`, { preview: false, selection: where(0).range }]]);
 });
 
 test('a moved word: the workspace symbol of that name', async () => {
@@ -135,7 +136,7 @@ test('a moved word: the workspace symbol of that name', async () => {
     symbols: [[{ name: 'helper', location: where(7) }, { name: 'helpers', location: where(9) }]],
   });
   const reply = await extension.createHandler(vscode, fast)(ask({ line: 2 }));
-  assert.equal(reply.how, 'symbol');
+  assert.deepEqual(reply, { ok: true, message: '' });
   assert.equal(names(calls)[0], 'vscode.executeWorkspaceSymbolProvider'); // not at the position
   assert.deepEqual(calls.shown, [[`${ROOT}/b.py`, { preview: false, selection: where(7).range }]]);
 });
@@ -143,7 +144,7 @@ test('a moved word: the workspace symbol of that name', async () => {
 test('no column or no file: by name only', async () => {
   for (const request of [ask({ col: null }), ask({ file: null, line: null, col: null })]) {
     const { vscode, calls } = stub({ files: { [FILE]: LINES }, symbols: [[{ name: 'helper()', location: where(1) }]] });
-    assert.equal((await extension.createHandler(vscode, fast)(request)).how, 'symbol');
+    assert.deepEqual((await extension.createHandler(vscode, fast)(request)), { ok: true, message: '' });
     assert.equal(names(calls)[0], 'vscode.executeWorkspaceSymbolProvider');
   }
 });
@@ -157,7 +158,7 @@ test('by name: a declaration and its definition are one place', async () => {
     // At the declaration's name (col 4), its definition; elsewhere nothing.
     definitions: (uri, pos) => (uri.fsPath.endsWith('x.h') && pos.character === 4 ? [def.location] : []),
   });
-  assert.equal((await extension.createHandler(vscode, fast)(ask({ file: null }))).how, 'symbol');
+  assert.deepEqual((await extension.createHandler(vscode, fast)(ask({ file: null }))), { ok: true, message: '' });
   assert.deepEqual(calls.shown, [[`${ROOT}/x.cpp`, { preview: false, selection: def.location.range }]]);
   assert.deepEqual(calls.picks, []);
 });
@@ -168,7 +169,7 @@ test('several: a QuickPick', async () => {
       { name: 'helper', location: where(2), containerName: 'B' }]],
   });
   const reply = await extension.createHandler(vscode, fast)(ask({ file: null }));
-  assert.deepEqual(reply, { ok: true, how: 'pick', message: '2 definitions' });
+  assert.deepEqual(reply, { ok: true, message: '2 definitions' });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(calls.picks.length, 1);
   assert.deepEqual(calls.picks[0][0].map((i) => [i.label, i.description, i.detail]),
@@ -179,7 +180,7 @@ test('several: a QuickPick', async () => {
 test('nothing found: a message, and the file at the position', async () => {
   const { vscode, calls } = stub({ files: { [FILE]: LINES } });
   const reply = await extension.createHandler(vscode, fast)(ask());
-  assert.deepEqual(reply, { ok: true, how: 'none', message: '' });
+  assert.deepEqual(reply, { ok: true, message: '' });
   assert.deepEqual(calls.messages, ['RZGit: no definition of helper found.']);
   assert.equal(calls.shown[0][0], FILE);
 });
@@ -225,14 +226,14 @@ test('the socket: one request and one reply per connection, only for its user', 
   const file = extension.socketPath(ROOT, env);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, 'stale'); // a window that didn't close cleanly
-  const served = extension.serve(async (request) => ({ ok: true, how: 'none', message: request.symbol }), ROOT, env);
+  const served = extension.serve(async (request) => ({ ok: true, message: request.symbol }), ROOT, env);
   await new Promise((resolve) => served.server.once('listening', resolve));
   try {
     assert.equal(served.file, file);
     assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
     assert.equal(fs.statSync(file).mode & 0o777, 0o600);
     assert.deepEqual(JSON.parse(await send(file, '{"cmd":"definition","symbol":"a"}\n{"x":1}\n')),
-      { ok: true, how: 'none', message: 'a' });
+      { ok: true, message: 'a' });
     // Not JSON: the handler gets null, and its error is the reply.
     assert.equal(JSON.parse(await send(file, 'not json\n')).ok, false);
   } finally {

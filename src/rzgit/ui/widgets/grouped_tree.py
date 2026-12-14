@@ -116,13 +116,11 @@ class GroupedTree(QTreeWidget):
 
     # ---- headings ------------------------------------------------------------
 
-    def heading(self, group: Group, count: int | None = None) -> QTreeWidgetItem:
-        """A heading row for ``group``, showing ``count`` rows (its items' by
-        default). Its rows are added as its children; it is styled before it
-        joins the tree, which is the fast way (see FileList.render). ``fill`` makes
-        them."""
-        count = len(group.items) if count is None else count
-        item = QTreeWidgetItem([f"{group.name} ({count:,})"])
+    def heading(self, group: Group) -> QTreeWidgetItem:
+        """A heading row for ``group``, showing how many items it has. Its rows are
+        added as its children; it is styled before it joins the tree, which is the
+        fast way (see FileList.render). ``fill`` makes them."""
+        item = QTreeWidgetItem([f"{group.name} ({len(group.items):,})"])
         item.setData(0, HEADING, (group.key, group.name))
         item.setToolTip(0, plain_tip(group.name))
         font = item.font(0)

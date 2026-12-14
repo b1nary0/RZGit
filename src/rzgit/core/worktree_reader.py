@@ -145,10 +145,6 @@ class WorktreeReader(QObject):
     # ---- state ---------------------------------------------------------------
 
     @property
-    def repo(self) -> Repo | None:
-        return self._repo
-
-    @property
     def attached(self) -> bool:
         return self._users > 0
 

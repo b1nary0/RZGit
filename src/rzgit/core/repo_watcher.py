@@ -108,7 +108,6 @@ _UNKNOWN_CAP = 10_000  # when the system's limit can't be read
 class _WatchSet:
     """What to watch, as a build job found it."""
 
-    git_dir: str
     common_dir: str
     git_folders: tuple[str, ...]  # absolute: the git dir, the common dir, refs/**
     worktree: tuple[str, ...] | None  # relative ("" is the root); None: over the cap
@@ -222,8 +221,6 @@ class RepoWatcher(QObject):
         self._inotify.overflowed.connect(self._on_overflow)
         self._repo: Repo | None = None
         self._root = ""
-        self._git_dir = ""
-        self._common_dir = ""
         self._refs = ""
         self._git_folders: set[str] = set()  # absolute
         self._worktree = _FolderTree()  # relative folders watched
@@ -322,7 +319,6 @@ class RepoWatcher(QObject):
         self._start_task(lambda: _build(repo, max_folders), self._apply_watch_set)
 
     def _apply_watch_set(self, ws: _WatchSet) -> None:
-        self._git_dir, self._common_dir = ws.git_dir, ws.common_dir
         self._refs = os.path.join(ws.common_dir, "refs")
 
         for folder in self._git_folders - set(ws.git_folders):
@@ -623,7 +619,7 @@ class RepoWatcher(QObject):
 
 
 def _build(repo: Repo, max_folders: int) -> _WatchSet:
-    git_dir, common_dir = repo.git_dirs()
+    git_dir, common_dir = repo.git_dir, repo.common_dir
     git_folders = [str(git_dir), str(common_dir)]
     # A reftable repository's refs, in each git dir (a linked worktree's HEAD is its own).
     git_folders += [str(d / "reftable") for d in (git_dir, common_dir) if (d / "reftable").is_dir()]
@@ -639,7 +635,7 @@ def _build(repo: Repo, max_folders: int) -> _WatchSet:
             folder = folder.rpartition("/")[0]
 
     worktree = tuple(sorted(folders)) if len(folders) <= max_folders else None
-    return _WatchSet(git_dir=str(git_dir), common_dir=str(common_dir),
+    return _WatchSet(common_dir=str(common_dir),
                      git_folders=tuple(dict.fromkeys(git_folders)), worktree=worktree,
                      known=frozenset(files) | frozenset(folders))
 

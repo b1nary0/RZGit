@@ -17,7 +17,7 @@ from rzgit.core.session_viewer import SessionViewer
 from rzgit.core.selection import FileSelection, FileSource
 from rzgit.git.git_models import Commit, DiffSource, FileStatus, HistoryOrder, Ref
 from rzgit.git import repo as repo_module
-from rzgit.git.repo import GitError, Repo
+from rzgit.git.repo import GitError, Repo, list_worktrees
 from tests.support import (SignalRecorder, commit_file, git, make_branched_repo, make_repo, qt_app,
                            wait_idle)
 
@@ -228,10 +228,8 @@ class RepoSessionTests(unittest.TestCase):
         (self.path / "tools" / "x.code-workspace").write_text("{}")
         (self.path / "loose.code-workspace").write_text("{}")
         git(self.path, "add", "tools/x.code-workspace")
-        rec = SignalRecorder(self.session, "workspace_files_changed")
         self.open_and_clear()
         self.assertEqual(self.session.workspace_files, ("tools/x.code-workspace",))
-        self.assertEqual(rec.values("workspace_files_changed"), [("tools/x.code-workspace",)])
         self.assertIn(Refresh.WORKSPACE_FILES, Refresh.ALL)
         git(self.path, "add", "loose.code-workspace")
         self.session.refresh(Refresh.STATUS)  # not reloaded with the status
@@ -1813,7 +1811,7 @@ class RepoSessionWorktreeTests(unittest.TestCase):
         pruned = self.session.prune_worktrees()
         wait_idle(self.session)
         self.assertEqual(self.finished.args()[-1], (pruned, True))
-        self.assertEqual(len(Repo(self.path).worktrees()), 1)
+        self.assertEqual(len(list_worktrees(Repo(self.path).common_dir)), 1)
 
     def test_no_repository_no_command(self):
         self.session = RepoSession()  # before its first repository

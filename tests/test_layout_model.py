@@ -445,12 +445,11 @@ class EditTests(unittest.TestCase):
         self.assertEqual(insert_panel(tree, "d", Anchor(("b", "gone"), V, True)),
                          SplitNode(V, (SplitNode(H, (A, SplitNode(V, (D, B)))), C)))
 
-    def test_fallback_then_the_right_edge(self):
+    def test_the_right_edge_when_no_neighbour_is_shown(self):
         tree = SplitNode(V, (A, B), sizes=(1, 1))
         gone = Anchor(("x",), V, True)
-        self.assertEqual(insert_panel(tree, "d", gone, Anchor(("a",), V, True)),
-                         SplitNode(V, (D, A, B), sizes=(0, 1, 1)))  # half of a's 1 rounds to 0
-        self.assertEqual(insert_panel(tree, "d", gone, None), SplitNode(H, (tree, D)))
+        self.assertEqual(insert_panel(tree, "d", gone), SplitNode(H, (tree, D)))
+        self.assertEqual(insert_panel(tree, "d", None), SplitNode(H, (tree, D)))
         self.assertEqual(insert_panel(None, "d", gone), D)
 
     def test_a_shown_panel_is_left_alone(self):

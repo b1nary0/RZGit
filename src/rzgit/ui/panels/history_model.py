@@ -105,11 +105,6 @@ class HistoryModel(QAbstractTableModel):
         return self._commits
 
     @property
-    def history(self) -> tuple[Commit, ...]:
-        """The history, filtered or not."""
-        return self._history
-
-    @property
     def filtered(self) -> bool:
         return self._filter is not None
 

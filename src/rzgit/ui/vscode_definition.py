@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QTimer
 from PySide6.QtWidgets import QWidget
 
 from rzgit.core.symbol_at import find_symbol_near
@@ -88,7 +88,6 @@ def read_lines(file: Path) -> list[str]:
 
 
 class VSCodeDefinition(QObject):
-    finished = Signal(object)  # Reply | None: the extension's, or None (it opened the file)
 
     def __init__(self, launcher: VSCodeLauncher, prompts: Prompts,
                  env: Mapping[str, str] | None = None, parent: QObject | None = None):
@@ -144,7 +143,6 @@ class VSCodeDefinition(QObject):
         """``installed``: None if it couldn't be told (then the socket is tried)."""
         if installed is False:
             self._open_at(request)
-            self.finished.emit(None)
             self._offer_install()
             return
 
@@ -168,8 +166,6 @@ class VSCodeDefinition(QObject):
             self._open_at(request)
         elif not reply.ok:
             log.warning("VS Code extension: %s", reply.message)
-
-        self.finished.emit(reply)
 
     # ---- without it --------------------------------------------------------------
 

@@ -23,7 +23,7 @@ from rzgit.git.git_env import network_env
 from tests.support import (SignalRecorder, clone_repo, commit_file, git, make_repo, qt_app, wait_idle,
                            wait_network, wait_until)
 
-NETWORK_SIGNALS = ("network_changed", "network_progress_changed", "network_finished", "error_occurred")
+NETWORK_SIGNALS = ("network_changed", "network_progress_changed", "error_occurred")
 
 
 def gone(pid: int) -> bool:
@@ -178,15 +178,12 @@ class FetchTests(unittest.TestCase):
     def test_a_failure_before_git_starts_is_reported(self):
         """Any exception, a bug included, is an error, and Fetch is free again (RZG-120)."""
         self.open()
-        finished = []
-        self.session.network_finished.connect(lambda command, ok: finished.append(ok))
 
         with mock.patch.object(NetworkCommand, "git_args", side_effect=RuntimeError("boom")), \
                 self.assertLogs("rzgit.core.background_worker", "ERROR"):
             self.session.fetch()
             wait_network(self.session)
 
-        self.assertEqual(finished, [False])
         self.assertEqual(self.rec.values("error_occurred"), ["Unexpected error: boom"])
         self.assertIsNone(self.session.network)
         self.assertIsNotNone(self.session.fetch())
@@ -195,16 +192,12 @@ class FetchTests(unittest.TestCase):
     def test_fetch_brings_the_remotes_commits_and_the_counts_follow(self):
         self.open()
         self.push_from_other()
-        finished = []
-        self.session.network_finished.connect(lambda command, ok: finished.append(ok))
         command = self.session.fetch()
         self.assertEqual(command.kind, NetworkKind.FETCH)
         self.assertIs(self.session.network, command)
         self.assertIsNone(self.session.fetch())  # one at a time
         wait_network(self.session)
         self.assertEqual(self.rec.values("network_changed"), [command, None])
-        self.assertEqual(self.rec.values("network_finished"), [command])
-        self.assertEqual(finished, [True])
         self.assertEqual(self.rec.values("error_occurred"), [])
         progress = self.rec.values("network_progress_changed")
         self.assertTrue(progress and all(p == p.strip() for p in progress), progress)
@@ -251,7 +244,6 @@ class FetchTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 5)
         wait_until(lambda: gone(pid), timeout=5)  # ssh too, not only git
         self.assertEqual(self.rec.values("network_changed"), [command, None])
-        self.assertEqual(self.rec.values("network_finished"), [])
         self.assertEqual(self.rec.values("error_occurred"), [])
         self.assertIsNotNone(self.session.fetch())  # free for the next one
         self.session.cancel_network()
@@ -264,7 +256,6 @@ class FetchTests(unittest.TestCase):
         self.session.open(self.path)  # the fetch was for the repository that was open
         wait_network(self.session, timeout=5)
         self.assertEqual(self.rec.values("error_occurred"), [])
-        self.assertEqual(self.rec.values("network_finished"), [])
 
     def test_git_runs_without_a_terminal(self):
         sid_file = self.tmp / "ssh.sid"
@@ -283,5 +274,5 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertTrue(errors[0].startswith(CREDENTIALS_HINT), errors[0])
         self.assertIn("Host key verification failed.", errors[0])
-        self.assertEqual(self.rec.events[-1], ("network_finished", command))
-        self.assertEqual(self.rec.names()[-2:], ["error_occurred", "network_finished"])
+        self.assertEqual(self.rec.values("network_changed"), [command, None])
+        self.assertEqual(self.rec.names()[-2:], ["network_changed", "error_occurred"])  # the end, then the error

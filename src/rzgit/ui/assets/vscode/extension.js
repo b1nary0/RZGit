@@ -2,7 +2,7 @@
 //
 // Each window listens on a Unix socket named after its workspace. RZGit sends one
 // JSON line, {"cmd": "definition", "symbol", "file", "line", "col"}, and gets one
-// back, {"ok", "how", "message"}. socketPath must match RZGit's
+// back, {"ok", "message"}. socketPath must match RZGit's
 // core/vscode_socket.py (tests/test_vscode_extension.py runs both).
 // Plain JavaScript: no build step, no dependencies. `vscode` is only required in
 // activate(), so the rest runs under plain Node for the tests.
@@ -209,18 +209,18 @@ function createHandler(vscode, { retryMs = RETRY_MS, stepMs = STEP_MS } = {}) {
 
   return async function handle(request) {
     if (!request || typeof request !== 'object' || request.cmd !== 'definition') {
-      return { ok: false, how: '', message: 'Unknown request.' };
+      return { ok: false, message: 'Unknown request.' };
     }
     const symbol = request.symbol;
     if (typeof symbol !== 'string' || !SYMBOL.test(symbol)) {
-      return { ok: false, how: '', message: 'Not a symbol.' };
+      return { ok: false, message: 'Not a symbol.' };
     }
     let uri = null;
     let position = null;
     if (request.file !== null && request.file !== undefined) {
       if (typeof request.file !== 'string' || !path.isAbsolute(request.file)
           || !inWorkspace(request.file)) {
-        return { ok: false, how: '', message: 'Not a file of this workspace.' };
+        return { ok: false, message: 'Not a file of this workspace.' };
       }
       uri = vscode.Uri.file(request.file);
       if (Number.isInteger(request.line) && request.line >= 1) {
@@ -238,7 +238,7 @@ function createHandler(vscode, { retryMs = RETRY_MS, stepMs = STEP_MS } = {}) {
           const found = await definitionsAt(uri, position, true);
           if (found.length) { // the first: never a list to choose from
             await show(found[0].uri, found[0].range);
-            return { ok: true, how: 'definition', message: '' };
+            return { ok: true, message: '' };
           }
         }
       } catch (_error) {
@@ -252,11 +252,11 @@ function createHandler(vscode, { retryMs = RETRY_MS, stepMs = STEP_MS } = {}) {
     const found = symbols.length ? await resolved(symbol, symbols) : [];
     if (found.length === 1) {
       await show(found[0].place.uri, found[0].place.range);
-      return { ok: true, how: 'symbol', message: '' };
+      return { ok: true, message: '' };
     }
     if (found.length > 1) { // different symbols of that name
       pick(symbol, found);
-      return { ok: true, how: 'pick', message: `${found.length} definitions` };
+      return { ok: true, message: `${found.length} definitions` };
     }
     if (uri) {
       try {
@@ -266,7 +266,7 @@ function createHandler(vscode, { retryMs = RETRY_MS, stepMs = STEP_MS } = {}) {
       }
     }
     vscode.window.showInformationMessage(`RZGit: no definition of ${symbol} found.`);
-    return { ok: true, how: 'none', message: '' };
+    return { ok: true, message: '' };
   };
 }
 
@@ -315,7 +315,7 @@ function serve(handle, target, env = process.env) {
       }
       Promise.resolve()
         .then(() => handle(request))
-        .catch((error) => ({ ok: false, how: '', message: String((error && error.message) || error) }))
+        .catch((error) => ({ ok: false, message: String((error && error.message) || error) }))
         .then((reply) => conn.end(`${JSON.stringify(reply)}\n`));
     });
   });
