@@ -398,6 +398,9 @@ class CommitDetailsPanel(Panel):
     def _set_parents(self, parents: tuple[str, ...]) -> None:
         for label in self._parents:
             self._parents_box.removeWidget(label)
+            # Out of the layout but still a child: hidden now, or it shows where it was,
+            # under the new links, until Qt deletes it (RZG-172).
+            label.hide()
             label.deleteLater()
 
         self._parents = []

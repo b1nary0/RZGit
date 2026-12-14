@@ -5,7 +5,7 @@ from unittest import mock
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QLabel, QWidget
 
 from rzgit.ui.panels import commit_details_panel
 from rzgit.ui.display_text import DATE_FORMAT, ISO, ISO_SECONDS, format_date
@@ -335,3 +335,59 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.assertTrue(self.panel.summary_label.font().bold())
         mono = DARK_THEME.mono_font().family()
         self.assertEqual(self.panel.parent_links[0].font().family(), mono)
+
+
+class ParentLinksTests(unittest.TestCase):
+    """Each parent link on its own, as the selection moves (RZG-172): History has a
+    merge commit (two parents) and a commit; Stash a stash (Based on its first)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = make_repo(Path(self._tmp.name) / "repo")
+        commit_file(self.repo, "a.txt", "1", "first")
+        git(self.repo, "switch", "-q", "-c", "side")
+        commit_file(self.repo, "b.txt", "1", "on the side")
+        git(self.repo, "switch", "-q", "main")
+        commit_file(self.repo, "c.txt", "1", "on main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+        (self.repo / "a.txt").write_text("2")
+        git(self.repo, "stash", "push", "-q", "-m", "wip")
+        self.ctx = make_panel_context(self)
+        self.addCleanup(self.ctx.session.shutdown)
+        self.panel = CommitDetailsPanel(self.ctx)
+        self.addCleanup(self.panel.deleteLater)
+        self.panel.resize(600, 500)
+        self.panel.show()
+        self.ctx.session.open(self.repo)
+        wait_idle(self.ctx.session)
+
+    def shown_links(self):
+        """The parent labels the panel shows: not hidden, whatever Qt hasn't deleted yet."""
+        return [label for label in self.panel.findChildren(QLabel)
+                if label.property("sha") is not None and not label.isHidden()]
+
+    def test_old_links_go_at_once_and_new_ones_sit_apart(self):
+        merge, on_main = self.ctx.session.history[:2]
+        [stash] = self.ctx.session.stashes
+        self.assertEqual(len(merge.parents), 2)
+
+        # No event loop runs in between: Qt deletes the old labels only later.
+        for commit, title, count in ((merge, "Parents", 2), (stash, "Based on", 1),
+                                     (on_main, "Parents", 1), (merge, "Parents", 2)):
+            with self.subTest(commit=commit.sha[:8]):
+                self.ctx.selection.commit = commit
+                wait_idle(self.ctx.session)
+                QCoreApplication.processEvents()  # Qt shows a label added to a layout later
+                self.assertEqual(self.panel.parents_title, title)
+                links = self.shown_links()
+                self.assertEqual(set(links), set(self.panel.parent_links))
+                self.assertEqual(len(links), count)
+                first, *rest = [label.geometry() for label in links]
+
+                for other in rest:
+                    self.assertFalse(first.intersects(other), (first, other))
