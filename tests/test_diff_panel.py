@@ -7,7 +7,7 @@ from unittest import mock
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QToolButton
 
 from rzgit.core.diff_patch import all_lines, copy_patch, hunk_lines
 from rzgit.core.selection import FileSelection, FileSource
@@ -1128,6 +1128,155 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.assertFalse(later.context_box.isEnabled())
         self.whole(False)
         self.assertEqual((box.isEnabled(), box.toolTip()), (True, diff_panel.CONTEXT_TIP))
+
+    def steps(self):
+        """Previous and Next Difference: whether each is enabled."""
+        QCoreApplication.processEvents()  # set once the views settle
+        return (self.actions.previous_difference.isEnabled(),
+                self.actions.next_difference.isEnabled())
+
+    def changes(self, view):
+        """The rows of the two blocks of changes (lines 30 and 70)."""
+        return [n for n, r in enumerate(view.rows) if r.kind is RowKind.REMOVED]
+
+    def caret(self):
+        """The focused view's caret row, and whether it's the start of a line."""
+        view = self.panel.focusWidget()
+        self.assertIn(view, self.panel.shown_views)
+        at = view.text_cursor()
+        return at.row if at.col == 0 else None
+
+    def test_f7_steps_through_the_differences_and_stops_at_the_ends(self):
+        """RZG-106: from the top, each block of changed lines in turn and back again,
+        a third of the way down with the caret on it, in each view."""
+        for whole, side_by_side in ((False, False), (False, True), (True, False), (True, True)):
+            with self.subTest(whole=whole, side_by_side=side_by_side):
+                self.whole(whole)
+                self.actions.side_by_side_diff.setChecked(side_by_side)
+                self.settle()
+                views = self.panel.shown_views
+                first, second = self.changes(views[0])
+                self.assertEqual(self.steps(), (False, True))  # at the top, its caret in view
+                bar = views[-1].verticalScrollBar()
+
+                for step, row, steps in ((self.actions.next_difference, first, (False, True)),
+                                         (self.actions.next_difference, second, (True, False)),
+                                         (self.actions.previous_difference, first, (False, True))):
+                    step.trigger()
+                    self.assertEqual(self.caret(), row)
+                    self.assertEqual(bar.value(),
+                                     min(bar.maximum(), max(0, row - bar.pageStep() // 3)))
+                    self.assertEqual(self.steps(), steps)
+
+                self.actions.previous_difference.trigger()  # disabled: nothing happens
+                self.assertEqual(self.caret(), first)
+
+                for view in views:
+                    view.go_to_top()
+
+    def test_from_the_middle_it_goes_from_the_top_row_once_the_caret_is_off_screen(self):
+        self.whole()
+        view = self.view()
+        first, second = self.changes(view)
+        bar = view.verticalScrollBar()
+        bar.setValue(first + 5)  # the caret (row 0) is above the screen
+        self.assertEqual(self.steps(), (True, True))
+        self.actions.next_difference.trigger()
+        self.assertEqual(self.caret(), second)
+        bar.setValue(second)  # the block at the top, the caret on it: the current one
+        self.assertEqual(self.steps(), (True, False))
+        view.select_text(TextPos(second + 3, 0), TextPos(second + 3, 0))
+        bar.setValue(second + 1)  # the caret on screen: Previous goes to the block it's past
+        self.actions.previous_difference.trigger()
+        self.assertEqual(self.caret(), second)
+        bar.setValue(second)
+        view.select_text(TextPos(0, 0), TextPos(0, 0))  # scrolls to the top
+        bar.setValue(second)  # the top row the block's first: Next goes to it
+        self.assertEqual(self.steps(), (True, True))
+        self.actions.next_difference.trigger()
+        self.assertEqual(self.caret(), second)
+
+    def test_the_caret_moving_or_the_view_shrinking_updates_the_buttons(self):
+        view = self.view()
+        first, _second = self.changes(view)
+        view.select_text(TextPos(first + 2, 0), TextPos(first + 2, 0))
+        self.assertEqual(self.steps(), (True, True))  # between the blocks
+        self.assertEqual(view.verticalScrollBar().value(), 0)
+        self.panel.resize(700, 80)  # the caret is below the screen now: from the top
+        QCoreApplication.processEvents()
+        self.assertEqual(self.steps(), (False, True))
+
+    def test_side_by_side_the_caret_stays_on_its_side_where_that_side_has_the_change(self):
+        (self.repo / "a.txt").write_text("".join(
+            f"line {n}\n" + ("ADDED\n" if n == 50 else "") for n in range(1, 101)))
+        self.session.refresh()
+        self.actions.side_by_side_diff.setChecked(True)
+        self.settle()
+        left, right = self.panel.side_views
+        added = next(n for n, r in enumerate(right.rows) if r.kind is RowKind.ADDED)
+        self.assertIs(left.rows[added].kind, RowKind.FILLER)
+        left.select_text(TextPos(1, 0), TextPos(1, 0))  # the caret on the left
+        self.actions.next_difference.trigger()
+        self.assertEqual((self.panel.focusWidget(), self.caret()), (right, added))
+        (self.repo / "a.txt").write_text("".join(f"line {n}\n" for n in range(1, 101)
+                                                if n != 50))
+        self.session.refresh()
+        self.settle()
+        removed = next(n for n, r in enumerate(left.rows) if r.kind is RowKind.REMOVED)
+
+        for side in (left, right):
+            with self.subTest(side=side is right):
+                side.select_text(TextPos(1, 0), TextPos(1, 0))
+                self.actions.next_difference.trigger()
+                self.assertEqual((self.panel.focusWidget(), self.caret()), (left, removed))
+
+    def test_both_sides_changed_the_caret_stays_where_you_put_it(self):
+        self.actions.side_by_side_diff.setChecked(True)
+        self.settle()
+
+        for side in self.panel.side_views:
+            with self.subTest(side=side is self.panel.side_views[1]):
+                side.select_text(TextPos(1, 0), TextPos(1, 0))
+                self.actions.next_difference.trigger()
+                self.assertIs(self.panel.focusWidget(), side)
+
+    def test_a_step_brings_the_tab_forward_and_no_diff_has_no_steps(self):
+        asked = []
+        self.panel.activate_requested.connect(lambda: asked.append(1))
+        self.actions.next_difference.trigger()
+        self.assertEqual(len(asked), 1)
+        self.panel.step_difference(-1)  # nothing before it: not brought forward
+        self.assertEqual(len(asked), 1)
+        self.ctx.selection.file = None
+        self.settle()
+        self.assertEqual(self.steps(), (False, False))
+        self.panel.step_difference(1)  # a message: nowhere to go
+        self.select(A)
+        self.assertEqual(self.steps(), (False, True))
+        self.ctx.prefs.set(diff_panel.LARGE_DIFF, 50)
+        self.whole()  # a message over the views' rows
+        self.assertEqual(self.panel.shown_views, ())
+        self.assertEqual(self.steps(), (False, False))
+        self.whole(False)
+        self.panel.hide()
+        other = DiffPanel(self.ctx)
+        other.resize(700, 300)
+        other.show()
+        self.settle()
+        self.assertEqual(self.steps(), (False, True))
+        other.deleteLater()  # a closed panel takes its steps with it
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertEqual(self.steps(), (False, False))
+
+    def test_the_bar_s_buttons_are_the_actions(self):
+        buttons = [b for b in self.panel.findChildren(QToolButton)
+                   if b.defaultAction() in (self.actions.previous_difference,
+                                            self.actions.next_difference)]
+        self.assertEqual([b.defaultAction() for b in buttons],
+                         [self.actions.previous_difference, self.actions.next_difference])
+        self.assertEqual([b.text() for b in buttons], ["↑", "↓"])
+        self.assertEqual([b.toolTip() for b in buttons],
+                         ["Previous difference (Shift+F7)", "Next difference (F7)"])
 
     def header_rows(self, view):
         return [n for n, r in enumerate(view.rows) if r.kind is RowKind.HUNK]

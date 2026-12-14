@@ -210,6 +210,17 @@ class AppActions(QObject):
             self.hunk_headers[headers] = action
 
         self.hunk_headers[HunkHeaders.SLIM].setChecked(True)
+        # The Diff panel's next and previous block of changes (spec §5.4, RZG-106); the
+        # panel steps, and says whether each way has one (set_differences).
+        self.next_difference = self._action("go-down", "&Next Difference", "F7")
+        self.previous_difference = self._action("go-up", "Pre&vious Difference", "Shift+F7")
+
+        for action, arrow, tip in ((self.next_difference, "↓", "Next difference (F7)"),
+                                   (self.previous_difference, "↑", "Previous difference (Shift+F7)")):
+            action.setIconText(arrow)  # a bar button's text without an icon theme
+            action.setToolTip(plain_tip(tip))
+            action.setEnabled(False)
+
         self.file_tree = self._action("view-list-tree", "Show Files as &Tree")
         self.file_tree.setCheckable(True)
         self.file_tree.setChecked(True)
@@ -288,6 +299,17 @@ class AppActions(QObject):
         """The Commit panel says whether its message can be committed now."""
         self._commit_ready = ready
         self._update_enabled()
+
+    def set_differences(self, before: bool, after: bool) -> None:
+        """The Diff panel says whether it has a difference before and after where you
+        are (RZG-106)."""
+        self.previous_difference.setEnabled(before)
+        self.next_difference.setEnabled(after)
+
+    @Slot()
+    def clear_differences(self) -> None:
+        """None: for the Diff panel's ``destroyed``, a bound slot as ``clear_commit_ready``."""
+        self.set_differences(False, False)
 
     @Slot()
     def clear_commit_ready(self) -> None:

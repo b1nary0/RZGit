@@ -14,7 +14,7 @@ the rows. Find and word highlights see only what is shown.
 
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -218,6 +218,38 @@ def stretches(rows: Sequence[DiffRow], min_lines: int = FOLD_MIN_LINES,
 
 def _only_notes(rows: Sequence[DiffRow], n: int) -> bool:
     return all(row.kind is RowKind.NOTE for row in rows[n:])
+
+
+def difference_starts(rows: Sequence[DiffRow]) -> tuple[int, ...]:
+    """The first row of each difference: a run of changed rows (added, removed, or
+    a side's filler), which a "No newline" note doesn't break (RZG-106). Side by
+    side, either side's rows give the same."""
+    starts: list[int] = []
+    in_run = False
+
+    for n, row in enumerate(rows):
+        if row.kind in _CHANGES:
+            if not in_run:
+                starts.append(n)
+
+            in_run = True
+        elif row.kind is not RowKind.NOTE:
+            in_run = False
+
+    return tuple(starts)
+
+
+def difference_from(starts: Sequence[int], row: int, delta: int, *, caret: bool) -> int | None:
+    """The first row of the next difference (``delta`` 1) or the previous one (-1)
+    from ``row``, or None past the last or before the first. ``row`` is the caret's
+    (a difference there is the current one) or, with ``caret`` False, the view's top
+    row (a difference starting there is the next one)."""
+    if delta > 0:
+        n = bisect_right(starts, row) if caret else bisect_left(starts, row)
+        return starts[n] if n < len(starts) else None
+
+    n = bisect_left(starts, row)
+    return starts[n - 1] if n else None
 
 
 def fold(rows: Sequence[DiffRow], found: Sequence[Stretch], folded: Collection[FoldKey]

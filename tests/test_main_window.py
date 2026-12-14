@@ -283,6 +283,7 @@ class MainWindowTests(unittest.TestCase):
         self.assertEqual([a.text() for a in view.actions()],
                          ["&Layout", "&Panels", "", "Show Files as &Tree",
                           "&Side by Side Diff", "Show &Whole File", "&Hunk Headers",
+                          "&Next Difference", "Pre&vious Difference",
                           "&Topological Order", "", "&Theme", "", "&Reset Layout"])
 
     def test_the_theme_menu_switches_live_and_sets_the_setting(self):

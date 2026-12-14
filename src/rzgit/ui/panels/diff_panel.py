@@ -26,7 +26,7 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from types import MappingProxyType
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -52,9 +52,14 @@ from rzgit.ui.panels.diff_rows import (
     FOLD_KEEP,
     FOLD_MIN_LINES,
     BuiltRows,
+    DiffRow,
     FoldKey,
+    RowKind,
     Stretch,
+    TextPos,
     build_rows,
+    difference_from,
+    difference_starts,
     fold_built,
     new_line_at,
     symbol_line_at,
@@ -152,6 +157,15 @@ class DiffPanel(Panel):
         self._place: list[Place] | None = None  # to go back to once the toggled diff is in
         self._by_hunk = False  # ... by its top hunk (a new context count), not its top line
         self._unified = self._split = self._left = self._right = None
+        # The differences' first rows (RZG-106), for these rows (by identity).
+        self._differences: tuple[tuple[DiffRow, ...], tuple[int, ...]] = ((), ())
+        self._caret_view: DiffView | None = None  # the view whose caret moved last
+        # Previous and Next Difference's enabled state, set once the views settle:
+        # their caret and scroll signals come while their rows are being replaced.
+        self._steps = QTimer(self)
+        self._steps.setSingleShot(True)
+        self._steps.setInterval(0)
+        self._steps.timeout.connect(self._update_differences)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -192,6 +206,10 @@ class DiffPanel(Panel):
 
         for action in ctx.actions.hunk_headers.values():
             action.toggled.connect(self._on_hunk_headers_toggled)
+
+        ctx.actions.next_difference.triggered.connect(self.next_difference)
+        ctx.actions.previous_difference.triggered.connect(self.previous_difference)
+        self.destroyed.connect(ctx.actions.clear_differences)
 
         ctx.prefs.changed.connect(self._on_pref_changed)
 
@@ -248,6 +266,13 @@ class DiffPanel(Panel):
         self._hint.hide()
         bar.addWidget(self._hint)
         actions = self.ctx.actions
+
+        for action in (actions.previous_difference, actions.next_difference):  # RZG-106
+            step = QToolButton()
+            set_flat(step, self.ctx.theme.current.metrics)
+            step.setDefaultAction(action)  # its icon, or its arrow without an icon theme
+            bar.addWidget(step)
+
         self._headers = _tool_button(self.ctx.theme.current.metrics)
         self._headers.setIcon(QIcon.fromTheme("view-list-text"))
         self._headers.setText("Hunk Headers")
@@ -333,6 +358,9 @@ class DiffPanel(Panel):
         view.fold_clicked.connect(self._toggle_fold)
         view.customContextMenuRequested.connect(
             lambda pos, view=view: show_menu(self.menu_for(view, pos), view.viewport(), pos))
+        view.cursorPositionChanged.connect(lambda view=view: self._on_caret_moved(view))
+        view.verticalScrollBar().valueChanged.connect(lambda _row: self._steps.start())
+        view.installEventFilter(self)  # its size: whether the caret is on screen
 
     # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------
 
@@ -599,7 +627,7 @@ class DiffPanel(Panel):
             view.set_hunk_link(link, why or "")
 
         self._stack.setCurrentWidget(page)
-
+        self._steps.start()
         self.diff_find.rows_changed()
 
     def _build(self, diff: FileDiff, side_by_side: bool) -> BuiltRows:
@@ -841,6 +869,7 @@ class DiffPanel(Panel):
         self._changes_only.setVisible(changes_only)
         self._hint.hide()
         self._stack.setCurrentWidget(self._message_page)
+        self._steps.start()
         self.diff_find.search()  # nothing to find in a message
 
 
@@ -853,6 +882,73 @@ class DiffPanel(Panel):
     def find_step(self, delta: int) -> None:
         """F3 (``delta`` 1) or Shift+F3 (-1): the next or previous match, wrapping."""
         self.diff_find.step(delta)
+
+    # ---- next and previous difference (spec §5.4, RZG-106) -------------------
+
+    def next_difference(self) -> None:
+        """F7: the next difference (``step_difference``). A bound slot for the action."""
+        self.step_difference(1)
+
+    def previous_difference(self) -> None:
+        """Shift+F7: the previous difference."""
+        self.step_difference(-1)
+
+    def step_difference(self, delta: int) -> None:
+        """The next (``delta`` 1) or previous (-1) block of changed lines from where
+        you are: its first line a third of the way down, the caret on it, the view
+        focused and this panel's tab in front. None past the last or the first."""
+        found = self._difference(delta)
+
+        if found is None:
+            return
+
+        view, row = found
+        view.select_text(TextPos(row, 0), TextPos(row, 0))
+        bar = view.verticalScrollBar()
+        bar.setValue(max(0, row - bar.pageStep() // 3))
+        self.request_activation()
+        view.setFocus(Qt.FocusReason.ShortcutFocusReason)
+
+    def _difference(self, delta: int) -> tuple[DiffView, int] | None:
+        """Where ``step_difference`` goes: the view for the caret, and the row. From
+        the caret while it's on screen in the view it last moved in, else from the
+        top row; side by side, the caret goes on a side with a changed line there."""
+        views = self.shown_views
+
+        if not views:
+            return None
+
+        anchor = self._caret_view if self._caret_view in views else views[-1]
+        caret = anchor.viewport().rect().intersects(anchor.cursorRect())
+        row = anchor.text_cursor().row if caret else max(anchor.firstVisibleBlock().blockNumber(), 0)
+        start = difference_from(self._starts(views[-1].rows), row, delta, caret=caret)
+
+        if start is None:
+            return None
+
+        changed = [v for v in views if v.rows[start].kind in (RowKind.ADDED, RowKind.REMOVED)]
+        return (anchor if anchor in changed else changed[-1]), start
+
+    def _starts(self, rows: tuple[DiffRow, ...]) -> tuple[int, ...]:
+        if self._differences[0] is not rows:
+            self._differences = rows, difference_starts(rows)
+
+        return self._differences[1]
+
+    def _on_caret_moved(self, view: DiffView) -> None:
+        self._caret_view = view
+        self._steps.start()
+
+    def _update_differences(self) -> None:
+        self.ctx.actions.set_differences(self._difference(-1) is not None,
+                                         self._difference(1) is not None)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """A view's new size can put its caret on or off screen."""
+        if event.type() is QEvent.Type.Resize:
+            self._steps.start()
+
+        return super().eventFilter(watched, event)
 
     def _built_views(self) -> tuple[DiffView, ...]:
         """Every view made so far, shown or not."""

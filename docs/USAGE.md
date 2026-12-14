@@ -391,6 +391,14 @@ window show the same number, and the lines you were looking at stay in view. Gro
 changes stay the same whatever that number is, and a line between two groups shows only
 once. While **Show Whole File** is on, the box is off: every line already shows.
 
+**Next and previous difference.** The **↓** and **↑** buttons in the bar, **View → Next
+Difference** (F7) and **View → Previous Difference** (Shift+F7) move to the next or previous
+block of changed lines: lines added or removed in a row. They go from the text cursor while
+it is on screen, otherwise from the top of the view. The block's first line lands a third
+of the way down, with the cursor on it, and the Diff panel comes to the front if History
+was. At the last block **↓** is off, and at the first **↑** is off. Side by side, the cursor
+stays on the side you clicked when that side has the change.
+
 **Side by side.** **View → Side by Side Diff**, or the **Side by Side Diff** button (3),
 shows the old file on the left and the new file on the right. Uncheck it to see one column
 with both line numbers. A file that was added or deleted as a whole always shows in one
@@ -737,6 +745,8 @@ when the focus is in the panel or field named.
 | `Ctrl+F` | Opens the find bar. | The Diff panel; History |
 | `F3` | Goes to the next match. | The Diff panel; History |
 | `Shift+F3` | Goes to the previous match. | The Diff panel; History |
+| `F7` | Goes to the Diff panel's next block of changed lines. | The whole window |
+| `Shift+F7` | Goes to the Diff panel's previous block of changed lines. | The whole window |
 | `F12` | Goes to the definition of the name at the text cursor, in VS Code. | The Diff panel |
 | `Esc` | Closes the find bar, or clears the selection in the diff. | The Diff panel; History |
 | `Ctrl+A` | Selects all the text of the diff (of one side, side by side), or of a message. | The Diff panel; Commit Details |

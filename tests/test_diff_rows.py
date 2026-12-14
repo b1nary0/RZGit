@@ -25,6 +25,8 @@ from rzgit.ui.panels.diff_rows import (
     word_spans,
     copy_text,
     touched_rows,
+    difference_from,
+    difference_starts,
 )
 from rzgit.core.diff_request import split_hunks
 
@@ -117,6 +119,41 @@ class UnifiedRowsTests(unittest.TestCase):
 
     def test_no_hunks_no_rows(self):
         self.assertEqual(unified_rows(FileDiff("f")), ())
+
+
+class DifferenceTests(unittest.TestCase):
+    """Next and Previous Difference (RZG-106): blocks of changed lines."""
+
+    def test_a_block_is_a_run_of_changed_rows_on_either_side(self):
+        self.assertEqual(difference_starts(unified_rows(DIFF)), (2, 6))
+        left, right = split_rows(DIFF)
+        self.assertEqual(difference_starts(left), difference_starts(right))
+        self.assertEqual(difference_starts(right), (2, 5))
+        self.assertEqual(difference_starts(()), ())
+
+    def test_a_no_newline_note_doesnt_split_a_block(self):
+        diff = FileDiff("f", (Hunk("@@ -1,2 +1,2 @@", 1, 1, (
+            DiffLine(C, 1, 1, "same"),
+            DiffLine(R, 2, None, "last", no_newline=True),
+            DiffLine(A, None, 2, "last"),
+        )),))
+        rows = unified_rows(diff)
+        self.assertEqual([r.kind for r in rows[2:]], [K.REMOVED, K.NOTE, K.ADDED])
+        self.assertEqual(difference_starts(rows), (2,))
+        self.assertEqual(difference_starts(unified_rows(DIFF) + rows[1:2]), (2, 6))  # not after one
+
+    def test_next_and_previous_from_the_caret_or_the_top(self):
+        starts = (4, 10, 20)
+
+        for row, caret, ahead, back in ((0, True, 4, None), (4, True, 10, None),
+                                        (4, False, 4, None), (5, True, 10, 4),
+                                        (12, False, 20, 10), (20, True, None, 10),
+                                        (25, False, None, 20)):
+            with self.subTest(row=row, caret=caret):
+                self.assertEqual(difference_from(starts, row, 1, caret=caret), ahead)
+                self.assertEqual(difference_from(starts, row, -1, caret=caret), back)
+
+        self.assertIsNone(difference_from((), 0, 1, caret=False))
 
 
 class SplitRowsTests(unittest.TestCase):

@@ -161,6 +161,7 @@ class MainWindow(QMainWindow):
                               actions.whole_file_diff])
         headers_menu = view_menu.addMenu("&Hunk Headers")
         headers_menu.addActions(list(actions.hunk_headers.values()))
+        view_menu.addActions([actions.next_difference, actions.previous_difference])
         view_menu.addAction(actions.topo_order)
         view_menu.addSeparator()
         theme_menu = view_menu.addMenu("&Theme")

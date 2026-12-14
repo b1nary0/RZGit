@@ -33,6 +33,15 @@ class AppActionsTests(unittest.TestCase):
         self.session.shutdown()
         self._tmp.cleanup()
 
+    def test_no_differences_until_a_diff_panel_says_so(self):
+        """RZG-106: a window with no Diff panel showing a diff has none to step to."""
+        steps = (self.actions.previous_difference, self.actions.next_difference)
+        self.assertEqual([a.isEnabled() for a in steps], [False, False])
+        self.actions.set_differences(False, True)
+        self.assertEqual([a.isEnabled() for a in steps], [False, True])
+        self.actions.clear_differences()
+        self.assertEqual([a.isEnabled() for a in steps], [False, False])
+
     def enabled(self):
         a = self.actions
         return {name for name in ("stage", "unstage", "discard", "stage_all", "unstage_all")
