@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QToolButton,
-    QTreeWidgetItem,
     QVBoxLayout,
 )
 
@@ -33,6 +32,7 @@ from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.column_header import ColumnHeader
 from rzgit.ui.widgets.context_menu import show_menu
+from rzgit.ui.widgets.grouped_model import GroupedItem
 from rzgit.ui.widgets.grouped_tree import GroupedTree
 from rzgit.ui.widgets.plain_text import plain_tip
 from rzgit.ui.widgets.sort_menu import SortMenu
@@ -190,8 +190,8 @@ class StashPanel(Panel):
         self._placeholder.setVisible(not stashes)
         self.set_count(len(stashes))
 
-    def _item(self, stash: Stash) -> QTreeWidgetItem:
-        item = QTreeWidgetItem([stash.message, stash.branch, age(stash.date)])
+    def _item(self, stash: Stash) -> GroupedItem:
+        item = GroupedItem([stash.message, stash.branch, age(stash.date)])
         item.setData(0, _SHA, stash.sha)
         made = format_date(stash.date, self.ctx.prefs.value(DATE_FORMAT))
         tip = f"{stash.message}\n\n{stash.ref} · {made}"
@@ -233,7 +233,7 @@ class StashPanel(Panel):
 
     # ---- selection (spec §4.2) -----------------------------------------------
 
-    def stash_at(self, item: QTreeWidgetItem | None) -> Stash | None:
+    def stash_at(self, item: GroupedItem | None) -> Stash | None:
         if item is None:
             return None
 

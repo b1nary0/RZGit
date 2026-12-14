@@ -1,13 +1,15 @@
 import dataclasses
 import unittest
+from unittest import mock
 
-from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QModelIndex, Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QTreeWidgetItem
+from PySide6.QtWidgets import QAbstractItemView, QApplication
 
 from rzgit.core.sort_options import Group
 from rzgit.ui.theme.app_theme import DARK_THEME, LIGHT_THEME
+from rzgit.ui.widgets.grouped_model import GroupedItem
 from rzgit.ui.widgets.grouped_tree import GroupedTree, heading_key
 from tests.support import qt_app
 
@@ -35,7 +37,7 @@ class GroupedTreeTests(unittest.TestCase):
 
     @staticmethod
     def rows_of(texts):
-        return [QTreeWidgetItem([t, "x"]) for t in texts]
+        return [GroupedItem([t, "x"]) for t in texts]
 
     def fill(self, tree, groups):
         tree.fill([], [Group("g", name, list(rows)) for name, rows in groups], self.rows_of)
@@ -69,7 +71,7 @@ class GroupedTreeTests(unittest.TestCase):
     def test_fill_shows_first_top_the_groups_then_last(self):
         """RZG-148: the one render of ``SortOptions.arrange``'s result."""
         tree = self.make()
-        before, after = QTreeWidgetItem(["head"]), QTreeWidgetItem(["tail"])
+        before, after = GroupedItem(["head"]), GroupedItem(["tail"])
         tree.fill(["p"], [Group("g", "A", ["a1"])], self.rows_of, first=[before], last=[after])
         self.assertEqual([tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())],
                          ["head", "p", "A (1)", "tail"])
@@ -88,7 +90,7 @@ class GroupedTreeTests(unittest.TestCase):
             if not texts:
                 return []
 
-            folder = QTreeWidgetItem(["dir"])
+            folder = GroupedItem(["dir"])
             folder.addChildren(self.rows_of(texts))
             return [folder]
 
@@ -168,3 +170,145 @@ class GroupedTreeTests(unittest.TestCase):
         tree.setFocus()
         tree.setCurrentItem(heading.child(1))
         self.assertEqual(self.key(tree, Qt.Key.Key_Down), "B (1)")
+
+
+class GroupedModelTests(unittest.TestCase):
+    """RZG-173: the rows are a model, so Qt reads only those on screen, and a
+    selection is a range per parent."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def make(self, count, groups=None):
+        tree = GroupedTree(LIGHT_THEME, selectable_headings=True)
+        self.addCleanup(tree.deleteLater)
+        tree.setColumnCount(2)
+        tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        texts = [f"row {i}" for i in range(count)]
+        rows_of = GroupedTreeTests.rows_of
+
+        if groups:
+            size = count // groups
+            tree.fill([], [Group("g", f"G{n}", texts[n * size:(n + 1) * size])
+                           for n in range(groups)], rows_of)
+        else:
+            tree.fill(texts, None, rows_of)
+
+        tree.resize(300, 300)
+        tree.show()
+        QTest.qWaitForWindowExposed(tree)
+        return tree
+
+    def test_qt_reads_only_the_rows_on_screen(self):
+        tree = self.make(10)
+        tree.fill([f"new {i}" for i in range(10_000)], None, GroupedTreeTests.rows_of)
+        reads, real = set(), GroupedItem.data
+
+        def counted(item, column, role):
+            reads.add(id(item))
+            return real(item, column, role)
+
+        with mock.patch.object(GroupedItem, "data", counted):
+            tree.viewport().repaint()
+            QCoreApplication.processEvents()
+
+        self.assertTrue(reads)
+        self.assertLess(len(reads), 100)  # the visible rows, not 10k
+
+    def test_select_all_reads_back_every_row_once(self):
+        tree = self.make(3_000, groups=3)
+        tree.selectAll()
+        selected = tree.selectedItems()
+        self.assertEqual(len(selected), 3_003)  # the rows and the 3 headings, each once
+        self.assertEqual({id(i) for i in selected}, {id(i) for i in tree.all_items()})
+
+    def test_select_items_makes_one_range_per_run(self):
+        tree = self.make(10)
+        rows = tree.rows()
+        tree.select_items([rows[i] for i in (7, 1, 2, 3, 8, 5)])
+        ranges = [(r.top(), r.bottom()) for r in tree.selectionModel().selection()]
+        self.assertEqual(sorted(ranges), [(1, 3), (5, 5), (7, 8)])
+        self.assertEqual([i.text(0) for i in tree.selectedItems()],
+                         ["row 1", "row 2", "row 3", "row 5", "row 7", "row 8"])
+
+    def test_a_change_to_a_shown_row_is_painted(self):
+        tree = self.make(3)
+        item = tree.topLevelItem(1)
+        changed = []
+        tree.model().dataChanged.connect(lambda top, bottom: changed.append((top.row(), top.column())))
+        item.setText(1, "y")
+        self.assertEqual(changed, [(1, 1)])
+        self.assertEqual(tree.model().index(1, 1).data(), "y")
+
+    def test_the_model_s_rows_are_the_tree_s_in_order(self):
+        tree = self.make(30, groups=3)
+        tree.headings()[1].setExpanded(False)
+        tree.headings()[1].setExpanded(True)
+        walked, index = [], tree.model().index(0, 0)
+
+        while index.isValid():
+            walked.append(tree.itemFromIndex(index))
+            index = tree.indexBelow(index)
+
+        self.assertEqual([i.text(0) for i in walked], [i.text(0) for i in tree.all_items()])
+        self.assertTrue(all(tree.indexFromItem(i) == tree.model().index(
+            i._row, 0, tree.indexFromItem(i.parent()) if i.parent() else QModelIndex())
+            for i in walked))
+
+    def test_item_state_is_the_view_s(self):
+        tree = self.make(30, groups=3)
+        heading, row = tree.headings()[0], tree.rows()[0]
+        self.assertTrue(heading.isExpanded())
+        self.assertTrue(heading.isFirstColumnSpanned())
+        self.assertFalse(row.isFirstColumnSpanned())
+        heading.setExpanded(False)
+        self.assertFalse(tree.isExpanded(tree.indexFromItem(heading)))
+        row.setSelected(True)
+        self.assertTrue(row.isSelected())
+        self.assertEqual(tree.selectedItems(), [row])
+        row.setSelected(False)
+        self.assertEqual(tree.selectedItems(), [])
+
+    def test_select_all_leaves_the_rows_of_a_folded_heading_as_qt_does(self):
+        tree = self.make(30, groups=3)
+        tree.headings()[1].setExpanded(False)
+        tree.selectAll()
+        folded = tree.headings()[1]
+        selected = {id(i) for i in tree.selectedItems()}
+        self.assertIn(id(folded), selected)
+        self.assertFalse(any(id(folded.child(i)) in selected for i in range(folded.childCount())))
+        self.assertEqual(len(selected), 33 - 10)
+
+    def test_select_all_selects_nothing_in_single_selection(self):
+        tree = self.make(10)
+        tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        tree.selectAll()
+        self.assertEqual(tree.selectedItems(), [])
+
+    def test_select_all_reads_only_the_rows_on_screen(self):
+        """Every row is as tall as the first: Qt doesn't ask each of 10k rows for its
+        size to paint the selection."""
+        tree = self.make(10_000)
+        reads, real = set(), GroupedItem.data
+
+        def counted(item, column, role):
+            reads.add(id(item))
+            return real(item, column, role)
+
+        with mock.patch.object(GroupedItem, "data", counted):
+            tree.selectAll()
+            tree.viewport().repaint()
+            QCoreApplication.processEvents()
+
+        self.assertLess(len(reads), 100)
+
+    def test_an_item_s_rect_is_its_whole_row_as_qtreewidget_s(self):
+        tree = self.make(3)
+        item = tree.topLevelItem(1)
+        first, last = (tree.visualRect(tree.indexFromItem(item, c)) for c in (0, 1))
+        self.assertEqual(tree.visualItemRect(item), first | last)
+        self.assertGreater(tree.visualItemRect(item).width(), first.width())
+        tree.header().hideSection(1)  # column 0 then stretches to the end
+        self.assertEqual(tree.visualItemRect(item), tree.visualRect(tree.indexFromItem(item)))
+        self.assertTrue(tree.visualItemRect(None).isNull())

@@ -336,7 +336,10 @@ panel's surface (background) is set by the area it is in (§6.1), never by the p
   panel's Sort By and Group By menus, its pinned rows and the order, saved per panel in
   `SortPrefs`. `SortOptions.arrange` gives what a panel shows (the pinned rows and the
   groups, or the rows in order), and `GroupedTree.fill` (`ui/widgets/grouped_tree.py`)
-  is the one render of it, for Branches, Stashes and the file lists.
+  is the one render of it, for Branches, Stashes and the file lists. It is a view over a
+  `GroupedModel` of plain-Python `GroupedItem` rows (`grouped_model.py`, RZG-173), so Qt
+  reads only the rows on screen and a selection is a range per parent: no Qt item per
+  row. The items keep `QTreeWidgetItem`'s calls, and the tree `QTreeWidget`'s.
 - `PanelSegment`, `PanelSegments` ("Segments inside a panel",
   `ui/widgets/panel_segment.py`): a panel's own sections, which never cut anything off.
 - **Context menus** are built per right-click and shown with `show_menu`

@@ -9,7 +9,7 @@ is the first row in every order, above the headings (RZG-99).
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QMenu, QTreeWidgetItem, QVBoxLayout
+from PySide6.QtWidgets import QMenu, QVBoxLayout
 
 from rzgit.core.refresh import Refresh
 from rzgit.core.sort_options import GroupOption, SortOption, SortOptions
@@ -21,6 +21,7 @@ from rzgit.ui.panels.ref_menus import RefMenus
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.context_menu import show_menu
 from rzgit.ui.widgets.exact_text import ExactText
+from rzgit.ui.widgets.grouped_model import GroupedItem
 from rzgit.ui.widgets.grouped_tree import GroupedTree
 from rzgit.ui.widgets.sort_menu import SortMenu
 
@@ -102,22 +103,22 @@ class BranchesPanel(Panel):
         current = self._list.currentItem()
         keep = ExactText.of(current.data(0, _NAME)) if current else None
 
-        def bold(item: QTreeWidgetItem) -> QTreeWidgetItem:
+        def bold(item: GroupedItem) -> GroupedItem:
             font = item.font(0)
             font.setBold(True)
             item.setFont(0, font)
             return item
 
-        def item_of(b: Branch) -> QTreeWidgetItem:
-            item = QTreeWidgetItem([b.name])
+        def item_of(b: Branch) -> GroupedItem:
+            item = GroupedItem([b.name])
             item.setData(0, _NAME, ExactText(b.name))
             return bold(item) if b.is_current else item
 
         # Pinned first (RZG-99): a detached HEAD, else the current branch (arranged first).
         sha = self.ctx.session.head_sha
-        detached = [bold(QTreeWidgetItem([_detached_text(sha)]))] if head is None and sha else []
+        detached = [bold(GroupedItem([_detached_text(sha)]))] if head is None and sha else []
         # A fresh repo: the branch exists in HEAD but has no ref yet.
-        unborn = [QTreeWidgetItem([head_label(head, None)])] if not branches and head else []
+        unborn = [GroupedItem([head_label(head, None)])] if not branches and head else []
         top, groups = self.sort.arrange(branches)
         blocked = self._list.blockSignals(True)
 
@@ -150,7 +151,7 @@ class BranchesPanel(Panel):
     def _is_current(self, name: str) -> bool:
         return any(b.name == name and b.is_current for b in self.ctx.session.branches)
 
-    def _on_double_click(self, item: QTreeWidgetItem, _column: int = 0) -> None:
+    def _on_double_click(self, item: GroupedItem, _column: int = 0) -> None:
         name = ExactText.of(item.data(0, _NAME))
 
         if name is not None and not self._is_current(name):

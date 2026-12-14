@@ -170,7 +170,8 @@ class DecodingPanelTests(LatinRepoCase):
         self.ctx.session.open(self.path)
         wait_idle(self.ctx.session)
         seen = SignalRecorder(self.ctx.actions, "branch_requested")
-        row = next(item for item in panel._list.rows() if item.text(0) == "fture")
+        # The row keeps the exact name (RZG-173); Qt shows it without the byte.
+        row = next(item for item in panel._list.rows() if item.text(0) == "f\udce9ture")
         panel._list.itemDoubleClicked.emit(row, 0)
         self.assertEqual(seen.args(), [(BranchOp.SWITCH, BRANCH)])
 
@@ -182,7 +183,7 @@ class DecodingPanelTests(LatinRepoCase):
         self.ctx.session.open(self.path)
         wait_idle(self.ctx.session)
         files = panel._list
-        [item] = [i for i in files._folder_items() if i.text(0) == "dr"]
+        [item] = [i for i in files._folder_items() if i.text(0) == "d\udce9r"]
         self.assertEqual(files._folder_key(item)[1], "d\udce9r")
 
 

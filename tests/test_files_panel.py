@@ -7,7 +7,6 @@ from unittest import mock
 
 from PySide6.QtCore import QCoreApplication, QEvent, QItemSelectionModel, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QTreeWidgetItemIterator
 
 from rzgit.core.selection import FileSelection, FileSource
 from rzgit.ui.vscode import NO_FILE_TO_OPEN, OPEN_IN_VSCODE_TEXT
@@ -72,13 +71,7 @@ class FilesPanelTests(unittest.TestCase):
                 for i in range(tree.topLevelItemCount())]
 
     def all_items(self, source):
-        found, it = [], QTreeWidgetItemIterator(self.tree(source))
-
-        while (item := it.value()) is not None:
-            found.append(item)
-            it += 1
-
-        return found
+        return self.tree(source).all_items()
 
     def item(self, path, source):
         rows = self.file_list(source)
@@ -350,6 +343,15 @@ class FilesPanelTests(unittest.TestCase):
                          [("files", ["b.txt"]), ("file", "b.txt")])
 
     # ---- staging -----------------------------------------------------------
+
+    def test_a_double_click_by_mouse_stages_the_file(self):
+        """Through the view's own double-click, not the signal (RZG-173)."""
+        tree = self.shown_list("a.txt", "b.txt")
+        at = tree.visualItemRect(self.item("a.txt", W)).center()
+        QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=at)  # as a user's
+        QTest.mouseDClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=at)
+        wait_idle(self.session)
+        self.assertEqual(self.shown(I), [("a.txt", "M")])
 
     def test_double_click_moves_the_file_and_the_selection_follows(self):
         (self.repo / "a.txt").write_text("1\n2\n")

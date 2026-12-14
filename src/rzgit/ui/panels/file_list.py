@@ -40,14 +40,7 @@ from PySide6.QtGui import (
     QPen,
     QShortcut,
 )
-from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QMenu,
-    QTreeWidgetItem,
-    QTreeWidgetItemIterator,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QAbstractItemView, QMenu, QVBoxLayout, QWidget
 
 from rzgit.core.selection import FileSelection, FileSource, other_source, rows_for
 from rzgit.core.sort_options import GroupOption, SortOption, SortOptions
@@ -58,6 +51,7 @@ from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.widgets.column_header import ColumnHeader
 from rzgit.ui.widgets.context_menu import show_menu
 from rzgit.ui.widgets.exact_text import ExactText
+from rzgit.ui.widgets.grouped_model import GroupedItem
 from rzgit.ui.widgets.grouped_tree import GroupedTree, heading_key
 from rzgit.ui.widgets.plain_text import plain_tip
 from rzgit.ui.widgets.sort_menu import SortMenu
@@ -112,6 +106,32 @@ SORTS: SortOptions[Row] = SortOptions((
 ), groups=(
     GroupOption("status", "Status", _status_group, order=tuple(STATUS_GROUPS.values())),
 ))
+
+
+class _FileRow(GroupedItem):
+    """A file row. Its tooltip, status colour and alignment are made when Qt asks,
+    which it does only for the rows on screen (RZG-173): made for each of 10k rows,
+    they were most of a render."""
+
+    __slots__ = ("_brush", "_code", "_path")
+
+    def __init__(self, texts: list[str], path: str, code: str, brush: QBrush):
+        super().__init__(texts)
+        self._path, self._code, self._brush = path, code, brush
+
+    def data(self, column: int, role: int) -> Any:
+        if (value := super().data(column, role)) is not None:
+            return value
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return plain_tip(f"{self._path} · {STATUS_LABELS.get(self._code, self._code)}")
+
+        if column == _STATUS_COLUMN:
+            if role == Qt.ItemDataRole.ForegroundRole:
+                return self._brush
+            if role == Qt.ItemDataRole.TextAlignmentRole:
+                return Qt.AlignmentFlag.AlignCenter
+
+        return None
 
 
 class _GuidedTree(GroupedTree):
@@ -219,14 +239,14 @@ class FileList(QWidget):
         self._rendered_theme: AppTheme | None = None
         # Folders the user collapsed: (their heading's group name, or None, path).
         self._collapsed: set[tuple[str | None, str]] = set()
-        # The rows of the last render (RZG-164), so a selection touches only its own
-        # rows: each file row's file, by id(item); each file's row and its place in
-        # the tree, as (parent row or None, row number); and the files in tree order.
+        # The rows of the last render (RZG-164), noted as they are made, so a
+        # selection touches only its own rows: each file row's file, by id(item); each
+        # file's row; its folder rows; and the files in tree order, worked out when a
+        # selection first needs it (RZG-173: none of it walks the rows on a render).
         self._file_of: dict[int, FileSelection] = {}
-        self._row_of: dict[FileSelection, QTreeWidgetItem] = {}
-        self._place: dict[FileSelection, tuple[QTreeWidgetItem | None, int]] = {}
-        self._order: dict[FileSelection, int] = {}
-        self._folders: list[QTreeWidgetItem] = []
+        self._row_of: dict[FileSelection, GroupedItem] = {}
+        self._order: dict[FileSelection, int] | None = None
+        self._folders: list[GroupedItem] = []
 
         self._tree = _GuidedTree(ctx.theme.current, selectable_headings=True)
         self.labels = ColumnHeader(panel_id, ctx.columns, ctx.theme.current)
@@ -284,8 +304,10 @@ class FileList(QWidget):
         as_tree = self.ctx.actions.file_tree.isChecked()
         brushes: dict[str, QBrush] = {}  # one per status code
         file_of: dict[int, FileSelection] = {}  # each file row's, by id(item)
+        row_of: dict[FileSelection, GroupedItem] = {}  # each file's row
+        folders: list[GroupedItem] = []  # the folder rows
 
-        def file_item(f: FileStatus, code: str) -> QTreeWidgetItem:
+        def file_item(f: FileStatus, code: str) -> GroupedItem:
             # Renames are staged, or committed.
             orig = f.orig_path if self.source is not FileSource.WORKTREE else None
 
@@ -294,27 +316,18 @@ class FileList(QWidget):
             else:
                 text = f"{orig} → {f.path}" if orig else f.path
 
-            item = QTreeWidgetItem([text, STATUS_LETTERS.get(code, code)])
-            file_of[id(item)] = FileSelection(f.path, self.source, commit)
-
-            # Styled before it joins the tree: styling an item in the tree
-            # updates the view each time (5x slower for 5,000 files).
             if (brush := brushes.get(code)) is None:
                 brush = brushes[code] = QBrush(QColor(theme.status_color(code)))
 
-            item.setForeground(_STATUS_COLUMN, brush)
-            tip = f"{f.path} · {STATUS_LABELS.get(code, code)}"
-
-            for column in (0, _STATUS_COLUMN):
-                item.setToolTip(column, plain_tip(tip))
-
-            item.setTextAlignment(_STATUS_COLUMN, Qt.AlignmentFlag.AlignCenter)
+            item = _FileRow([text, STATUS_LETTERS.get(code, code)], f.path, code, brush)
+            chosen = FileSelection(f.path, self.source, commit)
+            file_of[id(item)], row_of[chosen] = chosen, item
             return item
 
         changes = rows_for(self._changes(), self.source)
         muted = QColor(theme.colors.text_muted)
 
-        def items_of(changes: list[Row]) -> list[QTreeWidgetItem]:
+        def items_of(changes: list[Row]) -> list[GroupedItem]:
             """The rows of ``changes``, which are in order (``arrange``'s): a list, or
             in a tree layout their folder tree, sorted folder by folder."""
             if not as_tree:
@@ -325,7 +338,7 @@ class FileList(QWidget):
             by_name = order.key == SORTS.default.key
             sort_tree(root, lambda files: self.sort.apply(files, of=lambda node: node.data),
                       folders_reversed=by_name and order.reversed)
-            return self._tree_items(root, file_item, muted)
+            return self._tree_items(root, file_item, muted, folders)
 
         top, groups = self.sort.arrange(changes)
         self._tree.set_theme(theme)
@@ -338,7 +351,7 @@ class FileList(QWidget):
             self._tree.setIndentation(theme.metrics.tree_indent if nested else 0)
             # In a tree layout each group has a folder tree of its own.
             self._tree.fill(top, groups, items_of, decorated=nested, expand_all=nested)
-            self._note_rows(file_of)
+            self._file_of, self._row_of, self._folders, self._order = file_of, row_of, folders, None
 
             for item in self._folders:  # the folders the user folded, folded again
                 if self._folder_key(item) in self._collapsed:
@@ -351,40 +364,33 @@ class FileList(QWidget):
         self.count = len(changes)
         self.count_changed.emit(len(changes))
 
-    def _note_rows(self, file_of: dict[int, FileSelection]) -> None:
-        """Note where each row of the new render is, ``file_of`` giving each file
-        row's file: one walk, so that nothing after it walks the rows."""
-        self._file_of, self._row_of, self._place, self._order = file_of, {}, {}, {}
-        self._folders = []
-        rows_in: dict[int, int] = {}  # id(parent row) → its rows so far (0: the top)
+    def _tree_order(self) -> dict[FileSelection, int]:
+        """Each file's place in tree order: one walk, the first time a selection of
+        this render needs it."""
+        if self._order is None:
+            self._order = {}
 
-        for item in self._all_items():
-            parent = item.parent()
-            key = id(parent) if parent is not None else 0
-            row = rows_in.get(key, 0)
-            rows_in[key] = row + 1
+            for item in self._tree.all_items():
+                if (f := self._file_of.get(id(item))) is not None:
+                    self._order[f] = len(self._order)
 
-            if (f := file_of.get(id(item))) is not None:
-                self._row_of[f] = item
-                self._place[f] = (parent, row)
-                self._order[f] = len(self._order)
-            elif ExactText.of(item.data(0, _FOLDER)) is not None:
-                self._folders.append(item)
+        return self._order
 
     @staticmethod
-    def _tree_items(folder: FolderNode[Row], file_item: Callable[[FileStatus, str], QTreeWidgetItem],
-                    muted: QColor) -> list[QTreeWidgetItem]:
+    def _tree_items(folder: FolderNode[Row], file_item: Callable[[FileStatus, str], GroupedItem],
+                    muted: QColor, folders: list[GroupedItem]) -> list[GroupedItem]:
         """The rows of ``folder``'s contents: its folders' rows (muted, so the
-        files stand out), then its files'."""
-        items: list[QTreeWidgetItem] = []
+        files stand out, and noted in ``folders``), then its files'."""
+        items: list[GroupedItem] = []
 
         for sub in folder.folders:
-            item = QTreeWidgetItem([sub.name, ""])
+            item = GroupedItem([sub.name, ""])
             item.setData(0, _FOLDER, ExactText(sub.path))
             item.setForeground(0, muted)
             item.setToolTip(0, plain_tip(sub.path))
-            item.addChildren(FileList._tree_items(sub, file_item, muted))
+            item.addChildren(FileList._tree_items(sub, file_item, muted, folders))
             items.append(item)
+            folders.append(item)
 
         items.extend(file_item(*node.data) for node in folder.files)
         return items
@@ -420,33 +426,8 @@ class FileList(QWidget):
 
     def _row_runs(self, files: Iterable[FileSelection]) -> QItemSelection:
         """The rows of ``files`` that this list shows, as one range per run of
-        neighbouring rows: N rows selected one by one would leave N ranges, which
-        Qt checks one by one (a 10k-row restore took seconds)."""
-        by_parent: dict[int, tuple[QTreeWidgetItem | None, list[int]]] = {}
-
-        for f in files:
-            if (place := self._place.get(f)) is not None:
-                parent, row = place
-                by_parent.setdefault(id(parent), (parent, []))[1].append(row)
-
-        model = self._tree.model()
-        runs = QItemSelection()
-
-        for parent, numbers in by_parent.values():
-            under = self._tree.indexFromItem(parent) if parent is not None else QModelIndex()
-            numbers.sort()
-            start = end = numbers[0]
-
-            for n in numbers[1:]:
-                if n != end + 1:  # a gap: the run ends
-                    runs.select(model.index(start, 0, under), model.index(end, 0, under))
-                    start = n
-
-                end = n
-
-            runs.select(model.index(start, 0, under), model.index(end, 0, under))
-
-        return runs
+        neighbouring rows (a 10k-row restore one by one took seconds)."""
+        return self._tree.runs([item for f in files if (item := self._row_of.get(f)) is not None])
 
     def set_theme(self, theme: AppTheme) -> None:
         self.labels.set_theme(theme)
@@ -463,7 +444,7 @@ class FileList(QWidget):
 
         selected = self._tree.selectedItems()
         files = sorted({f for i in self._with_files_under(selected) if (f := self.file_at(i))},
-                       key=self._order.__getitem__)  # in list order, not click order
+                       key=self._tree_order().__getitem__)  # in list order, not click order
         current = self._tree.currentItem()
         is_selected = current is not None and id(current) in {id(i) for i in selected}
         mine = self.file_at(current) if is_selected else None  # None for a folder
@@ -476,7 +457,7 @@ class FileList(QWidget):
             finally:
                 self._choosing = False
 
-    def move_rows(self, items: list[QTreeWidgetItem]) -> None:
+    def move_rows(self, items: list[GroupedItem]) -> None:
         """Stage the rows (unstage, in Staged Files): they move to the other panel,
         as on a double-click or Enter. A folder or heading moves the files under it."""
         if self.source is FileSource.COMMIT:  # a commit's files go nowhere
@@ -486,11 +467,11 @@ class FileList(QWidget):
                       if (f := self.file_at(i)) is not None)
         self.ctx.actions.move(paths, other_source(self.source))
 
-    def _on_double_click(self, item: QTreeWidgetItem, _column: int) -> None:
+    def _on_double_click(self, item: GroupedItem, _column: int) -> None:
         if self.file_at(item) is not None:  # a folder or a heading folds, as usual
             self.move_rows([item])
 
-    def _set_collapsed(self, item: QTreeWidgetItem, collapsed: bool) -> None:
+    def _set_collapsed(self, item: GroupedItem, collapsed: bool) -> None:
         """The user folded or unfolded a folder: remembered by its path, under
         its heading (headings remember their own, in GroupedTree)."""
         key = self._folder_key(item)
@@ -504,7 +485,7 @@ class FileList(QWidget):
             self._collapsed.discard(key)
 
     @staticmethod
-    def _folder_key(item: QTreeWidgetItem) -> tuple[str | None, str] | None:
+    def _folder_key(item: GroupedItem) -> tuple[str | None, str] | None:
         """A folder row's (heading's group name, or None, path); None for other rows."""
         path = ExactText.of(item.data(0, _FOLDER))
 
@@ -543,25 +524,15 @@ class FileList(QWidget):
         """The paths of the selected file rows, in tree order: not the files under
         a selected folder or heading (Open with VS Code opens files only)."""
         files = {f for i in self._tree.selectedItems() if (f := self.file_at(i))}
-        return tuple(f.path for f in sorted(files, key=self._order.__getitem__))
+        return tuple(f.path for f in sorted(files, key=self._tree_order().__getitem__))
 
     # ---- items -----------------------------------------------------------
 
-    def _all_items(self) -> list[QTreeWidgetItem]:
-        """Every row, headings, folders and files, in tree order."""
-        found, it = [], QTreeWidgetItemIterator(self._tree)
-
-        while (item := it.value()) is not None:
-            found.append(item)
-            it += 1
-
-        return found
-
-    def _folder_items(self) -> list[QTreeWidgetItem]:
+    def _folder_items(self) -> list[GroupedItem]:
         return self._folders
 
     @staticmethod
-    def _with_files_under(items: Iterable[QTreeWidgetItem]) -> list[QTreeWidgetItem]:
+    def _with_files_under(items: Iterable[GroupedItem]) -> list[GroupedItem]:
         """``items``, and every row under the folders among them."""
         found, stack = [], list(items)
 
@@ -572,7 +543,7 @@ class FileList(QWidget):
 
         return found
 
-    def file_at(self, item: QTreeWidgetItem | None) -> FileSelection | None:
+    def file_at(self, item: GroupedItem | None) -> FileSelection | None:
         """The file a row shows; None for a folder or heading row. A read for
         tests, screenshots and scripting, as ``tree`` (spec §5.2)."""
         return self._file_of.get(id(item)) if item is not None else None

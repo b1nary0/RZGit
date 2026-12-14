@@ -206,7 +206,7 @@ class RepositoryTextTests(unittest.TestCase):
         panel = FilesPanel(self.ctx)
         self.ctx.session.open(self.path)
         wait_idle(self.ctx.session)
-        [item] = [i for i in panel._list._all_items() if i.text(0) == self.name]
+        [item] = [i for i in panel._list.tree.all_items() if i.text(0) == self.name]
         tip = item.toolTip(0)
         self.assertIn("&lt;img", tip)
         self.assertEqual(shown_text(tip), f"{self.name} · Untracked")
