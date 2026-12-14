@@ -154,6 +154,15 @@ class OptionNamedBranchTests(unittest.TestCase):
 
         self.assertFalse((self.path / "pwned").exists())
 
+    def test_a_remote_branch_named_like_an_option_is_refused_as_a_new_branch(self):
+        git(self.path, "update-ref", f"refs/remotes/origin/{EXEC}", "HEAD")
+
+        with self.assertRaises(GitError):  # git refuses the name; nothing runs
+            self.repo.switch(EXEC, track=f"refs/remotes/origin/{EXEC}")
+
+        self.assertEqual(self.repo.current_branch(), "main")
+        self.assertFalse((self.path / "pwned").exists())
+
     def test_merge_and_rebase_take_them_as_branches_not_options(self):
         self.repo.merge(EXEC)
         self.assertEqual(git(self.path, "log", "-1", "--format=%s").strip(),

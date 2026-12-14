@@ -3,6 +3,11 @@
 It replaces the toolbar: the buttons show the same ``AppActions`` objects as the
 menus, so text, shortcut and enabled state come from one place. Pull and Push show
 their ↓n and ↑n in colours of their own (RZG-94).
+
+The branch button's menu lists the local branches, then a submenu per remote with
+its branches (RZG-67): choosing one checks it out as ``RefMenus.add_checkout`` says.
+With more than ``FILTER_AT`` entries in all, a filter box on top narrows both, hides
+a submenu with no match, and Enter switches when one entry is left.
 """
 
 from __future__ import annotations
@@ -14,13 +19,15 @@ from PySide6.QtWidgets import (
     QStylePainter, QToolButton, QWidgetAction,
 )
 
+from rzgit.core.remote_branch import remote_branches
 from rzgit.ui.app_actions import BranchOp, upstream_count
 from rzgit.ui.panels.panel import Panel
+from rzgit.ui.panels.ref_menus import RefMenus
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.context_menu import menu_text
 from rzgit.ui.widgets.plain_text import plain_tip
 
-FILTER_AT = 15  # more branches than this: a filter box on top of the menu
+FILTER_AT = 15  # more branches (local and remote) than this: a filter box on top of the menu
 LABEL_WIDTH = 360  # px; a longer label is cut short in the middle
 MIN_LABEL_WIDTH = 60  # px: in a narrow window, the label gives up width down to this
 SHA_LENGTH = 8
@@ -38,6 +45,7 @@ class ControlsPanel(Panel):
 
     _branch: _BranchButton
     _menu: QMenu
+    _remote_menus: list[QMenu]  # a submenu per remote
     _label: str  # the branch button's full label, before it is cut short
     _filter: QLineEdit | None
     _branch_actions: list[QAction]
@@ -61,7 +69,7 @@ class ControlsPanel(Panel):
 
     @property
     def branch_actions(self) -> tuple[QAction, ...]:
-        """The menu's branch entries, filtered ones hidden."""
+        """The menu's branch entries, local then remote, filtered ones hidden."""
         return tuple(self._branch_actions)
 
     def _setup(self) -> None:
@@ -90,6 +98,8 @@ class ControlsPanel(Panel):
         self._label = ""
         self._filter = None
         self._branch_actions = []
+        self._remote_menus = []
+        self._menus = RefMenus(self.ctx)
 
         session = self.ctx.session
         session.repo_changed.connect(self._render_branch)
@@ -113,9 +123,11 @@ class ControlsPanel(Panel):
         menu.clear()
         self._filter = None
         self._branch_actions = []
+        self._remote_menus = []
         branches = session.branches
+        remotes = remote_branches(session.refs, session.remotes)
 
-        if len(branches) > FILTER_AT:
+        if len(branches) + len(remotes) > FILTER_AT:
             self._filter = QLineEdit(menu)
             self._filter.setPlaceholderText("Filter branches")
             self._filter.setClearButtonEnabled(True)
@@ -142,6 +154,15 @@ class ControlsPanel(Panel):
             fresh.setChecked(True)
             fresh.setEnabled(False)
 
+        for remote in dict.fromkeys(b.remote for b in remotes):
+            submenu = menu.addMenu(menu_text(remote))
+            self._remote_menus.append(submenu)
+
+            for branch in (b for b in remotes if b.remote == remote):
+                action = self._menus.add_checkout(submenu, branch, branch.name)
+                action.setData(branch.short)
+                self._branch_actions.append(action)
+
         menu.addSeparator()
         new = menu.addAction("New Branch…")
         start = session.head or session.head_sha
@@ -156,6 +177,9 @@ class ControlsPanel(Panel):
 
         for action in self._branch_actions:
             action.setVisible(needle in action.data().casefold())
+
+        for submenu in self._remote_menus:
+            submenu.menuAction().setVisible(any(a.isVisible() for a in submenu.actions()))
 
     def _switch_to_only_match(self) -> None:
         shown = [a for a in self._branch_actions if a.isVisible() and a.isEnabled()]

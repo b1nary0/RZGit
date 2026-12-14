@@ -3,6 +3,7 @@ from unittest import mock
 
 from PySide6.QtWidgets import QWidget
 
+from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import Selection
 from rzgit.git.git_models import Branch, FileStatus
@@ -46,10 +47,29 @@ class BranchDialogsTests(unittest.TestCase):
         self.request(BranchOp.SWITCH, "done", None)
         self.session.switch_branch.assert_not_called()
         self.request(BranchOp.SWITCH, "done", "Switch")
-        self.session.switch_branch.assert_called_once_with("done")
+        self.session.switch_branch.assert_called_once_with("done", stash=False)
         self.assertEqual(self.asked[0].text, "Switch to done?")
         self.assertEqual([b for b, _role in self.asked[0].options["buttons"]], ["Switch"])
         self.assertEqual(self.asked[0].options["default"], "Switch")
+
+    def test_checking_out_a_remote_branch_asks_like_switch(self):
+        branch = RemoteBranch("origin", "feature")
+        self.prompts.answers = [None, "Switch"]
+        self.actions.request_check_out_remote(branch)
+        self.session.check_out_remote.assert_not_called()  # cancelled
+        self.actions.request_check_out_remote(branch)
+        self.session.check_out_remote.assert_called_once_with(branch, stash=False)
+        box = self.asked[-1]
+        self.assertEqual((box.text, box.info), ("Switch to a new branch feature?",
+                                                "It tracks origin/feature."))
+        self.session.reset_mock()
+        self.session.status = (FileStatus(" ", "M", "a.txt"),)
+        self.prompts.answers = [STASH]
+        self.actions.request_check_out_remote(branch)
+        self.session.check_out_remote.assert_called_once_with(branch, stash=True)
+        self.assertTrue(self.asked[-1].info.startswith("It tracks origin/feature.\n\n"
+                                                       "You have uncommitted changes"))
+        self.assertIn("RZGit: before switching to feature", self.asked[-1].info)
 
     def test_switching_to_the_current_branch_does_nothing(self):
         self.request(BranchOp.SWITCH, "main", "Switch")

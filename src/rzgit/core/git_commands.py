@@ -89,7 +89,7 @@ class CommandKind(StrEnum):
     UNSTAGE_LINES = "unstage_lines"
     DISCARD_LINES = "discard_lines"  # from the working tree; no undo
     # Branches (``branch`` is the one acted on):
-    SWITCH = "switch"  # with ``stash``, the changes are stashed first
+    SWITCH = "switch"  # with ``stash``, the changes are stashed first; ``track``: made first
     CREATE_BRANCH = "create_branch"  # ``new_name`` from ``branch``; ``switch`` to it
     RENAME_BRANCH = "rename_branch"  # ``branch`` to ``new_name``
     DELETE_BRANCH = "delete_branch"  # ``force``: even if unmerged
@@ -144,6 +144,7 @@ class GitCommand:
     new_name: str = ""  # CREATE_BRANCH's and RENAME_BRANCH's
     tag: str = ""  # DELETE_TAG's
     stash: bool = False  # SWITCH's and PULL's
+    track: str = ""  # SWITCH's: a remote-tracking branch's full refname; ``branch`` tracks it
     mode: PullMode = PullMode.FF_ONLY  # PULL's
     switch: bool = False  # CREATE_BRANCH's
     force: bool = False  # DELETE_BRANCH's and WORKTREE_REMOVE's
@@ -177,7 +178,7 @@ def run_command(repo: Repo, command: GitCommand) -> str | PullDiverged | None:
         case CommandKind.STAGE_LINES | CommandKind.UNSTAGE_LINES | CommandKind.DISCARD_LINES:
             _apply_lines(repo, command)
         case CommandKind.SWITCH:
-            _switch(repo, command.branch, command.stash)
+            _switch(repo, command.branch, command.stash, command.track or None)
         case CommandKind.CREATE_BRANCH:
             repo.create_branch(command.new_name, command.branch, switch=command.switch)
         case CommandKind.RENAME_BRANCH:
@@ -279,13 +280,14 @@ def stash_message(branch: str) -> str:
     return f"RZGit: before switching to {branch}"
 
 
-def _switch(repo: Repo, branch: str, stash: bool) -> None:
-    """Switch to ``branch``; with ``stash``, stash the changes first, and pop
-    them back if the switch fails, so the repository is as it was."""
+def _switch(repo: Repo, branch: str, stash: bool, track: str | None) -> None:
+    """Switch to ``branch``, made tracking ``track`` if given; with ``stash``, stash
+    the changes first, and pop them back if the switch fails, so the repository is
+    as it was."""
     stashed = stash and repo.stash_push(stash_message(branch))
 
     try:
-        repo.switch(branch)
+        repo.switch(branch, track=track)
     except GitError as exc:
         if not stashed:
             raise

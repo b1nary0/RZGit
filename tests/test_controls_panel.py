@@ -226,6 +226,96 @@ class ControlsPanelTests(unittest.TestCase):
         self.assertIsNone(self.panel.filter_box)
 
 
+class RemoteBranchMenuTests(unittest.TestCase):
+    """Remote branches in the branch button's menu (RZG-67): ``origin`` has feature,
+    main (main's upstream) and taken (a local branch of that name tracks nothing);
+    ``upstream`` has fix."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = make_repo(Path(self._tmp.name) / "repo")
+        commit_file(self.repo, "a.txt", "1", "first")
+        self.ctx = make_panel_context(self)
+        self.addCleanup(self.ctx.session.shutdown)
+        self.panel = ControlsPanel(self.ctx)
+
+        for remote in ("origin", "upstream"):
+            git(self.repo, "remote", "add", remote, f"https://example.invalid/{remote}.git")
+
+        for ref in ("origin/feature", "origin/main", "origin/taken", "origin/HEAD",
+                    "upstream/fix", "gone/old"):
+            git(self.repo, "update-ref", f"refs/remotes/{ref}", "HEAD")
+
+        git(self.repo, "branch", "taken")
+        git(self.repo, "config", "branch.main.remote", "origin")
+        git(self.repo, "config", "branch.main.merge", "refs/heads/main")
+        self.ctx.session.open(self.repo)
+        wait_idle(self.ctx.session)
+
+    def refresh(self):
+        self.ctx.session.refresh()
+        wait_idle(self.ctx.session)
+
+    def texts(self):
+        self.panel.branch_menu.aboutToShow.emit()
+        return [a.text() for a in self.panel.branch_menu.actions() if not a.isSeparator()]
+
+    def submenus(self):
+        """{remote: [(text, enabled)]}, as the menu shows them."""
+        self.panel.branch_menu.aboutToShow.emit()
+        return {a.text(): [(b.text(), b.isEnabled()) for b in a.menu().actions()]
+                for a in self.panel.branch_menu.actions() if a.menu() is not None}
+
+    def remote_requests(self):
+        seen = []
+        self.ctx.actions.remote_checkout_requested.connect(lambda b: seen.append(b.short))
+        return seen
+
+    def test_a_submenu_per_remote_after_the_local_branches(self):
+        self.assertEqual(self.texts(), ["main", "taken", "origin", "upstream", "New Branch…"])
+        self.assertEqual(self.submenus(), {
+            "origin": [("feature", True), ("main (current branch)", False),
+                       ("taken (local branch exists)", False)],
+            "upstream": [("fix", True)],
+        })
+
+    def test_choosing_one_asks_to_check_it_out(self):
+        seen = self.remote_requests()
+        self.panel.branch_menu.aboutToShow.emit()
+        next(a for a in self.panel.branch_actions if a.data() == "upstream/fix").trigger()
+        self.assertEqual(seen, ["upstream/fix"])
+
+    def test_the_filter_counts_and_narrows_remote_branches_too(self):
+        for i in range(FILTER_AT - 5):  # 2 local and 4 remote branches already: one over
+            git(self.repo, "branch", f"topic-{i:02}")
+
+        self.refresh()
+        self.texts()
+        self.assertIsNotNone(self.panel.filter_box)
+        seen = self.remote_requests()
+        self.panel.filter_box.setText("FIX")
+        shown = [a.data() for a in self.panel.branch_actions if a.isVisible()]
+        self.assertEqual(shown, ["upstream/fix"])
+        menus = {a.text(): a.isVisible() for a in self.panel.branch_menu.actions()
+                 if a.menu() is not None}
+        self.assertEqual(menus, {"origin": False, "upstream": True})
+        self.panel.filter_box.returnPressed.emit()
+        self.assertEqual(seen, ["upstream/fix"])
+
+    def test_the_filter_box_counts_both_kinds(self):
+        for i in range(FILTER_AT - 6):  # FILTER_AT in all: not more
+            git(self.repo, "branch", f"topic-{i:02}")
+
+        self.refresh()
+        self.texts()
+        self.assertIsNone(self.panel.filter_box)
+
+
 def _colours(widget: QWidget, left: int = 0, right: int | None = None) -> set[tuple[int, int, int]]:
     """The colours ``widget`` paints, between x = left and right."""
     image = widget.grab().toImage()

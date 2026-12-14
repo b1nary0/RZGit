@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QWidget
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.network_worker import NetworkKind, pushes_to_upstream
 from rzgit.core.refresh import Refresh
+from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import FileSource, Selection
 from rzgit.git.git_models import Commit, FileDiff, HistoryOrder, LastCommit, Stash
@@ -153,6 +154,8 @@ class AppActions(QObject):
     # object, not str, for names and paths: a str signal drops a byte that isn't UTF-8
     # (spec §4.1, "Output decoding").
     branch_requested = Signal(object, object)  # BranchOp, branch name
+    # The branch button and History ask to check out a remote branch; BranchDialogs asks.
+    remote_checkout_requested = Signal(object)  # RemoteBranch
     # History asks to delete a tag; BranchDialogs asks, then deletes it.
     tag_delete_requested = Signal(object)  # the tag's name
     # The Stash panel asks for a stash operation; StashDialogs asks if need be, then runs it.
@@ -343,6 +346,11 @@ class AppActions(QObject):
     def request_branch(self, op: BranchOp, name: str) -> None:
         """Ask for ``op`` on branch ``name``, once confirmed (spec §8)."""
         self.branch_requested.emit(op, name)
+
+    def request_check_out_remote(self, branch: RemoteBranch) -> None:
+        """Ask for a local branch tracking remote ``branch``, switched to, once
+        confirmed (spec §8, RZG-67)."""
+        self.remote_checkout_requested.emit(branch)
 
     def request_delete_tag(self, name: str) -> None:
         """Ask for tag ``name`` to be deleted, once confirmed (spec §8)."""

@@ -174,10 +174,19 @@ described in [Fetch, Pull and Push](#fetch-pull-and-push).
 
 The **branch button** (6) on the right shows the current branch. When HEAD is detached, it
 shows "detached at" and the commit's short hash instead. Click it to open a list of the
-local branches, and choose one to switch to it. When there are more than 15 branches, the
-list has a filter box at the top: type part of a branch name to narrow the list, and press
-Enter to switch when only one branch is left. **New Branch…** at the bottom of the list
+local branches, and choose one to switch to it. **New Branch…** at the bottom of the list
 makes a new branch from the current one.
+
+Below the local branches, each remote has a submenu with its branches, such as
+**origin**. Choose one to make a local branch of the same name that follows it, and
+switch to it. RZGit asks first, as it does for any switch. If a local branch already
+follows that remote branch, choosing it switches to that branch instead. If a local
+branch of that name follows something else, the entry is disabled and says "(local
+branch exists)", so your branch is never changed.
+
+When there are more than 15 branches, local and remote together, the list has a filter
+box at the top. Type part of a branch name to narrow the list, remote branches included,
+and press Enter to switch when only one branch is left.
 
 ## History
 
@@ -216,7 +225,8 @@ The right-click menu of a commit with ref labels also has a submenu for each bra
 remote branch, tag and stash they name, even those hidden behind "+N":
 
 - **A branch** has the commands of its menu in [Branches](#branches).
-- **A remote branch** has **Copy Name**.
+- **A remote branch** has **Switch to New Branch**, which works as choosing it in
+  [the branch button](#the-controls-panel) does, and **Copy Name**.
 - **A tag** has **Delete Tag…**, which asks first, and **Copy Name**. Deleting a tag
   doesn't delete its commit, nor a copy of the tag on a remote.
 - **A stash** has the commands of its menu in [Stashes](#stashes).

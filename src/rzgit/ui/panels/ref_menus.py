@@ -6,7 +6,10 @@ nothing runs here.
 - A branch: Switch to, New Branch from, New Worktree from, Rename, Delete, the
   Merge / Rebase submenu and Copy Name. What can't apply to the current branch is
   disabled and says so.
-- A remote branch: Copy Name.
+- A remote branch: its checkout entry (``add_checkout``, RZG-67) and Copy Name. The
+  entry makes a local branch tracking it ("Switch to New Branch x"), or switches to
+  the local branch that tracks it; it is disabled for the current branch, and for a
+  local branch of its name that tracks something else.
 - A tag: Delete Tag… and Copy Name.
 - A stash: Open in New Window, Apply and Pop (disabled until the working tree is
   clean), and Drop….
@@ -18,16 +21,18 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QMenu
 
 from rzgit.core.ref_labels import RefKind, RefLabel
+from rzgit.core.remote_branch import Checkout, RemoteBranch
 from rzgit.git.git_models import Stash
 from rzgit.ui.app_actions import OPEN_COMMIT_TEXT, BranchOp, StashOp, WorktreeOp
 from rzgit.ui.panels.panel import PanelContext
 from rzgit.ui.widgets.context_menu import menu_text
 
 CURRENT = " (current branch)"
+TAKEN = " (local branch exists)"
 NOT_CLEAN = " (commit or stash your changes first)"
 COPY_NAME = "Copy Name"
 
@@ -66,8 +71,37 @@ class RefMenus:
         _add_copy(menu, name)
 
     def add_remote(self, menu: QMenu, name: str) -> None:
-        """Remote branch ``name``'s actions (``origin/main``)."""
+        """Remote branch ``name``'s actions (``origin/main``); a remote that's no longer
+        configured has no checkout entry."""
+        branch = RemoteBranch.of(name, self.ctx.session.remotes)
+
+        if branch is not None:
+            self.add_checkout(menu, branch)
+            menu.addSeparator()
+
         _add_copy(menu, name)
+
+    def add_checkout(self, menu: QMenu, branch: RemoteBranch, text: str | None = None) -> QAction:
+        """The entry that checks out remote ``branch``: ``text``, by default
+        "Switch to New Branch x" or "Switch to x", then why it's disabled, if it is."""
+        how = branch.checkout(self.ctx.session.branches)
+        actions = self.ctx.actions
+
+        if text is None:
+            new = how in (Checkout.NEW, Checkout.TAKEN)
+            text = f"Switch to {'New Branch ' if new else ''}{branch.name}"
+
+        action = menu.addAction(menu_text(text) + {Checkout.CURRENT: CURRENT,
+                                                   Checkout.TAKEN: TAKEN}.get(how, ""))
+        action.setEnabled(how in (Checkout.NEW, Checkout.LOCAL))
+
+        if how is Checkout.NEW:
+            action.triggered.connect(lambda _=False: actions.request_check_out_remote(branch))
+        elif how is Checkout.LOCAL:
+            action.triggered.connect(
+                lambda _=False: actions.request_branch(BranchOp.SWITCH, branch.name))
+
+        return action
 
     def add_tag(self, menu: QMenu, name: str) -> None:
         """Tag ``name``'s actions."""

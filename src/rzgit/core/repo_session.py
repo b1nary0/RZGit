@@ -93,6 +93,7 @@ from rzgit.core.network_worker import (
     pushes_to_upstream,
 )
 from rzgit.core.refresh import EMPTY, PARTS, RESET, Refresh, reloads
+from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.session_job import JobResult, ReaderSlot, SessionJob, failed_job, run_job
 from rzgit.core.trust_gate import Ask, TrustGate
 from rzgit.git.git_models import (
@@ -650,6 +651,12 @@ class RepoSession(QObject):
     def switch_branch(self, name: str, stash: bool = False) -> GitCommand | None:
         """Switch to ``name``; with ``stash``, stash every change first."""
         return self._command(GitCommand(CommandKind.SWITCH, branch=name, stash=stash))
+
+    def check_out_remote(self, branch: RemoteBranch, stash: bool = False) -> GitCommand | None:
+        """Make a local branch of remote ``branch``'s name, tracking it, and switch to
+        it; with ``stash``, stash every change first (RZG-67)."""
+        return self._command(GitCommand(CommandKind.SWITCH, branch=branch.name, stash=stash,
+                                        track=branch.ref))
 
     def create_branch(self, name: str, start: str, switch: bool = False) -> GitCommand | None:
         """A new branch ``name`` at ``start``; ``switch`` to it too."""

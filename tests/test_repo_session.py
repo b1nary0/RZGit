@@ -11,6 +11,7 @@ from rzgit.core import git_commands
 from rzgit.core.diff_patch import hunk_lines
 from rzgit.core.git_commands import CommandKind
 from rzgit.core.refresh import Refresh
+from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.session_viewer import SessionViewer
 from rzgit.core.selection import FileSelection, FileSource
@@ -1648,6 +1649,24 @@ class RepoSessionBranchTests(unittest.TestCase):
         self.session.delete_branch("topic", force=True)
         wait_idle(self.session)
         self.assertEqual(set(self.branches()), {"main", "renamed", "side"})
+
+    def test_check_out_remote_makes_a_tracking_branch(self):
+        """Explicitly: not by git's guess (two remotes have ``feature``), nor by
+        branch.autoSetupMerge (off), and by full refname (a tag ``origin/feature``)."""
+        for remote in ("origin", "upstream"):
+            git(self.path, "remote", "add", remote, f"https://example.invalid/{remote}.git")
+            git(self.path, "update-ref", f"refs/remotes/{remote}/feature", "side")
+
+        git(self.path, "config", "branch.autoSetupMerge", "false")
+        git(self.path, "tag", "origin/feature", "main")
+        self.session.refresh()
+        wait_idle(self.session)
+        self.session.check_out_remote(RemoteBranch("origin", "feature"))
+        wait_idle(self.session)
+        self.assertEqual(self.session.head, "feature")
+        feature = next(b for b in self.session.branches if b.name == "feature")
+        self.assertEqual(feature.upstream, "origin/feature")
+        self.assertEqual(self.subjects(), ["side", "first"])
 
     def test_delete_tag_reloads_the_refs(self):
         git(self.path, "tag", "v1", "side")

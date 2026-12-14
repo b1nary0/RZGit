@@ -271,6 +271,20 @@ class SwitchCommandTests(unittest.TestCase):
         self.assertEqual([f.path for f in self.repo.status()], ["new.txt"])
         self.assertEqual(self.stashes(), [])
 
+    def test_a_tracking_switch_makes_the_branch_with_its_changes_stashed(self):
+        git(self.path, "remote", "add", "origin", "https://example.invalid/x.git")
+        git(self.path, "update-ref", "refs/remotes/origin/feature", "HEAD")
+        git(self.path, "tag", "origin/feature", "HEAD")  # a full refname: not this one
+        (self.path / "a.txt").write_text("2\n")
+        run_command(self.repo, GitCommand(CommandKind.SWITCH, branch="feature", stash=True,
+                                          track="refs/remotes/origin/feature"))
+        self.assertEqual(self.repo.current_branch(), "feature")
+        self.assertEqual(git(self.path, "config", "--get", "branch.feature.merge").strip(),
+                         "refs/heads/feature")
+        self.assertEqual(git(self.path, "rev-parse", "feature@{u}"),
+                         git(self.path, "rev-parse", "refs/remotes/origin/feature"))
+        self.assertEqual(self.stashes(), ["On main: RZGit: before switching to feature"])
+
     def test_a_failed_switch_pops_the_stash_back(self):
         (self.path / "a.txt").write_text("staged\n")
         git(self.path, "add", "a.txt")

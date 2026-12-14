@@ -592,8 +592,13 @@ class Repo:
     # exactly (RZG-124): after --end-of-options where git takes a name, as
     # refs/heads/<name> where it takes a revision (a tag can share the name).
 
-    def switch(self, name: str) -> None:
-        self.git("switch", "-q", "--end-of-options", name)
+    def switch(self, name: str, *, track: str | None = None) -> None:
+        """Switch to branch ``name``; with ``track`` (a remote-tracking branch's full
+        refname), make ``name`` first, tracking it (RZG-67)."""
+        if track is None:
+            self.git("switch", "-q", "--end-of-options", name)
+        else:
+            self.git("switch", "-q", "-c", name, "--track", "--end-of-options", track)
 
     def create_branch(self, name: str, start: str, *, switch: bool = False) -> None:
         start = self._start_point(start)

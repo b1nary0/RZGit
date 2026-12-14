@@ -86,6 +86,29 @@ class HistoryRefMenuTests(unittest.TestCase):
         trigger(remote, "Copy Name")
         self.assertEqual(QApplication.clipboard().text(), "origin/main")
 
+    def test_a_configured_remote_s_branch_is_checked_out_first(self):
+        git(self.repo, "remote", "add", "origin", "https://example.invalid/x.git")
+        git(self.repo, "update-ref", "refs/remotes/origin/feature", "HEAD")
+        git(self.repo, "update-ref", "refs/remotes/origin/new", "HEAD")
+        git(self.repo, "config", "branch.feature.remote", "origin")
+        git(self.repo, "config", "branch.feature.merge", "refs/heads/feature")
+        self.ctx.session.refresh()
+        wait_idle(self.ctx.session)
+        menu = self.panel.menu_for(self.second)
+        self.assertEqual(entries(submenu(menu, "Remote branch origin/main")), [
+            ("Switch to New Branch main (local branch exists)", False), "---",
+            ("Copy Name", True)])
+        self.assertEqual(entries(submenu(menu, "Remote branch origin/feature"))[0],
+                         ("Switch to feature", True))
+        new = submenu(menu, "Remote branch origin/new")
+        self.assertEqual(entries(new)[0], ("Switch to New Branch new", True))
+        seen, switched = [], []
+        self.ctx.actions.remote_checkout_requested.connect(lambda b: seen.append(b.short))
+        self.ctx.actions.branch_requested.connect(lambda op, name: switched.append(name))
+        trigger(new, "Switch to New Branch new")
+        trigger(submenu(menu, "Remote branch origin/feature"), "Switch to feature")
+        self.assertEqual((seen, switched), (["origin/new"], ["feature"]))
+
     def test_a_tag_is_deleted_or_its_name_copied(self):
         tag = submenu(self.menu, "Tag v1&&2")
         self.assertEqual(entries(tag), [("Delete Tag v1&&2…", True), "---", ("Copy Name", True)])

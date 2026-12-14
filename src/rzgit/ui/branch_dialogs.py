@@ -1,8 +1,9 @@
 """The confirmations and name boxes of branch and tag operations (spec §8).
 
 The Branches panel and History ask ``actions.request_branch(op, name)``, History
-``actions.request_delete_tag(name)``; BranchDialogs asks the user, then calls the
-session. MainWindow makes it, to stay thin.
+``actions.request_delete_tag(name)``, the branch button and History
+``actions.request_check_out_remote(branch)``; BranchDialogs asks the user, then calls
+the session. MainWindow makes it, to stay thin.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QWidget
 
 from rzgit.core.git_commands import stash_message
+from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.repo_session import RepoSession
 from rzgit.ui.app_actions import AppActions, BranchOp
 from rzgit.ui.widgets.message_box import ButtonRole, Prompts
@@ -25,6 +27,7 @@ class BranchDialogs(QObject):
         self._window, self._session, self._prompts = window, session, prompts
         actions.branch_requested.connect(self.handle)
         actions.tag_delete_requested.connect(self.delete_tag)
+        actions.remote_checkout_requested.connect(self.check_out_remote)
 
     def handle(self, op: BranchOp, name: str) -> None:
         {
@@ -42,26 +45,40 @@ class BranchDialogs(QObject):
         if name == self._session.head:
             return
 
+        stash = self._ask_switch(name, f"Switch to {name}?")
+
+        if stash is not None:
+            self._session.switch_branch(name, stash=stash)
+
+    def check_out_remote(self, branch: RemoteBranch) -> None:
+        stash = self._ask_switch(branch.name, f"Switch to a new branch {branch.name}?",
+                                 f"It tracks {branch.short}.")
+
+        if stash is not None:
+            self._session.check_out_remote(branch, stash=stash)
+
+    def _ask_switch(self, name: str, text: str, info: str = "") -> bool | None:
+        """Ask before switching to branch ``name``: whether to stash the changes
+        first, or None if cancelled. With no changes, just whether to switch."""
         changes = len(self._session.status)
 
         if not changes:
-            if self._prompts.ask(self._window, "Switch Branch", f"Switch to {name}?", "",
+            if self._prompts.ask(self._window, "Switch Branch", text, info,
                                  [("Switch", ButtonRole.AcceptRole)], default="Switch") == "Switch":
-                self._session.switch_branch(name)
+                return False
 
-            return
+            return None
 
         files = "1 changed file" if changes == 1 else f"{changes:,} changed files"
         choice = self._prompts.ask(
-            self._window, "Switch Branch", f"Switch to {name}?",
-            f"You have uncommitted changes ({files}, counting new ones).\n\n"
+            self._window, "Switch Branch", text,
+            (f"{info}\n\n" if info else "")
+            + f"You have uncommitted changes ({files}, counting new ones).\n\n"
             f"{STASH} puts all of them in a stash named “{stash_message(name)}”; "
             f"get them back later from the Stashes panel. {BRING} takes them to {name}, "
             "if git can do that without losing any.",
             [(STASH, ButtonRole.AcceptRole), (BRING, ButtonRole.AcceptRole)], default=STASH)
-
-        if choice in (STASH, BRING):
-            self._session.switch_branch(name, stash=choice == STASH)
+        return choice == STASH if choice in (STASH, BRING) else None
 
     def new_branch(self, start: str) -> None:
         answer = self._prompts.ask_line(self._window, "New Branch", f"New branch from {start}:",
