@@ -8,6 +8,7 @@ from PySide6.QtGui import QFocusEvent
 from PySide6.QtTest import QTest
 from shiboken6 import isValid
 
+from rzgit.core.commit_drafts import SAVE_DELAY_MS, CommitDrafts
 from rzgit.ui.panels.commit_panel import (
     AMEND_ALONE,
     AMENDING,
@@ -171,6 +172,31 @@ class CommitPanelTests(unittest.TestCase):
         self.assertEqual(self.fields(), ("", ""))
         self.assertEqual(self.ctx.drafts.get(self.repo), "")
         self.assertTrue(self.panel.collapsed)  # nothing staged any more
+
+    def test_committing_within_the_draft_s_delay_leaves_no_draft(self):
+        """RZG-166: the draft is written late; the commit's clear must win over it."""
+        self.stage()
+        self.open()
+        self.type("Change a")
+        self.ctx.drafts.flush()  # a pause: the file holds it
+        writes = []
+        write = CommitDrafts._write
+
+        def spy(drafts, key, text):
+            if drafts is self.ctx.drafts:  # earlier tests' stores may still be waiting
+                writes.append(text)
+
+            write(drafts, key, text)
+
+        with mock.patch.object(CommitDrafts, "_write", spy):
+            self.type("Change a, typed on")
+            self.panel.commit_button.click()  # before the delay is up
+            wait_idle(self.session)
+            QTest.qWait(SAVE_DELAY_MS + 200)
+
+        self.assertEqual(self.subjects()[0], "Change a, typed on")
+        self.assertEqual(writes, [""])  # only the clear, which deletes the file
+        self.assertEqual(self.ctx.drafts.get(self.repo), "")
 
     def test_a_failed_commit_keeps_the_message(self):
         add_hook(self.repo, "pre-commit", "echo 'lint failed' >&2\nexit 1\n")

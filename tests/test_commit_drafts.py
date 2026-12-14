@@ -78,6 +78,17 @@ class CommitDraftsTests(unittest.TestCase):
         drafts.flush()
         self.assertEqual(self.files(), [])
 
+    def test_a_clear_replaces_the_text_still_waiting(self):
+        """A commit clears its draft within the delay: the typed text never lands after it."""
+        drafts = CommitDrafts(self.folder)
+        drafts.set("/repos/one", "Saved at a pause")
+        drafts.flush()
+        drafts.set("/repos/one", "Typed, then committed at once")
+        drafts.set("/repos/one", "")
+        QTest.qWait(SAVE_DELAY_MS + 200)
+        self.assertEqual(self.files(), [])
+        self.assertEqual(CommitDrafts(self.folder).get("/repos/one"), "")
+
     def test_an_unchanged_draft_isnt_written_again(self):
         drafts = CommitDrafts(self.folder)
         drafts.set("/repos/one", "Fix")

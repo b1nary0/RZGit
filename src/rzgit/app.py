@@ -11,6 +11,7 @@ from rzgit.core.commit_drafts import CommitDrafts, drafts_folder
 from rzgit.core.file_saver import FileSaver
 from rzgit.core.gc_on_main_thread import GcOnMainThread
 from rzgit.core.preferences import Preferences
+from rzgit.core.quit_on_signal import QuitOnSignal
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.sort_prefs import SortPrefs
 from rzgit.ui.app_icon import app_icon
@@ -26,6 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
     app = QApplication(argv)
     GcOnMainThread.install(app)  # never collect on the git worker (spec §4.1)
+    QuitOnSignal.install(app)  # SIGTERM, SIGHUP: as Quit, so the drafts are written
     app.setApplicationName("RZGit")
     app.setOrganizationName("RZGit")
     app.setApplicationVersion(__version__)
