@@ -73,6 +73,7 @@ class SmallRunTests(unittest.TestCase):
         self.assertGreater(self.numbers("13")["stage_ms"], 0)
         self.assertEqual(self.numbers("15")["selected"], 1.0)
         self.assertLessEqual(self.numbers("15")["log_reads"], 1)  # pages stream (RZG-138)
+        self.assertEqual(self.numbers("15")["appends"], 1)  # one read down to it (RZG-165)
         self.assertGreaterEqual(self.numbers("18")["statuses"], 1)
         self.assertEqual(self.numbers("20")["writes_while_typing"], 0)  # once paused (RZG-166)
         self.assertEqual(self.numbers("20")["draft_writes"], 1)

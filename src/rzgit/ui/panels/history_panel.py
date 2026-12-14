@@ -117,6 +117,9 @@ class HistoryPanel(Panel):
         self._kept: Commit | None = None
         self._auto_select = False
         self._restore_sha: str | None = None
+        self._restore_index = -1  # where the search found it in HEAD's listing (RZG-165)
+        self._restore_asked = False  # load_history_to has been asked for it
+        self._matches: HistoryMatches | None = None  # the current search's latest
         self._model = HistoryModel(self.ctx.theme.current)
         self._model.set_date_format(self.ctx.prefs.value(DATE_FORMAT))
         self.ctx.prefs.changed.connect(self._on_pref_changed)
@@ -552,6 +555,7 @@ class HistoryPanel(Panel):
         if matches.search_id != self._search_id or not self.find_bar.isVisible():
             return  # an older search's
 
+        self._matches = matches
         self._set_filter(matches.commits)
 
         if self._auto_select:
@@ -660,13 +664,19 @@ class HistoryPanel(Panel):
             return
 
         self._restore_sha = commit.sha
+        self._restore_index = self._matches.position(commit.sha) if self._matches else -1
+        self._restore_asked = False
         self._select_restored()
 
     def _select_restored(self) -> None:
-        """Select the commit the filter had selected, once it's loaded: ask for
-        pages until it is."""
+        """Select the commit the filter had selected, once it's loaded: ask the
+        session to load down to it, in one read (RZG-165)."""
         sha = self._restore_sha
-        row = self._model.row_of(sha) if sha is not None else -1
+
+        if sha is None:
+            return
+
+        row = self._model.row_of(sha)
 
         if row >= 0:
             self._restore_sha = None
@@ -679,10 +689,12 @@ class HistoryPanel(Panel):
                 self._quiet = False
 
             self._view.scrollTo(index, QAbstractItemView.ScrollHint.PositionAtCenter)
-        elif self.ctx.session.history_complete:
-            self._restore_sha = None  # it's gone
+        elif self.ctx.session.history_complete or self._restore_asked:
+            if sha != self.ctx.session.history_loading_to:  # loaded down to: it's gone
+                self._restore_sha = None
         else:
-            self.ctx.session.load_more_history()
+            self._restore_asked = True
+            self.ctx.session.load_history_to(sha, self._restore_index)
 
     def _top_commit(self) -> Commit | None:
         """The commit at the top of the view (below the pinned row), or None when

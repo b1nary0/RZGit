@@ -26,6 +26,9 @@ history only when what they depend on moved (RZG-154).
   branch), or ``reload_history`` (replace refs or a shallow clone's grafts changed,
   RZG-152): a reload from a new reader, down to the oldest commit loaded before (or
   as many whole pages), which leaves that reader where the next page starts.
+- ``down_to``, instead of a page: the reader goes on down to a commit in one read
+  (``_read_down_to``), so History's filter closing on an old match is one job, one
+  append (RZG-165).
 """
 
 from __future__ import annotations
@@ -128,6 +131,9 @@ class SessionJob:
     loaded: tuple[Commit, ...]  # history so far; shared safely, it's immutable
     more: bool  # add a page of history
     status: tuple[FileStatus, ...]  # the latest status, for the diffs, unless STATUS loads
+    # Add history down to this commit instead: (its sha, its place in HEAD's listing as
+    # History's search found it), when the filter closes on it (RZG-165). ``more`` too.
+    down_to: tuple[str, int] | None = None
     # git's status output's digest: the same output again isn't parsed (RZG-160).
     status_digest: bytes | None = None
     # Read the history again even if HEAD hasn't moved: replace refs or a shallow clone's
@@ -433,12 +439,40 @@ def load_history(job: SessionJob, head: str | None,
 
     reader = (slot.fitting(job.repo, head, job.history_order, len(loaded))
               or slot.start(job.repo, head, job.history_order, skip=len(loaded)))
-    page, complete = reader.read(HISTORY_PAGE)
+
+    if job.down_to is None:
+        page, complete = reader.read(HISTORY_PAGE)
+    else:
+        page, complete = _read_down_to(job.repo, reader, head, len(loaded), *job.down_to)
 
     if complete:
         slot.close()
 
     return loaded + tuple(page), complete, growth
+
+
+def _read_down_to(repo: Repo, reader: LogReader, head: str, loaded: int, sha: str,
+                  index: int) -> tuple[list[Commit], bool]:
+    """The commits after the ``loaded`` ones down to ``sha``, in whole pages: one read
+    down to ``index``, where the search found it. Not there: if ``head`` still reaches
+    it, on down to it a page at a time; if not, what was read (RZG-165)."""
+    wanted = max(index + 1 - loaded, 1)
+    commits, complete = reader.read(-(-wanted // HISTORY_PAGE) * HISTORY_PAGE)
+    at = index - loaded
+
+    if complete or (0 <= at < len(commits) and commits[at].sha == sha):
+        return commits, complete
+    if not repo.is_ancestor(sha, head):
+        return commits, complete  # gone: History selects nothing
+
+    found = any(c.sha == sha for c in commits)
+
+    while not found and not complete:
+        page, complete = reader.read(HISTORY_PAGE)
+        commits += page
+        found = any(c.sha == sha for c in page)
+
+    return commits, complete
 
 
 def _added(job: SessionJob, old: str, head: str) -> tuple[Commit, ...] | None:

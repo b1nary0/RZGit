@@ -786,6 +786,96 @@ class HistoryPagingTests(unittest.TestCase):
         self.assertFalse(self.session.history_complete)
 
 
+class HistoryDownToTests(unittest.TestCase):
+    """RZG-165: load_history_to. Twelve commits on main, c12 newest, in pages of two;
+    ``side`` is a branch from c6 that HEAD doesn't reach."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = make_repo(Path(self._tmp.name) / "repo")
+
+        for n in range(1, 13):
+            commit_file(self.path, "a.txt", str(n), f"c{n}")
+
+            if n == 6:
+                git(self.path, "switch", "-q", "-c", "side")
+                commit_file(self.path, "b.txt", "side", "side")
+                self.side = git(self.path, "rev-parse", "HEAD").strip()
+                git(self.path, "switch", "-q", "-")
+
+        self.sha = {s: git(self.path, "rev-parse", f"main~{12 - int(s[1:])}").strip()
+                    for s in ("c5",)}
+        page = mock.patch("rzgit.core.session_job.HISTORY_PAGE", 2)
+        page.start()
+        self.addCleanup(page.stop)
+        self.session = RepoSession()
+        self.addCleanup(self.session.shutdown)
+        self.session.open(self.path)
+        wait_idle(self.session)
+        self.assertEqual(len(self.session.history), 2)
+        self.rec = SignalRecorder(self.session, "history_changed")
+        self.ancestor = self.enterContext(
+            mock.patch.object(Repo, "is_ancestor", autospec=True, side_effect=Repo.is_ancestor))
+
+    def load_to(self, sha, index):
+        self.session.load_history_to(sha, index)
+        self.assertEqual(self.session.history_loading_to, sha)
+        wait_idle(self.session)
+        self.assertIsNone(self.session.history_loading_to)
+        return [c.subject for c in self.session.history]
+
+    def test_one_read_down_to_where_the_search_found_it(self):
+        subjects = self.load_to(self.sha["c5"], 7)  # c12 … c5: whole pages, then the next
+        self.assertEqual(subjects, [f"c{n}" for n in range(12, 4, -1)])
+        self.assertEqual(len(self.rec.values("history_changed")), 1)  # one append
+        self.ancestor.assert_not_called()
+        self.assertFalse(self.session.history_complete)
+
+    def test_elsewhere_it_goes_on_down_to_it_if_head_still_reaches_it(self):
+        subjects = self.load_to(self.sha["c5"], 3)  # HEAD moved since the search, say
+        self.assertEqual(subjects[-1], "c5")
+        self.assertEqual(len(self.rec.values("history_changed")), 1)
+        self.ancestor.assert_called_once()
+
+    def test_a_commit_head_doesn_t_reach_reads_no_further(self):
+        subjects = self.load_to(self.side, 5)
+        self.assertEqual(subjects, [f"c{n}" for n in range(12, 6, -1)])  # down to index 5
+        self.assertNotIn("side", subjects)
+        self.assertFalse(self.session.history_complete)
+
+    def test_down_to_whole_pages(self):
+        c6 = git(self.path, "rev-parse", "main~6").strip()
+        subjects = self.load_to(c6, 6)  # five more: three pages
+        self.assertEqual(len(subjects), 8)
+        self.assertEqual(subjects[6], "c6")
+        self.ancestor.assert_not_called()  # found where the read ended up
+
+    def test_asked_while_a_job_runs_it_comes_with_the_next(self):
+        self.session.load_more_history()  # a page alone: nothing else follows it
+        self.assertTrue(self.session.busy)
+        self.session.load_history_to(self.sha["c5"], 7)
+        self.assertEqual(self.session.history_loading_to, self.sha["c5"])
+        wait_idle(self.session)
+        self.assertEqual(self.session.history[-1].subject, "c5")
+
+    def test_an_unknown_place_goes_on_down_to_it(self):
+        self.assertEqual(self.load_to(self.sha["c5"], -1)[-1], "c5")
+
+    def test_nothing_once_history_is_complete(self):
+        while not self.session.history_complete:
+            self.session.load_more_history()
+            wait_idle(self.session)
+
+        self.session.load_history_to(self.sha["c5"], 7)
+        self.assertIsNone(self.session.history_loading_to)
+        self.assertFalse(self.session.busy)
+
+
 class ProcessCountTests(unittest.TestCase):
     """The git processes a refresh runs (RZG-156)."""
 

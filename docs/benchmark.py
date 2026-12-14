@@ -900,6 +900,9 @@ def m15_filter_exit(ctx: Context) -> list[Row]:
         wait_until(lambda: selection.commit is not None and selection.commit.sha == target, 600,
                    "the match")
 
+        appends: list[object] = []  # History's updates on the way (RZG-165: one)
+        window.session.history_changed.connect(appends.append)
+
         with traced() as processes:
             start = time.perf_counter()
             panel.find_bar.close_bar()
@@ -910,10 +913,12 @@ def m15_filter_exit(ctx: Context) -> list[Row]:
         found = panel._model.row_of(target) >= 0
 
     logs = [p for p in processes if p.name == "log"]
-    numbers = {"seconds": round(seconds, 3), "log_reads": len(logs), "selected": float(found)}
+    numbers = {"seconds": round(seconds, 3), "log_reads": len(logs), "selected": float(found),
+               "appends": len(appends)}
     result = "confirms" if seconds > 2 or len(logs) > 50 else "recorded"
     return [Row("15", "RZG-165", f"Esc to selected, match {ctx.sizes.deep:,} deep",
-                f"{seconds:.2f} s, {len(logs)} log reads", result, numbers)]
+                f"{seconds:.2f} s, {len(logs)} log reads, {len(appends)} appends", result,
+                numbers)]
 
 
 @measurement("18", "RZG-166", "git status runs around a Switch of 1k files")

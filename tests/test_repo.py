@@ -103,6 +103,20 @@ class RepoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as other, self.assertRaises(GitError):
             Repo(other)
 
+    def test_is_ancestor(self):
+        """RZG-165: whether HEAD still reaches a match History's filter found."""
+        commit_file(self.path, "a.txt", "1", "first")
+        first = git(self.path, "rev-parse", "HEAD").strip()
+        commit_file(self.path, "a.txt", "2", "second")
+        second = git(self.path, "rev-parse", "HEAD").strip()
+        repo = Repo(self.path)
+        self.assertTrue(repo.is_ancestor(first, second))
+        self.assertTrue(repo.is_ancestor(second, second))
+        self.assertFalse(repo.is_ancestor(second, first))
+
+        with self.assertRaises(GitError):  # not a commit at all: an error, not "gone"
+            repo.is_ancestor("0" * 40, second)
+
     def test_empty_repo(self):
         repo = Repo(self.path)
         self.assertFalse(repo.has_commits())

@@ -65,12 +65,18 @@ class HistoryFilter:
 class HistoryMatches:
     """The commits a search found so far, newest first. Each emit's ``commits``
     starts with the same objects as the last one's. ``capped``: it stopped at
-    ``MAX_MATCHES``."""
+    ``MAX_MATCHES``. ``positions``: each commit's place in HEAD's listing as the
+    search read it, so History can load down to one in a single read (RZG-165)."""
 
     search_id: int
     commits: tuple[Commit, ...]
     done: bool
     capped: bool = False
+    positions: tuple[int, ...] = ()
+
+    def position(self, sha: str) -> int:
+        """Where the search found ``sha`` in HEAD's listing; -1 if it isn't a match."""
+        return next((p for c, p in zip(self.commits, self.positions) if c.sha == sha), -1)
 
 
 def commit_matches(patterns: Sequence[re.Pattern[str]], prefix: str | None,
@@ -174,6 +180,7 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
     """The worker side: match every commit, emitting the matches so far now and
     then. None: it was stopped."""
     found: list[Commit] = []
+    positions: list[int] = []
     sent = 0
     last = time.monotonic()
     capped = False
@@ -181,7 +188,7 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
     records = repo.search_log(order, token.git)
 
     try:
-        for commit, email, refs, message in records:
+        for at, (commit, email, refs, message) in enumerate(records):
             if token.stopped.is_set():
                 return None
 
@@ -191,11 +198,13 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
                     break
 
                 found.append(commit)
+                positions.append(at)
 
             now = time.monotonic()
 
             if len(found) > sent and now - last >= BATCH_INTERVAL:
-                emit(HistoryMatches(token.search_id, tuple(found), done=False))
+                emit(HistoryMatches(token.search_id, tuple(found), done=False,
+                                    positions=tuple(positions)))
                 sent, last = len(found), now
     except GitError as exc:  # the search ends with what it found (a bug: BackgroundWorker)
         error = str(exc)  # killed by stop(): dropped with the stopped search
@@ -203,4 +212,4 @@ def _search(repo: Repo, order: HistoryOrder, patterns: tuple[re.Pattern[str], ..
         records.close()  # kills git if it stopped early
 
     return _SearchEnd(HistoryMatches(token.search_id, tuple(found), done=True,
-                                     capped=capped), error)
+                                     capped=capped, positions=tuple(positions)), error)

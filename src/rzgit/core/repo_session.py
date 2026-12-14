@@ -40,7 +40,9 @@ forces arrive in its first job, whose ``job_applied`` names every part it loaded
   commit loaded before (or as many whole pages, if it is gone), so scrolling and
   the selection survive new commits. A page's tuple starts with the very same
   objects as before, so a listener can tell it's an append. ``history_index`` is
-  brought up to date just before ``history_changed``.
+  brought up to date just before ``history_changed``. ``load_history_to`` adds
+  history down to one commit in one job and one append, instead of a page
+  (History's filter closing on an old match, RZG-165).
 - The commit count never runs in the same job as HISTORY (the first page isn't
   delayed by the walk), and is counted once per HEAD: the job carries the sha of
   the last count. When History's job only added commits on top of the commit the
@@ -163,6 +165,8 @@ class RepoSession(QObject):
         self._history_complete = True  # nothing to page in until a load says otherwise
         self._more_pending = False  # a history page waits for the next job
         self._loading_more = False  # the running job loads a history page
+        self._down_to: tuple[str, int] | None = None  # load_history_to's, for the next job
+        self._loading_to: str | None = None  # the running job's load_history_to commit
         self._history_order = HistoryOrder.DATE  # how history is listed (spec §4.1)
         self._loaded_order: HistoryOrder | None = None  # the order ``history`` was read in
         self._viewers: list[SessionViewer] = []  # each window's targets (RZG-170)
@@ -385,6 +389,7 @@ class RepoSession(QObject):
         self._close_history_reader()  # it was for the repository that was open
         self._pending = Refresh(0)
         self._more_pending = False
+        self._down_to = None
         self._history_complete = True
         self._forced = RESET if load == Refresh.ALL else load
         self._commands = []
@@ -401,6 +406,7 @@ class RepoSession(QObject):
         self._generation += 1
         self._pending = Refresh(0)
         self._more_pending = False
+        self._down_to = None
         self._unpend_targets()
         self._commands = []
         self._network.shutdown()  # cancelled: quitting doesn't wait minutes for a fetch
@@ -549,6 +555,24 @@ class RepoSession(QObject):
         if not self._running:
             self._start_next()
 
+    def load_history_to(self, sha: str, index: int) -> None:
+        """Load history down to the commit ``sha`` in the background, in one read
+        (RZG-165): History's filter closing on a match below what's loaded. ``index``:
+        its place in HEAD's listing as the search found it (-1: not known). Does
+        nothing when history is complete."""
+        if self._repo is None or self._history_complete:
+            return
+
+        self._down_to = (sha, index)
+
+        if not self._running:
+            self._start_next()
+
+    @property
+    def history_loading_to(self) -> str | None:
+        """The commit ``load_history_to`` asked for, until its job's history has come."""
+        return self._down_to[0] if self._down_to is not None else self._loading_to
+
     def set_history_order(self, order: HistoryOrder) -> None:
         """List history in ``order`` from now on, reloading it from the top."""
         if order is self._history_order:
@@ -607,7 +631,7 @@ class RepoSession(QObject):
             self._set_busy(False)
 
     def _has_work(self) -> bool:
-        return bool(self._pending or self._more_pending
+        return bool(self._pending or self._more_pending or self._down_to is not None
                     or any(viewer.pending for viewer in self._viewers))
 
     # ---- commands (spec §4.1) ------------------------------------------------
@@ -766,6 +790,8 @@ class RepoSession(QObject):
         assert self._repo is not None  # each caller starts a job only while a repo is open
         parts, self._pending = self._pending, Refresh(0)
         more, self._more_pending = self._more_pending, False
+        down_to, self._down_to = self._down_to, None
+        more = more or down_to is not None
 
         if parts & (Refresh.BRANCHES | Refresh.HISTORY):
             parts |= Refresh.REFS  # whatever moves a branch or HEAD may move a ref (spec §4.1)
@@ -791,8 +817,8 @@ class RepoSession(QObject):
         fresh = Refresh.HISTORY in self._forced or self._loaded_order is not self._history_order
         loaded = () if fresh else self.history
         job = SessionJob(repo=self._repo, generation=self._generation, parts=parts,
-                         loaded=loaded, more=more, reload_history=Refresh.HISTORY in walk,
-                         status=self.status,
+                         loaded=loaded, more=more, down_to=down_to,
+                         reload_history=Refresh.HISTORY in walk, status=self.status,
                          status_digest=self._known_status_digest(),
                          commands=commands, targets=targets,
                          history_order=self._history_order,
@@ -801,6 +827,7 @@ class RepoSession(QObject):
                          history=self._history_reader)
         self._running = True
         self._loading_more = more
+        self._loading_to = down_to[0] if down_to is not None else None
         self._set_busy(True)
         self._worker.start(lambda: run_job(job), lambda result: self._on_done(result, viewers),
                            failed=lambda exc: self._on_done(failed_job(job, exc), viewers))
@@ -811,6 +838,7 @@ class RepoSession(QObject):
         # asks for more (a refresh, the next page) only queues it, and it
         # starts below. Otherwise it would start mid-way and busy would lie.
         self._loading_more = False  # this page has arrived; the next may be asked for
+        self._loading_to = None
 
         if result.generation == self._generation:
             if result.history_complete is not None:  # before history_changed fires
@@ -868,6 +896,7 @@ class RepoSession(QObject):
         else:
             self._pending = Refresh(0)
             self._more_pending = False
+            self._down_to = None
             self._unpend_targets()
             self._set_busy(False)
 

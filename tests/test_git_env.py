@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # The commands the app runs that only read: they must not run hooks.
 READS = frozenset({
     "cat-file", "check-ignore", "config", "diff", "fmt-merge-msg", "for-each-ref", "log",
-    "ls-files", "ls-tree", "remote", "rev-list", "rev-parse", "show", "status",
+    "ls-files", "ls-tree", "merge-base", "remote", "rev-list", "rev-parse", "show", "status",
     "symbolic-ref",
 })
 

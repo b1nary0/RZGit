@@ -251,6 +251,18 @@ class Repo:
     def has_commits(self) -> bool:
         return self.head_sha() is not None
 
+    def is_ancestor(self, sha: str, head: str) -> bool:
+        """Whether ``sha`` is ``head`` or one of its ancestors (two shas)."""
+        try:
+            self.git("merge-base", "--is-ancestor", "--end-of-options", sha, head)
+        except GitError as exc:
+            if exc.returncode == 1:
+                return False
+
+            raise
+
+        return True
+
     def head_sha(self) -> str | None:
         """The commit HEAD points at, or None before the first commit."""
         try:

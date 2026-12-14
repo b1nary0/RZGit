@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLineEdit
 
+from rzgit.core.refresh import Refresh
 from rzgit.core.history_search import HistoryMatches
 from rzgit.ui.widgets.find_bar import INVALID, NO_RESULTS
 from rzgit.ui.panels.history_model import AUTHOR_COLUMN, GRAPH_COLUMN, SUBJECT_COLUMN
@@ -17,7 +18,8 @@ from rzgit.core.find_query import FindQuery, filter_terms
 from rzgit.ui.panels.history_panel import (SEARCHING, HistoryPanel, highlight_pattern,
                                            matches_message)
 from rzgit.ui.theme.app_theme import LIGHT_THEME
-from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle, wait_until
+from tests.support import (SignalRecorder, commit_file, git, make_panel_context, make_repo, qt_app,
+                           wait_idle, wait_until)
 
 UNCOMMITTED = "Uncommitted changes (0)"
 
@@ -239,7 +241,7 @@ class HistoryFilterRestoreTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        repo = make_repo(Path(tmp.name) / "repo")
+        self.repo = repo = make_repo(Path(tmp.name) / "repo")
 
         for n in range(1, 11):
             commit_file(repo, "a.txt", str(n), f"c{n}")
@@ -268,24 +270,70 @@ class HistoryFilterRestoreTests(unittest.TestCase):
 
         self.app.processEvents()
 
-    def test_loads_pages_until_the_commit_is_there(self):
+    def test_loads_down_to_the_commit_in_one_read(self):
+        """RZG-165: one job, one append, not a page per round trip."""
         ctx, panel = self.ctx, self.panel
         self.find("c1")
         panel.find_step(1)  # c10, c1: to c1, the oldest
         self.assertEqual(ctx.selection.commit.subject, "c1")
-        panel.find_bar.close_bar()
-        self.assertTrue(panel.item_view.hasFocus())
-        self.assertEqual(ctx.selection.commit.subject, "c1")  # not Uncommitted changes meanwhile
+        rec = SignalRecorder(ctx.session, "history_changed")
 
-        for _ in range(10):
+        # Paging stays off: the view, two rows tall, would ask for the next page itself.
+        with mock.patch.object(ctx.session, "load_more_history"), \
+                mock.patch.object(ctx.session, "load_history_to",
+                                  wraps=ctx.session.load_history_to) as down_to:
+            panel.find_bar.close_bar()
+            self.assertTrue(panel.item_view.hasFocus())
+            self.assertEqual(ctx.selection.commit.subject, "c1")  # not Uncommitted changes meanwhile
             wait_idle(ctx.session)
             self.app.processEvents()
 
+        down_to.assert_called_once_with(ctx.selection.commit.sha, 9)  # where the search found it
+        self.assertEqual(len(rec.values("history_changed")), 1)
         model = panel.model
         self.assertEqual(len(ctx.session.history), 10)
         index = panel.item_view.currentIndex()
         self.assertEqual(model.text(index.row(), SUBJECT_COLUMN), "c1")
         self.assertEqual(ctx.selection.commit.subject, "c1")
+
+    def test_a_new_commit_s_job_first_still_selects_it(self):
+        """History changes before the read comes (a commit from a terminal): it waits."""
+        ctx, panel = self.ctx, self.panel
+        self.find("c1")
+        panel.find_step(1)
+        commit_file(self.repo, "a.txt", "11", "c11")
+        ctx.session.refresh(Refresh.ALL)  # running when the read is asked for
+
+        with mock.patch.object(ctx.session, "load_more_history"):
+            panel.find_bar.close_bar()
+            wait_idle(ctx.session)
+            self.app.processEvents()
+
+        self.assertEqual(ctx.session.history[0].subject, "c11")
+        index = panel.item_view.currentIndex()
+        self.assertEqual(panel.model.text(index.row(), SUBJECT_COLUMN), "c1")
+
+    def test_a_commit_its_read_didn_t_reach_is_given_up(self):
+        """Gone since the search (history rewritten): History selects nothing, once."""
+        ctx, panel = self.ctx, self.panel
+        self.find("c1")
+        panel.find_step(1)
+
+        with mock.patch.object(ctx.session, "load_history_to") as down_to:  # it reads, not reaching it
+            panel.find_bar.close_bar()
+            self.assertIsNotNone(panel._restore_sha)  # asked: waits for the read
+            panel._select_restored()  # the read's history came without it
+
+        down_to.assert_called_once()
+        self.assertIsNone(panel._restore_sha)
+
+        with mock.patch.object(ctx.session, "load_history_to") as down_to:  # another time: asked again
+            panel.find_bar.field.setText("")  # the same query again searches again
+            self.find("c1")  # c1 stays selected
+            self.assertEqual(ctx.selection.commit.subject, "c1")
+            panel.find_bar.close_bar()
+
+        down_to.assert_called_once()
 
     def test_closing_with_focus_elsewhere_keeps_an_unloaded_commit(self):
         """× takes no focus: with focus outside History, the view gets it on closing,
