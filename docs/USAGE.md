@@ -377,9 +377,12 @@ The Diff panel shows the changes in the file you select in any of the file panel
 at the top names the file and says whether you are looking at its unstaged or staged
 changes, or at a commit (1). Removed lines are red and marked **−**, added lines are green
 and marked **+**, and the words that changed within a line are highlighted more strongly.
-Each group of changes shows 3 unchanged lines above and below it; the *Diff* settings'
-**Context lines above and below a change** shows more. Groups of changes stay the same
-whatever that number is, and a line between two groups shows only once.
+Each group of changes shows 3 unchanged lines above and below it. The **Context** box in
+the bar shows more: type a number and press Enter, or use its arrows. It is the *Diff*
+settings' **Context lines above and below a change**, so every Diff panel and the Settings
+window show the same number, and the lines you were looking at stay in view. Groups of
+changes stay the same whatever that number is, and a line between two groups shows only
+once. While **Show Whole File** is on, the box is off: every line already shows.
 
 **Side by side.** **View → Side by Side Diff**, or the **Side by Side Diff** button (3),
 shows the old file on the left and the new file on the right. Uncheck it to see one column

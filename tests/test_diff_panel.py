@@ -7,7 +7,7 @@ from unittest import mock
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from rzgit.core.diff_patch import all_lines, copy_patch, hunk_lines
 from rzgit.core.selection import FileSelection, FileSource
@@ -1089,6 +1089,45 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.settle()
         self.assertEqual(shown(), list(range(1, 101)))
         self.assertEqual(sum(r.kind is RowKind.HUNK for r in view.rows), 2)
+
+    def test_the_context_box_is_the_setting_both_ways(self):
+        """RZG-104: the bar's box shows the setting, and setting it sets the setting:
+        Settings and every Diff panel show the same value, and the diff is read again."""
+        box = self.panel.context_box
+        self.assertEqual((box.value(), box.minimum(), box.maximum()), (3, 3, 1000))
+        self.ctx.prefs.set(diff_panel.CONTEXT_LINES, 10)  # from Settings
+        self.assertEqual(box.value(), 10)
+        box.setValue(20)  # here: an arrow, Enter or leaving the box
+        self.assertEqual(self.ctx.prefs.value(diff_panel.CONTEXT_LINES), 20)
+        self.settle()
+        self.assertEqual(self.viewer.diff_context, 20)
+        other = DiffPanel(self.ctx)
+        self.addCleanup(other.deleteLater)
+        self.assertEqual(other.context_box.value(), 20)
+        other.context_box.setValue(5)
+        self.assertEqual(box.value(), 5)
+
+    def test_typing_in_the_context_box_applies_once_it_settles(self):
+        box = self.panel.context_box
+        box.lineEdit().selectAll()
+        QTest.keyClicks(box.lineEdit(), "100")
+        self.assertEqual(self.ctx.prefs.value(diff_panel.CONTEXT_LINES), 3)  # not at 1 or 10
+        QTest.keyClick(box, Qt.Key.Key_Return)
+        self.assertEqual(self.ctx.prefs.value(diff_panel.CONTEXT_LINES), 100)
+
+    def test_the_context_box_is_off_for_the_whole_file(self):
+        box = self.panel.context_box
+        self.assertEqual((box.isEnabled(), box.toolTip()), (True, diff_panel.CONTEXT_TIP))
+        self.whole()
+        self.assertEqual((box.isEnabled(), box.toolTip()), (False, diff_panel.CONTEXT_OFF_TIP))
+        label = box.parentWidget().findChild(QLabel)
+        self.assertEqual((label.text(), label.isEnabled(), label.toolTip(), label.buddy()),
+                         ("Context", False, diff_panel.CONTEXT_OFF_TIP, box))
+        later = DiffPanel(self.ctx)  # built while it's on
+        self.addCleanup(later.deleteLater)
+        self.assertFalse(later.context_box.isEnabled())
+        self.whole(False)
+        self.assertEqual((box.isEnabled(), box.toolTip()), (True, diff_panel.CONTEXT_TIP))
 
     def header_rows(self, view):
         return [n for n, r in enumerate(view.rows) if r.kind is RowKind.HUNK]

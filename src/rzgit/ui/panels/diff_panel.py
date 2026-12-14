@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollBar,
     QSizePolicy,
+    QSpinBox,
     QSplitter,
     QStackedWidget,
     QToolButton,
@@ -103,6 +104,9 @@ CONTEXT_LINES = declare(Setting(
     "diff/context_lines", GIT_CONTEXT, "Context lines above and below a change", page="Diff",
     minimum=GIT_CONTEXT, maximum=1000,
     help="The unchanged lines shown around each hunk's changes, unless the whole file is shown."))
+CONTEXT_TIP = "Unchanged lines shown above and below each change (also in Settings → Diff)"
+CONTEXT_OFF_TIP = "Show Whole File shows every line"
+CONTEXT_GAP = 8  # px before the Context label
 _FOLD_KEYS = (FOLD_MIN.key, FOLD_KEPT.key, FOLD_ON_OPEN.key)
 
 
@@ -117,6 +121,9 @@ class DiffPanel(Panel):
     _show_anyway: QPushButton
     _changes_only: QPushButton  # a whole file too large: back to the changes
     _headers: QToolButton  # the whole-file view's hunk headers
+    _context: QSpinBox  # the Context lines setting (RZG-104)
+    _context_label: QLabel
+    _context_row: QWidget  # the label and the box
     _message_page: QWidget
     # The views are built when first needed: with no file selected (every
     # start) they'd only cost time. The side-by-side pair is _split's.
@@ -199,6 +206,36 @@ class DiffPanel(Panel):
             self._show_message("")
             self._loading.start()
 
+    def _build_context_box(self) -> QWidget:
+        """"Context" and a box for the Context lines setting itself (RZG-104): a value
+        set here is the one in Settings and in every Diff panel, read again once it
+        settles (typed: on Enter or leaving the box; the arrows: at once)."""
+        box = self._context = QSpinBox()
+        low, high = CONTEXT_LINES.minimum, CONTEXT_LINES.maximum
+        assert low is not None and high is not None  # the setting is declared with its range
+        box.setRange(low, high)
+        box.setStepType(QSpinBox.StepType.AdaptiveDecimalStepType)  # as the Settings editor
+        box.setGroupSeparatorShown(True)
+        box.setKeyboardTracking(False)
+        box.setValue(self.ctx.prefs.value(CONTEXT_LINES))
+        box.valueChanged.connect(self._on_context_set)
+        label = self._context_label = QLabel("Context")
+        label.setBuddy(box)
+        holder = self._context_row = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(CONTEXT_GAP, 0, 0, 0)  # apart from Hunk Headers before it
+        row.addWidget(label)
+        row.addWidget(box)
+        self._set_context_enabled(not self.ctx.actions.whole_file_diff.isChecked())
+        return holder
+
+    def _set_context_enabled(self, enabled: bool) -> None:
+        """The label and the box, greyed together; both say why."""
+        self._context_row.setEnabled(enabled)
+        why = CONTEXT_TIP if enabled else CONTEXT_OFF_TIP
+        self._context.setToolTip(plain_tip(why))
+        self._context_label.setToolTip(plain_tip(why))
+
     def _build_bar(self) -> QHBoxLayout:
         bar = QHBoxLayout()
         bar.setContentsMargins(*self.ctx.theme.current.metrics.bar_margins)
@@ -221,6 +258,7 @@ class DiffPanel(Panel):
         self._headers.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._headers.setVisible(actions.whole_file_diff.isChecked())
         bar.addWidget(self._headers)
+        bar.addWidget(self._build_context_box())
 
         for action in (actions.whole_file_diff, actions.side_by_side_diff):
             toggle = _tool_button(self.ctx.theme.current.metrics)
@@ -294,6 +332,11 @@ class DiffPanel(Panel):
             lambda pos, view=view: show_menu(self.menu_for(view, pos), view.viewport(), pos))
 
     # ---- reads (spec §5.2: for tests, screenshots and scripting) ----------
+
+    @property
+    def context_box(self) -> QSpinBox:
+        """The bar's Context box: the Context lines setting."""
+        return self._context
 
     @property
     def message(self) -> str:
@@ -414,10 +457,22 @@ class DiffPanel(Panel):
             self._rerender()
         elif key == LARGE_DIFF.key and self._file is not None:
             self._request(self._file)  # the diff on screen stays until the new one is in
-        elif (key == CONTEXT_LINES.key and self._file is not None
-              and not self.ctx.actions.whole_file_diff.isChecked()):
+        elif key == CONTEXT_LINES.key:
+            self._show_context(self.ctx.prefs.value(CONTEXT_LINES))  # typed, and in range
+
+    def _show_context(self, lines: int) -> None:
+        """The Context lines setting changed, here or elsewhere: the box shows it, and the
+        diff on screen is read again with it (not the whole file, which has no context)."""
+        blocked = self._context.blockSignals(True)
+        self._context.setValue(lines)
+        self._context.blockSignals(blocked)
+
+        if self._file is not None and not self.ctx.actions.whole_file_diff.isChecked():
             self._keep_place(by_hunk=True)  # the change stays put, its context grows around it
             self._request(self._file)
+
+    def _on_context_set(self, lines: int) -> None:
+        self.ctx.prefs.set(CONTEXT_LINES, lines)  # every Diff panel, this one too, follows
 
     def _load_full(self) -> None:
         if self._file is not None:
@@ -430,6 +485,7 @@ class DiffPanel(Panel):
 
     def _on_whole_toggled(self, on: bool) -> None:
         self._headers.setVisible(on)
+        self._set_context_enabled(not on)
 
         if self._file is None:
             return
