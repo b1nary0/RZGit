@@ -697,7 +697,8 @@ def next_page(app: App, window: Any) -> float:
     return time.perf_counter() - start
 
 
-@measurement("11", "RZG-138", "a late History page, and the reload after a commit, at 100k loaded")
+@measurement("11", "RZG-138", "a late History page, and the reload after a commit, at 100k loaded "
+             "(with no count walk: RZG-171)")
 def m11_late_page(ctx: Context) -> list[Row]:
     from rzgit.core.session_job import HISTORY_PAGE
 
@@ -735,9 +736,11 @@ def m11_late_page(ctx: Context) -> list[Row]:
         first_ms, late_ms = ms(first), median_ms(late)
         page_logs = sum(p.name == "log" for p in paging)
         reload_logs = sum(p.name == "log" for p in reloading)
+        count_walks = sum(p.name == "rev-list" for p in reloading)  # the count's (RZG-171)
         numbers = {"loaded": loaded, "first_page_ms": first_ms, "late_page_ms": late_ms,
                    "late_pages": len(late), "page_logs": page_logs, "reload_ms": ms(reload_s),
-                   "reload_logs": reload_logs, "prepended": float(prepended)}
+                   "reload_logs": reload_logs, "count_walks": count_walks,
+                   "prepended": float(prepended)}
 
         if late and (late_ms >= 3 * first_ms or (name == "R1" and late_ms >= 200)):
             result = "confirms"
@@ -749,7 +752,8 @@ def m11_late_page(ctx: Context) -> list[Row]:
         rows.append(Row("11", "RZG-138", f"{name}: first and late page; reload after a commit "
                         f"at {loaded:,} loaded",
                         f"{first_ms} / {late_ms} ms, {page_logs} log starts; "
-                        f"reload {ms(reload_s)} ms, {reload_logs} log reads", result, numbers))
+                        f"reload {ms(reload_s)} ms, {reload_logs} log reads, "
+                        f"{count_walks} count walks", result, numbers))
 
     return rows
 

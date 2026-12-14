@@ -69,6 +69,7 @@ class SmallRunTests(unittest.TestCase):
         self.assertTrue(all(r.numbers["first_page_ms"] > 0 for r in self.by_id["11"]))
         self.assertTrue(all(r.numbers["prepended"] == 1.0 for r in self.by_id["11"]))
         self.assertTrue(all(r.numbers["reload_logs"] == 1 for r in self.by_id["11"]))
+        self.assertTrue(all(r.numbers["count_walks"] == 0 for r in self.by_id["11"]))  # RZG-171
         self.assertGreater(self.numbers("13")["stage_ms"], 0)
         self.assertEqual(self.numbers("15")["selected"], 1.0)
         self.assertLessEqual(self.numbers("15")["log_reads"], 1)  # pages stream (RZG-138)

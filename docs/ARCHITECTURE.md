@@ -177,7 +177,8 @@ QObject), `refresh.py`, `request_target.py`, `session_viewer.py`, `git_commands.
   sha through `CommitIndex`, never by a walk.
   - **A HEAD move that only adds commits reads only those** (RZG-138): `O..H`, prepended
     to the loaded commits when every new commit's parents are O or new, which makes the
-    listing exact in both orders. Any other move reloads.
+    listing exact in both orders. Any other move reloads. The count then grows by as
+    many commits, with no walk (RZG-171), unless a recount is due.
   - **Pages stream from one `git log`** per session (`LogReader`, `git/log_reader.py`),
     parked between pages, never `--skip` per page. Only a running job touches it; it is
     closed on a move that reloads, an order change, another repository or shutdown.

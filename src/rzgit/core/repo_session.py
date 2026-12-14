@@ -43,9 +43,11 @@ forces arrive in its first job, whose ``job_applied`` names every part it loaded
   brought up to date just before ``history_changed``.
 - The commit count never runs in the same job as HISTORY (the first page isn't
   delayed by the walk), and is counted once per HEAD: the job carries the sha of
-  the last count. ``refresh(recount=True)`` drops it and the ``--merged`` key, and
-  reads the history again: replace refs and shallow grafts change all three without
-  moving HEAD (RZG-152).
+  the last count. When History's job only added commits on top of the commit the
+  count was made at, the count grows by them, made at the new HEAD, so the count
+  job behind it doesn't walk (RZG-171). ``refresh(recount=True)`` drops the count's
+  sha and the ``--merged`` key, and reads the history again: replace refs and shallow
+  grafts change all three without moving HEAD (RZG-152); then it walks.
 - REFS load with every job that loads BRANCHES or HISTORY, so whatever moves a ref
   reads them again. They don't come from ``git log``'s ``%D``: History runs no
   ``git log`` while HEAD hasn't moved, so a new tag would never show.
@@ -95,7 +97,14 @@ from rzgit.core.network_worker import (
 )
 from rzgit.core.refresh import EMPTY, PARTS, RESET, Refresh, reloads
 from rzgit.core.remote_branch import RemoteBranch
-from rzgit.core.session_job import JobResult, ReaderSlot, SessionJob, failed_job, run_job
+from rzgit.core.session_job import (
+    HistoryGrowth,
+    JobResult,
+    ReaderSlot,
+    SessionJob,
+    failed_job,
+    run_job,
+)
 from rzgit.core.trust_gate import Ask, TrustGate
 from rzgit.git.git_models import (
     Branch,
@@ -740,6 +749,19 @@ class RepoSession(QObject):
         for viewer in self._viewers:
             viewer.unpend()
 
+    def _grow_count(self, growth: HistoryGrowth | None) -> Refresh:
+        """After History's prepend: a count made at its old top grows by the commits it
+        added, made at the new HEAD, so the count job behind it doesn't walk (RZG-171).
+        Not while a recount or a forced read is due: those walk. COUNT if it changed."""
+        count = self._values[Refresh.COUNT]
+
+        if (growth is None or growth.old != self._count_sha or not isinstance(count, int)
+                or Refresh.COUNT in self._recount | self._forced):
+            return Refresh(0)
+
+        self._count_sha = growth.head
+        return Refresh.COUNT if self._store(Refresh.COUNT, count + growth.added) else Refresh(0)
+
     def _start_next(self) -> None:
         assert self._repo is not None  # each caller starts a job only while a repo is open
         parts, self._pending = self._pending, Refresh(0)
@@ -803,6 +825,8 @@ class RepoSession(QObject):
 
                 if self._store(part, value):
                     changed |= part
+
+            changed |= self._grow_count(result.history_growth)
 
             if result.status_digest is not None:
                 self._status_digest = (result.status_digest, self._values[Refresh.STATUS])

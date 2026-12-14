@@ -20,6 +20,8 @@ history only when what they depend on moved (RZG-154).
   commit's parents are O or new): git lists them above O and then exactly the old
   listing, in both orders and whatever their dates, so they are read alone
   (``O..H``) and put before the very same loaded objects. The reader goes on too.
+  The result says so (``HistoryGrowth``): a count made at O grows by as many, with
+  no walk (RZG-171).
 - Any other move (an amend, a rebase, a checkout, a merge bringing in a side
   branch), or ``reload_history`` (replace refs or a shallow clone's grafts changed,
   RZG-152): a reload from a new reader, down to the oldest commit loaded before (or
@@ -142,6 +144,17 @@ class SessionJob:
 
 
 @dataclass(frozen=True)
+class HistoryGrowth:
+    """HEAD moved from ``old`` to ``head`` by only adding ``added`` commits, each
+    descending from ``old`` (History's prepend, RZG-138): ``head``'s count is
+    ``old``'s plus ``added`` (RZG-171)."""
+
+    old: str
+    head: str
+    added: int
+
+
+@dataclass(frozen=True)
 class JobResult:
     generation: int
     values: tuple[tuple[Refresh, object], ...]  # in PARTS order
@@ -155,6 +168,7 @@ class JobResult:
     diverged: tuple[tuple[GitCommand, PullDiverged], ...] = ()  # pulls that found it diverged
     history_order: HistoryOrder = HistoryOrder.DATE  # the job's (history_complete says if it loaded)
     count_sha: str | None = None  # the HEAD sha COUNT was made at, if it's in values
+    history_growth: HistoryGrowth | None = None  # history only gained commits on top
     status_digest: bytes | None = None  # git's status output's, if STATUS was read
 
 
@@ -245,7 +259,8 @@ def _load(job: SessionJob) -> JobResult:
                 head = head_pair[1]
                 value = head_pair
             elif part is Refresh.HISTORY:
-                history, complete = load_history(job, head_sha())
+                history, complete, growth = load_history(job, head_sha())
+                result = dataclasses.replace(result, history_growth=growth)
                 value = history
             elif part is Refresh.BRANCHES:
                 value = tuple(job.repo.branches(job.known_branches))
@@ -381,36 +396,40 @@ def _load_part(repo: Repo, part: Refresh) -> object:
     raise ValueError(f"not a single part: {part!r}")
 
 
-def load_history(job: SessionJob, head: str | None) -> tuple[tuple[Commit, ...], bool | None]:
-    """The commits to show, and whether they reach the first commit (None: as they
-    were). ``head``: HEAD's sha, as the job read it (None before the first commit).
-    The module's docstring says how."""
+def load_history(job: SessionJob, head: str | None,
+                 ) -> tuple[tuple[Commit, ...], bool | None, HistoryGrowth | None]:
+    """The commits to show, whether they reach the first commit (None: as they
+    were), and how HEAD's move grew them if it only added commits on top. ``head``:
+    HEAD's sha, as the job read it (None before the first commit). The module's
+    docstring says how."""
     loaded, slot = job.loaded, job.history
+    growth: HistoryGrowth | None = None
 
     if head is None:
         slot.close()
-        return (), True  # no commits yet
+        return (), True, None  # no commits yet
 
     if job.reload_history:
-        return _reload(job, head)
+        return *_reload(job, head), None
 
     if loaded and head != loaded[0].sha:
         added = _added(job, loaded[0].sha, head)
 
         if added is None:
-            return _reload(job, head)
+            return *_reload(job, head), None
 
         reader = slot.fitting(job.repo, loaded[0].sha, job.history_order, len(loaded))
 
         if reader is not None:
             reader.moved(head, len(added))
 
+        growth = HistoryGrowth(loaded[0].sha, head, len(added))
         loaded = added + loaded
 
     if not loaded:
-        return _reload(job, head)
+        return *_reload(job, head), None
     if not job.more:
-        return loaded, None
+        return loaded, None, growth
 
     reader = (slot.fitting(job.repo, head, job.history_order, len(loaded))
               or slot.start(job.repo, head, job.history_order, skip=len(loaded)))
@@ -419,7 +438,7 @@ def load_history(job: SessionJob, head: str | None) -> tuple[tuple[Commit, ...],
     if complete:
         slot.close()
 
-    return loaded + tuple(page), complete
+    return loaded + tuple(page), complete, growth
 
 
 def _added(job: SessionJob, old: str, head: str) -> tuple[Commit, ...] | None:

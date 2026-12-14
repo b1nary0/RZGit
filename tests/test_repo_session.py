@@ -522,8 +522,11 @@ class JobAppliedTests(unittest.TestCase):
         self.session.commit("second")
         wait_idle(self.session)
         moved = Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY | Refresh.STATUS | Refresh.REFS
-        self.assertEqual(self.applied(), [moved, Refresh.COUNT])  # one per job: the commit's, the count's
-        self.assertEqual(self.rec.names().count("job_applied"), 2)
+        # The count grows with the history (RZG-171): its own job behind finds it made, so
+        # one job_applied names everything.
+        self.assertEqual(self.applied(), [moved | Refresh.COUNT])
+        self.assertEqual(self.rec.names().count("job_applied"), 1)
+        self.assertEqual(self.session.commit_count, 2)
 
     def test_a_failed_first_load_names_the_parts_it_left_empty(self):
         other = make_repo(Path(self._tmp.name) / "other")
@@ -875,6 +878,98 @@ class RefWalkTests(unittest.TestCase):
         # REF_PARTS loads HISTORY, so its count waits for the next job: the recount waits too.
         self.assertEqual(self.refresh(self.REFS, recount=True), ["count", "merged"])
         self.assertEqual(self.refresh(self.REFS), [])  # once
+
+    # ---- RZG-171: a HEAD move that only added commits grows the count, no walk ----
+
+    def test_commits_on_top_grow_the_count_without_a_walk(self):
+        commit_file(self.path, "a.txt", "2", "second")
+        self.assertNotIn("count", self.refresh(self.REFS))
+        self.assertEqual(self.session.commit_count, 2)
+
+        for n in range(3):  # several at once
+            commit_file(self.path, "a.txt", f"x{n}", f"more {n}")
+
+        self.assertNotIn("count", self.refresh(self.REFS))
+        self.assertEqual(self.session.commit_count, 5)
+        self.assertEqual(self.session.commit_count, Repo(self.path).commit_count())
+
+    def test_a_commit_after_a_recount_grows_the_count(self):
+        self.refresh(self.REFS, recount=True)
+        commit_file(self.path, "a.txt", "2", "second")
+        self.assertNotIn("count", self.refresh(self.REFS))
+        self.assertEqual(self.session.commit_count, 2)
+
+    def test_a_commit_with_a_recount_walks(self):
+        commit_file(self.path, "a.txt", "2", "second")
+        self.assertIn("count", self.refresh(self.REFS, recount=True))
+        self.assertEqual(self.session.commit_count, 2)
+
+    def test_a_reset_walks(self):
+        commit_file(self.path, "a.txt", "2", "second")
+        self.refresh(self.REFS)
+        git(self.path, "reset", "-q", "--hard", "HEAD~1")
+        self.assertIn("count", self.refresh(self.REFS))
+        self.assertEqual(self.session.commit_count, 1)
+
+    def test_a_count_made_elsewhere_never_grows(self):
+        """A count made at another commit than History's top (here, a reset reloaded
+        History without counting) isn't grown: it walks."""
+        commit_file(self.path, "a.txt", "2", "second")
+        self.refresh(self.REFS)
+        git(self.path, "reset", "-q", "--hard", "HEAD~1")
+        self.refresh(Refresh.HEAD | Refresh.HISTORY)  # no COUNT: still the old commit's 2
+        self.assertEqual(self.session.commit_count, 2)
+        commit_file(self.path, "a.txt", "3", "third")  # on top of History's new top
+        self.assertIn("count", self.refresh(self.REFS))
+        self.assertEqual(self.session.commit_count, 2)
+
+    def test_a_commit_while_a_recount_is_due_walks_without_growing(self):
+        """A recount that reloaded History but hasn't counted yet: the count it walks
+        replaces the old one; growing the old one would show a wrong count first."""
+        commit_file(self.path, "a.txt", "2", "second")
+        commit_file(self.path, "a.txt", "3", "third")
+        self.refresh(self.REFS)
+        self.assertEqual(self.session.commit_count, 3)
+        git(self.path, "replace", "--graft", "HEAD")  # third becomes a root: 1 commit
+        self.refresh(Refresh.HEAD | Refresh.HISTORY, recount=True)  # the count isn't read
+        commit_file(self.path, "a.txt", "4", "fourth")
+        counts = SignalRecorder(self.session, "commit_count_changed")
+        self.assertIn("count", self.refresh(self.REFS))
+        self.assertEqual(counts.values("commit_count_changed"), [2])  # fourth, grafted third
+
+    def test_reopening_counts_even_if_a_commit_grows_history_meanwhile(self):
+        """A forced count (just opened) walks: a commit on top during the first load
+        doesn't grow the count it had before."""
+        commit_file(self.path, "a.txt", "2", "second")
+        self.refresh(self.REFS)
+        release = threading.Event()
+        real = Repo.stashes
+
+        def stashes(repo, *args, **kwargs):  # the first load waits here, HEAD already read
+            release.wait(10)
+            return real(repo, *args, **kwargs)
+
+        self.walks.clear()
+
+        with mock.patch.object(Repo, "stashes", stashes):
+            self.session.open(self.path)
+            commit_file(self.path, "a.txt", "3", "third")
+            self.session.refresh(self.REFS)  # queued behind the first load
+            release.set()
+            wait_idle(self.session)
+
+        self.assertIn("count", self.walks)
+        self.assertEqual(self.session.commit_count, 3)
+
+    def test_a_merge_of_a_side_branch_walks(self):
+        git(self.path, "switch", "-q", "-c", "side")
+        commit_file(self.path, "b.txt", "1", "on side")
+        git(self.path, "switch", "-q", "main")
+        commit_file(self.path, "a.txt", "2", "on main")
+        self.refresh(self.REFS)
+        git(self.path, "merge", "-q", "--no-edit", "side")  # brings in a commit not on top
+        self.assertIn("count", self.refresh(self.REFS))
+        self.assertEqual(self.session.commit_count, 4)
 
     def test_a_reopened_repository_counts_again(self):
         self.walks.clear()

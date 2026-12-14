@@ -13,7 +13,14 @@ from rzgit.core.diff_request import DiffRequest
 from rzgit.core.git_commands import CommandKind, GitCommand
 from rzgit.core.refresh import Refresh
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.core.session_job import ReaderSlot, SessionJob, TargetReads, failed_job, run_job
+from rzgit.core.session_job import (
+    HistoryGrowth,
+    ReaderSlot,
+    SessionJob,
+    TargetReads,
+    failed_job,
+    run_job,
+)
 from rzgit.git.git_models import HistoryOrder
 from rzgit.git import repo as repo_module
 from rzgit.git.repo import GitError, Repo
@@ -166,6 +173,24 @@ class ExactHistoryTests(_JobTestCase):
 
     def test_a_commit_on_top_prepends(self):
         self.check_move(lambda: (self.commit("n1"), self.commit("n2")), prepends=True)
+
+    def test_a_prepend_reports_its_growth_for_the_count_with_or_without_a_page(self):
+        """RZG-171: the count grows by what History prepended, also when the job loads a
+        page too; a reload reports none."""
+        for more in (False, True):
+            with self.subTest(more=more):
+                loaded = self.loaded(HistoryOrder.DATE, pages=1)
+                self.commit(f"g1 {more}")
+                self.commit(f"g2 {more}")
+                head = git(self.path, "rev-parse", "HEAD").strip()
+                parts = NOTHING if more else Refresh.HISTORY
+                result = self.run_(parts, loaded=loaded, more=more)
+                self.assertEqual(result.history_growth, HistoryGrowth(loaded[0].sha, head, 2))
+                git(self.path, "reset", "-q", "--hard", loaded[1].sha)
+                result = self.run_(Refresh.HISTORY, loaded=loaded)
+                self.assertIsNone(result.history_growth)  # below loaded[0]: a reload
+                git(self.path, "reset", "-q", "--hard", loaded[0].sha)
+                self.slot.close()
 
     def test_a_fast_forward_onto_a_merge_of_new_commits_prepends(self):
         def move():  # main: t0 and n0 forked from HEAD and merged; then a fast-forward
