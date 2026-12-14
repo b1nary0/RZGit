@@ -5,10 +5,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QEnterEvent, QFontMetrics, QHoverEvent, QKeySequence, QShortcut
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import (QColor, QEnterEvent, QFontMetrics, QHelpEvent, QHoverEvent, QKeySequence,
+                           QShortcut)
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
+from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QToolTip
 
 from rzgit.core.commit_graph import CommitGraph
 from rzgit.ui.panels.history_model import (AUTHOR_COLUMN, COLUMNS, DATE_COLUMN, GRAPH_COLUMN,
@@ -17,7 +18,7 @@ from rzgit.ui.app_actions import OPEN_WINDOW_TEXT
 from rzgit.ui.panels.history_panel import HistoryPanel
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.widgets.column_header import ColumnHeader
-from tests.support import (SignalRecorder, commit_file, drag_column_edge, git, make_branched_repo,
+from tests.support import (SignalRecorder, commit_file, dated, drag_column_edge, git, make_branched_repo,
                            make_panel_context, make_repo, qt_app, wait_idle)
 
 ROLE = Qt.ItemDataRole
@@ -527,7 +528,8 @@ class HistoryStripesAndPinnedRowTests(unittest.TestCase):
                                             QPointF(-1, -1)))
         self.assertEqual(self.view.hover_row, 0)
         y = self.pinned.height() + self.view.rowHeight(1) // 2
-        self.view.viewportEvent(QHoverEvent(QEvent.Type.HoverMove, QPointF(5, y), QPointF(5, y),
+        x = self.view.columnViewportPosition(SUBJECT_COLUMN) + 5  # off main's line label (RZG-82)
+        self.view.viewportEvent(QHoverEvent(QEvent.Type.HoverMove, QPointF(x, y), QPointF(x, y),
                                             QPointF(-1, -1)))
         self.assertEqual(self.view.hover_row, 6)
 
@@ -1030,6 +1032,208 @@ class HistoryRefLabelTests(unittest.TestCase):
         image = self.image()
         x = int(rect.left() + self.panel.graph_painter.node_x(self.model.graph_row(3).lane))
         self.assertEqual(image.pixelColor(x, rect.center().y()).name(), self.dot_colour(3))
+
+
+class HistoryLineLabelTests(unittest.TestCase):
+    """A line's label at the top of the graph while its tip is scrolled above
+    (RZG-82). The repo: ``a``; ``s1``..``s20`` on side; ``m1``..``m20`` on main;
+    then side merged into main. Rows: 1 the merge (main), 2-21 m20..m1, 22-41
+    s20..s1 (side, in lane 1, its tip at row 22), 42 ``a``."""
+
+    MAIN, SIDE = 1, 22
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = repo = make_repo(Path(self._tmp.name) / "repo")
+        minute = iter(range(1, 60))
+
+        def commit(name):
+            (repo / f"{name}.txt").write_text(name)
+            git(repo, "add", f"{name}.txt")
+            git(repo, "commit", "-q", "-m", name,
+                env=dated(f"2026-01-01T00:{next(minute):02}:00Z"))
+
+        commit("a")
+        git(repo, "switch", "-q", "-c", "side")
+
+        for i in range(1, 21):
+            commit(f"s{i}")
+
+        git(repo, "switch", "-q", "main")
+
+        for i in range(1, 21):
+            commit(f"m{i}")
+
+        git(repo, "merge", "-q", "--no-ff", "-m", "merge", "side",
+            env=dated(f"2026-01-01T00:{next(minute):02}:00Z"))
+        self.ctx = make_panel_context(self)
+        self.addCleanup(self.ctx.session.shutdown)
+        self.panel = HistoryPanel(self.ctx)
+        self.addCleanup(self.panel.deleteLater)
+        self.view, self.model = self.panel.item_view, self.panel.model
+        self.labels = self.view.line_labels
+        self.panel.resize(700, 300)
+        self.panel.show()
+        QTest.qWaitForWindowExposed(self.panel)
+        self.ctx.session.open(self.repo)
+        wait_idle(self.ctx.session)
+        self.app.processEvents()
+        self.assertEqual(self.model.commit_at(self.SIDE).subject, "s20")
+        self.assertEqual(self.model.graph_row(self.SIDE).lane, 1)
+
+    def scroll_to(self, top):
+        """Scroll so ``top`` is the first row below the pinned one."""
+        self.view.verticalScrollBar().setValue(top - 1)
+        self.app.processEvents()
+        self.assertEqual(self.view.top_row(), top)
+
+    def shown(self):
+        """Each label at the top: (its tip's row, its first ref's name)."""
+        if not self.labels.isVisible():
+            return []
+
+        return [(tip, labels[0].text) for _room, _centre, _box, tip, labels, _c in self.labels._shown]
+
+    def box(self, tip):
+        return next(box for _room, _centre, box, t, *_rest in self.labels._shown if t == tip)
+
+    def test_none_at_the_top(self):
+        self.assertEqual(self.shown(), [])
+
+    def widen(self):
+        self.view.horizontalHeader().resizeSection(GRAPH_COLUMN, 200)
+        self.app.processEvents()
+
+    def test_each_line_whose_tip_is_above_is_labelled(self):
+        self.widen()
+        self.scroll_to(30)
+        self.assertEqual(self.shown(), [(self.MAIN, "main"), (self.SIDE, "side")])
+        geometry = self.labels.geometry()
+        self.assertIs(self.labels.parent(), self.view.viewport())
+        self.assertEqual(geometry.top(), self.view.pinned.height())  # below the pinned row
+        self.assertEqual(geometry.left(), self.view.columnViewportPosition(GRAPH_COLUMN))
+        graph, main, side = self.panel.graph_painter, self.box(self.MAIN), self.box(self.SIDE)
+        self.assertLessEqual(abs(main.center().x() - graph.node_x(0)), 1)  # over its lane
+        self.assertGreater(side.left(), main.right())  # after it
+
+    def test_a_label_with_no_room_to_be_whole_is_left_out(self):
+        self.scroll_to(30)  # the column fits each commit's own label, not both side by side
+        self.assertEqual(self.shown(), [(self.MAIN, "main")])
+        refs = self.panel.ref_painter
+        self.assertEqual(self.box(self.MAIN).width(), refs.pill_width(self.model.ref_labels(1)[0]))
+
+    def test_hidden_when_none_fits(self):
+        self.view.horizontalHeader().resizeSection(GRAPH_COLUMN, 30)
+        self.app.processEvents()
+        self.scroll_to(30)
+        self.assertFalse(self.labels.isVisible())  # not shown with no mask: over the whole cell
+
+    def test_over_a_label_no_row_is_hovered(self):
+        self.widen()
+        self.scroll_to(30)
+        at = QPointF(self.labels.geometry().topLeft() + self.box(self.SIDE).center())
+        self.view.viewportEvent(QHoverEvent(QEvent.Type.HoverMove, at, at, QPointF(-1, -1)))
+        self.assertEqual(self.view.hover_row, -1)
+        beside = at + QPointF(self.box(self.SIDE).width(), 0)
+        self.view.viewportEvent(QHoverEvent(QEvent.Type.HoverMove, beside, beside, QPointF(-1, -1)))
+        self.assertEqual(self.view.hover_row, 30)  # the top row, under the gap
+        local = QPointF(self.box(self.SIDE).center())
+        QCoreApplication.sendEvent(self.labels, QEnterEvent(local, local, self.labels.mapToGlobal(local)))
+        self.assertEqual(self.view.hover_row, -1)
+
+    def test_a_line_whose_tip_is_below_has_none(self):
+        self.widen()
+        self.scroll_to(10)  # the merge's line to side passes, its tip far below
+        self.assertEqual(self.shown(), [(self.MAIN, "main")])
+        self.assertEqual(self.model.line_tip(1, 10), self.SIDE)
+        self.assertEqual(self.model.line_tip(5, 10), -1)  # no such lane
+
+    def test_none_while_filtered(self):
+        self.widen()
+        self.scroll_to(30)
+        self.model.set_filter(tuple(self.ctx.session.history[:40]))
+        self.assertEqual(self.model.line_tip(0, 30), -1)
+        self.app.processEvents()
+        self.assertEqual(self.shown(), [])
+
+    def test_a_label_left_of_the_top_row_s_own_one_stops_at_it(self):
+        git(self.repo, "branch", "-m", "side", "x")  # a short label: lane 0 is left of it
+        self.ctx.session.refresh()
+        wait_idle(self.ctx.session)
+        self.app.processEvents()
+        self.widen()
+        self.scroll_to(self.SIDE)
+        rect = self.view.visualRect(self.model.index(self.SIDE, GRAPH_COLUMN))
+        own = self.panel.ref_painter.layout(self.model.ref_labels(self.SIDE), rect.width(),
+                                            self.panel.graph_painter.node_x(1))
+        self.assertLess(self.panel.graph_painter.node_x(0), own[0].x)
+        self.assertEqual(self.shown(), [])  # main's label has no room before it
+
+    def test_the_pills_have_the_top_row_s_stripe(self):
+        self.widen()
+
+        for top in (30, 31):
+            self.scroll_to(top)
+
+            with mock.patch.object(self.view.refs, "paint") as paint:
+                self.labels.repaint()
+
+            self.assertEqual({call.args[5] for call in paint.call_args_list},
+                             {self.model.striped(top)})
+
+    def test_the_top_row_s_own_label_is_kept_clear(self):
+        self.widen()
+        self.scroll_to(self.SIDE)  # s20 has side's label itself
+        self.assertEqual(self.shown(), [(self.MAIN, "main")])
+        rect = self.view.visualRect(self.model.index(self.SIDE, GRAPH_COLUMN))
+        own = self.panel.ref_painter.layout(self.model.ref_labels(self.SIDE), rect.width(),
+                                            self.panel.graph_painter.node_x(1))
+        own_box = QRect(own[0].x, 0, own[-1].x + own[-1].width - own[0].x, rect.height())
+        self.assertFalse(self.box(self.MAIN).intersects(own_box))
+
+    def test_rows_take_the_mouse_beside_the_labels(self):
+        self.widen()
+        self.scroll_to(30)
+        viewport, left = self.view.viewport(), self.labels.geometry().topLeft()
+        inside = left + self.box(self.SIDE).center()
+        self.assertIs(viewport.childAt(inside), self.labels)
+        beside = left + QPoint(self.box(self.SIDE).right() + 3, self.box(self.SIDE).center().y())
+        self.assertIsNot(viewport.childAt(beside), self.labels)
+
+    def test_a_click_selects_the_tip_and_scrolls_to_it(self):
+        self.widen()
+        self.scroll_to(30)
+        QTest.mouseClick(self.labels, Qt.MouseButton.LeftButton, pos=self.box(self.SIDE).center())
+        self.app.processEvents()
+        self.assertEqual(self.ctx.selection.commit.subject, "s20")
+        self.assertEqual(self.view.currentIndex().row(), self.SIDE)
+        self.assertEqual(self.view.top_row(), self.SIDE)  # scrolled up to it
+        self.assertEqual(self.shown(), [(self.MAIN, "main")])  # its own label shows now
+
+    def test_its_tooltip_names_the_tip_s_refs(self):
+        git(self.repo, "tag", "v1", "side")
+        self.ctx.session.refresh()
+        wait_idle(self.ctx.session)
+        self.app.processEvents()
+        self.widen()
+        self.scroll_to(30)
+        point = self.box(self.SIDE).center()
+        event = QHelpEvent(QEvent.Type.ToolTip, point, self.labels.mapToGlobal(point))
+        QCoreApplication.sendEvent(self.labels, event)
+        self.assertEqual(QToolTip.text(), "side\nv1")
+
+    def test_none_without_the_graph(self):
+        self.view.horizontalHeader().set_column_shown("Graph", False)
+        self.scroll_to(30)
+        self.assertEqual(self.shown(), [])
+        self.view.horizontalHeader().set_column_shown("Graph", True)
+        self.scroll_to(31)
+        self.assertEqual(len(self.shown()), 1)
 
 
 class HistoryGraphFitTests(unittest.TestCase):

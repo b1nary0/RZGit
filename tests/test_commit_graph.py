@@ -23,6 +23,43 @@ def rows(graph: CommitGraph) -> list[GraphRow]:
     return [graph.row(i) for i in range(len(graph))]
 
 
+def tips(graph: CommitGraph) -> list[dict[int, int]]:
+    """Each row's ``line_tip`` for each lane passing its top."""
+    return [{lane: graph.line_tip(lane, i) for lane, _b, _c in row.upper}
+            for i, row in enumerate(rows(graph))]
+
+
+def walked_tip(graph: CommitGraph, lane: int, index: int) -> int:
+    """``line_tip`` the slow way: up from ``index`` along what feeds ``lane`` below
+    each row to where its line began, then (a merge's line) down to its first dot."""
+    r = index - 1
+
+    while True:
+        row = graph.row(r)
+        upper = {a for a, _b, _c in row.upper}
+
+        if row.lane == lane:
+            continues = bool(row.lower) and row.lower[0][:2] == (lane, lane)
+
+            if not continues:
+                break  # its first parent went elsewhere: a merge's line opened the lane
+            if lane not in upper:
+                return r  # a branch tip
+        elif (lane, lane) not in {line[:2] for line in row.lower}:
+            break  # the line comes from this row's dot: a merge's
+
+        r -= 1
+
+    while True:  # a merge's line: down to the dot it reaches
+        r += 1
+        row = graph.row(r)
+
+        if row.lane == lane:
+            return r
+        if (lane, lane) not in {line[:2] for line in row.lower}:
+            return -1  # it joined another lane first: no dot of its own
+
+
 class CommitGraphTests(unittest.TestCase):
     def test_a_straight_history_is_one_lane(self):
         graph = CommitGraph(commits("c:b b:a a:"))
@@ -49,6 +86,32 @@ class CommitGraphTests(unittest.TestCase):
         self.assertEqual(a.upper, ((0, 0, m.color),))
         self.assertEqual(m.width, 2)
         self.assertEqual(a.width, 1)
+
+    def test_a_line_s_tip_is_where_it_began(self):
+        """RZG-82: a branch tip, or what a merge's line comes down to; then -1 for a
+        line whose first dot isn't worked out yet."""
+        graph = CommitGraph(commits("m:b,x b:a x:a a:"))
+        self.assertEqual(graph.line_tip(1, 2), -1)  # x's row isn't worked out yet
+        self.assertEqual(graph.line_tip(0, 1), -1)  # nor anything
+        graph.row(0)
+        self.assertEqual(graph.line_tip(0, 1), 0)  # m: the tip of lane 0
+        self.assertEqual(graph.line_tip(1, 2), -1)  # m's merge line: x not reached yet
+        rows(graph)
+        self.assertEqual(graph.line_tip(1, 2), 2)  # x itself
+        self.assertEqual(graph.line_tip(1, 3), 2)
+        self.assertEqual(graph.line_tip(0, 3), 0)
+        self.assertEqual(graph.line_tip(5, 3), -1)  # no such lane
+
+    def test_tips_match_a_walk_in_any_history(self):
+        rng = random.Random(82)
+
+        for trial in range(100):
+            graph = CommitGraph(random_history(rng, rng.randint(2, 60)))
+
+            with self.subTest(trial=trial):
+                for i, row in enumerate(rows(graph)):
+                    for lane, _b, _c in row.upper:
+                        self.assertEqual(graph.line_tip(lane, i), walked_tip(graph, lane, i))
 
     def test_a_lane_right_of_a_fork_joins_the_left_one(self):
         # Tips t (lane 0) and u (lane 1) share the parent p.
@@ -219,6 +282,7 @@ class PrependTests(unittest.TestCase):
         fresh = CommitGraph(history)
         self.assertEqual(rows(graph), rows(fresh))
         self.assertEqual(graph.widest, fresh.widest)
+        self.assertEqual(tips(graph), tips(fresh))  # the lines' tips too (RZG-82)
 
     def test_new_commits_on_a_straight_line_keep_the_old_rows(self):
         history = commits("e:d d:c c:b b:a a:")

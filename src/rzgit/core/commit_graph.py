@@ -19,6 +19,10 @@ Rows are worked out when first asked for, or ahead of that a slice at a time
 rows already shown never change. The graph keeps the widest row built so far
 (``widest``), so nothing walks the rows to size the column (RZG-153).
 
+Each lane's lines are kept as they're worked out (RZG-82): the row each began at
+and its first dot's, so ``line_tip`` finds the tip of a line passing a row with a
+bisect, without walking up to it.
+
 Commits put before the first (a HEAD move that only added commits, RZG-138) give a
 new graph (``prepend``). The first commit's row changes, since a lane now comes
 into it from above; the rows below it are kept when the lanes after it are as
@@ -29,6 +33,7 @@ again, lazily as ever.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
@@ -79,6 +84,11 @@ class CommitGraph:
         # rows repeats the same line and, while no lane changes, the same tuple.
         self._shared: dict[object, object] = {}
         self._after_first: tuple[object, ...] | None = None  # the lanes after row 0
+        # Each lane's lines, in order (RZG-82): the row each began at, and the row of
+        # its first dot (a branch tip, or what a merge's line comes down to; -1: not
+        # worked out yet).
+        self._starts: list[list[int]] = []
+        self._tips: list[list[int]] = []
 
     def __len__(self) -> int:
         return len(self._commits)
@@ -100,6 +110,16 @@ class CommitGraph:
             return CommitGraph(graph._commits, self._colors)
 
         graph._rows.extend(self._rows[1:])
+        added = len(commits)
+
+        for lane, (starts, tips) in enumerate(zip(self._starts, self._tips, strict=True)):
+            for start, tip in zip(starts, tips, strict=True):
+                if start == 0:  # began at the old first row, worked out again above
+                    if tip > 0:
+                        graph._reached(lane, tip + added)
+                else:
+                    graph._begin(lane, start + added, tip + added if tip >= 0 else -1)
+
         graph._lanes, graph._lane_colors = list(self._lanes), list(self._lane_colors)
         graph._next_color = self._next_color
         graph._widest = max(graph._widest, self._widest)
@@ -133,6 +153,16 @@ class CommitGraph:
         self._widest = widest
         return end == len(commits)
 
+    def line_tip(self, lane: int, index: int) -> int:
+        """The row of the first dot of the line in ``lane`` at the top of row
+        ``index`` (a line that began above it): its branch tip, or what a merge's line
+        comes down to. -1: none, or not worked out yet."""
+        if not 0 <= lane < len(self._starts):
+            return -1
+
+        i = bisect_left(self._starts[lane], index) - 1
+        return self._tips[lane][i] if i >= 0 else -1
+
     @property
     def rows_built(self) -> int:
         """How many rows have been worked out so far."""
@@ -156,6 +186,7 @@ class CommitGraph:
 
     def _step(self, commit: Commit) -> GraphRow:
         lanes, colors = self._lanes, self._lane_colors
+        index = len(self._rows)
         lane = self._waiting_for(commit.sha)
         # Lines only change lane in a bottom half: the top half is straight down.
         upper = tuple((i, i, colors[i]) for i, s in enumerate(lanes) if s is not None)
@@ -163,6 +194,9 @@ class CommitGraph:
         if lane < 0:  # a branch tip
             lane = self._free_lane()
             colors[lane] = self._new_color(lane)
+            self._begin(lane, index, index)
+        else:
+            self._reached(lane, index)
 
         color = colors[lane]
         lanes[lane] = None
@@ -193,6 +227,7 @@ class CommitGraph:
                 lanes[target] = parent
                 colors[target] = self._new_color(target)
                 done.add(target)
+                self._begin(target, index, -1)
 
             lower.append((lane, target, colors[target]))
 
@@ -205,6 +240,22 @@ class CommitGraph:
 
         return GraphRow(lane=lane, color=color, upper=self._drawn(upper),
                         lower=self._drawn(lower), width=_span(lane, upper, lower))
+
+    def _begin(self, lane: int, index: int, tip: int) -> None:
+        """A line begins in ``lane`` at row ``index``; ``tip``: its first dot's row."""
+        while len(self._starts) <= lane:
+            self._starts.append([])
+            self._tips.append([])
+
+        self._starts[lane].append(index)
+        self._tips[lane].append(tip)
+
+    def _reached(self, lane: int, index: int) -> None:
+        """Row ``index`` has a dot in ``lane``: the first, if its line has none yet."""
+        tips = self._tips[lane] if lane < len(self._tips) else []
+
+        if tips and tips[-1] < 0:
+            tips[-1] = index
 
     def _drawn(self, lines: Iterable[Line]) -> tuple[Line, ...]:
         """The lines that are drawn (a lane below the cap), each shared, as a shared

@@ -214,6 +214,15 @@ class HistoryModel(QAbstractTableModel):
         row -= self._offset
         return self._graph.row(row) if 0 <= row < len(self._commits) else None
 
+    def line_tip(self, lane: int, row: int) -> int:
+        """The row of the tip of the graph's line in ``lane`` at the top of ``row``
+        (``CommitGraph.line_tip``); -1 for none and while filtered."""
+        if self._filter is not None:
+            return -1
+
+        tip = self._graph.line_tip(lane, row - self._offset)
+        return tip + self._offset if tip >= 0 else -1
+
     def set_labels(self, labels: dict[str, tuple[RefLabel, ...]]) -> bool:
         """Each commit's ref labels, by sha; repaints only the Graph column.
         Returns whether they changed."""

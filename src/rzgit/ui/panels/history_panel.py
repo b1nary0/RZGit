@@ -158,6 +158,7 @@ class HistoryPanel(Panel):
             shortcut.activated.connect(slot)
 
         self._view.selectionModel().currentChanged.connect(self._sync_selection)
+        self._view.tip_clicked.connect(self._go_to)  # a line's label at the top (RZG-82)
         # Open in New Window (RZG-84): double-click, Enter, or the right-click menu.
         self._view.doubleClicked.connect(lambda index: self._open(self._model.commit_at(index.row())))
 

@@ -218,6 +218,13 @@ HEAD, newest first. Its columns are **Graph**, **Subject**, **Author**, **Date**
   "+N" count for the rest. Hover over the label to see all of them. A local branch and its
   remote branch on the same commit share one label, such as "main ⇄ origin". The current
   branch's label is in bold. To hide the labels, hide the Graph column.
+- **Line labels.** When you scroll past the commit where a line of the graph begins,
+  that commit's label stays at the top of its line, so you can still see which branch
+  you are looking at. This is the first row below Uncommitted changes. Only lines that
+  begin at a commit with a ref label get one; a merged branch's line is labelled only
+  if its branch still points at its last commit. Click a line label to select that
+  commit and scroll up to it. Hover over it to see all its names. A line label that
+  doesn't fit beside the others is left out; widen the Graph column to see it.
 - **The Graph column's width** fits the widest graph and label among the loaded commits,
   so it doesn't change while you scroll. It widens or narrows as branches and tags come
   and go. Once you resize it yourself, your width is kept; double-click its edge or

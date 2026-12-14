@@ -9,9 +9,9 @@ from __future__ import annotations
 import re
 
 from PySide6.QtCore import (QAbstractItemModel, QEvent, QModelIndex, QObject, QPersistentModelIndex,
-                            QRect, QSize, Qt)
+                            QPoint, QRect, QSize, Qt, Signal)
 from PySide6.QtGui import (QBrush, QColor, QEnterEvent, QFontMetrics, QHoverEvent, QKeyEvent,
-                           QMouseEvent, QPainter, QPaintEvent, QPalette)
+                           QHelpEvent, QMouseEvent, QPainter, QPaintEvent, QPalette, QRegion)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -19,9 +19,11 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTableView,
+    QToolTip,
     QWidget,
 )
 
+from rzgit.core.ref_labels import RefLabel
 from rzgit.ui.panels.back_to_top_button import BackToTopButton
 from rzgit.ui.panels.graph_painter import GraphPainter
 from rzgit.ui.panels.history_model import AUTHOR_COLUMN, GRAPH_COLUMN, SUBJECT_COLUMN, HistoryModel
@@ -39,7 +41,11 @@ class HistoryView(QTableView):
     While it's scrolled, row 0 (Uncommitted changes) is pinned: ``_PinnedRow``
     draws it over the top of the rows, which pass under it (spec §5.4). Scrolled
     well down, ``back_to_top`` floats below it; its owner tells it the new commits.
+    Below the pinned row, ``_LineLabels`` names each line whose tip is above the
+    view (RZG-82); a click on one is ``tip_clicked``.
     """
+
+    tip_clicked = Signal(int)  # a line label at the top: its tip's row (RZG-82)
 
     def __init__(self, graph: GraphPainter, refs: RefLabelPainter) -> None:
         super().__init__()
@@ -49,9 +55,11 @@ class HistoryView(QTableView):
         self.find_match = QColor()  # the filter's highlight fill and its text (RZG-88)
         self.find_text = QColor()
         self.pinned = _PinnedRow(self)
+        self.line_labels = _LineLabels(self)
         self.back_to_top = BackToTopButton(self.viewport())
         self.back_to_top.clicked.connect(self.scrollToTop)  # a jump; the selection stays
         self.back_to_top.installEventFilter(self)
+        self.line_labels.installEventFilter(self)
         self.setShowGrid(False)
         self.setWordWrap(False)
         self.setTabKeyNavigation(False)
@@ -108,6 +116,7 @@ class HistoryView(QTableView):
             self.pinned.update()
 
         self.pinned.setVisible(active)
+        self.line_labels.place()
         self.place_back_to_top()
 
     # ---- back to top -----------------------------------------------------
@@ -139,8 +148,8 @@ class HistoryView(QTableView):
         button.set_wanted(wanted)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if watched is self.back_to_top and event.type() == QEvent.Type.Enter:
-            self._set_hover_row(-1)  # over the button, no row is hovered
+        if watched in (self.back_to_top, self.line_labels) and event.type() == QEvent.Type.Enter:
+            self._set_hover_row(-1)  # over the button or a line's label, no row is hovered
 
         return super().eventFilter(watched, event)
 
@@ -196,11 +205,12 @@ class HistoryView(QTableView):
 
         if kind in (QEvent.Type.HoverEnter, QEvent.Type.HoverMove):
             assert isinstance(event, QHoverEvent)
-            y = int(event.position().y())
+            x, y = int(event.position().x()), int(event.position().y())
             under_pin = self.pinned.isVisible() and y < self.pinned.height()
-            button = self.back_to_top
+            button, labels = self.back_to_top, self.line_labels
 
-            if button.isVisible() and button.geometry().contains(int(event.position().x()), y):
+            if ((button.isVisible() and button.geometry().contains(x, y))
+                    or (labels.isVisible() and labels.mask().contains(QPoint(x, y) - labels.pos()))):
                 self._set_hover_row(-1)
             else:
                 self._set_hover_row(0 if under_pin else self.rowAt(y))
@@ -288,6 +298,135 @@ class _PinnedRow(QWidget):
             self._view._set_hover_row(-1)
 
         super().leaveEvent(event)
+
+
+class _LineLabels(QWidget):
+    """The label of each line in the graph whose tip has scrolled above the view,
+    at the top of its lane below the pinned row (RZG-82): only tips with a ref, in
+    the ref labels' style (``RefLabelPainter``), left to right in lane order, each
+    after the last and clear of the top row's own label (none in its dot's lane);
+    one with no room to be drawn whole is left out.
+    Only the lanes passing the top row are looked at, each tip found by
+    ``HistoryModel.line_tip``. The widget is masked to its pills, so the rows under
+    the rest take the mouse; a click on a pill reports its tip's row, and its
+    tooltip names all the tip's refs."""
+
+    def __init__(self, view: HistoryView):
+        super().__init__(view.viewport())
+        self._view = view
+        # Each label: its rect (the room it was laid out in), its centre in that
+        # room, its pills' box, its tip's row, its labels and lane colour.
+        self._shown: list[tuple[QRect, float, QRect, int, tuple[RefLabel, ...], int]] = []
+        self._striped = False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.hide()
+
+    def _lines(self) -> tuple[list[tuple[int, int, int, tuple[RefLabel, ...]]], int, int]:
+        """Each lane at the top row with a line whose tip is above, and has refs:
+        (lane, colour, the tip's row, its labels); and where the top row's own
+        label is, from its left edge to its right (both 0 for none)."""
+        view, model = self._view, self._view.model()
+
+        if not isinstance(model, HistoryModel) or model.filtered:
+            return [], 0, 0
+
+        row = view.top_row()
+        graph_row = model.graph_row(row) if row >= 0 else None
+
+        if graph_row is None:  # at the top: Uncommitted changes
+            return [], 0, 0
+
+        own = view.refs.layout(model.ref_labels(row), view.columnWidth(GRAPH_COLUMN),
+                               view.graph.node_x(graph_row.lane))
+        lines = []
+
+        for lane, _bottom, color in graph_row.upper:  # straight down; drawn lanes only
+            if own and lane == graph_row.lane:
+                continue
+
+            tip = model.line_tip(lane, row)
+
+            if 0 <= tip < row and (labels := model.ref_labels(tip)):
+                lines.append((lane, color, tip, labels))
+
+        self._striped = model.striped(row)
+        return lines, own[0].x if own else 0, own[-1].x + own[-1].width if own else 0
+
+    def place(self) -> None:
+        """Lay the labels out for where the view is now, and show them over it."""
+        view = self._view
+        view.refs.set_font(view.font())
+        lines, own_left, own_right = self._lines()
+        self._shown = []
+        refs, graph = view.refs, view.graph
+        width, height = view.columnWidth(GRAPH_COLUMN), view.rowHeight(0)
+        left = 0  # where the next label may start
+
+        for lane, color, tip, labels in lines:
+            if graph.node_x(lane) >= own_left:  # right of the top row's own label
+                left = max(left, own_right)
+                end = width
+            else:
+                end = own_left  # up to it
+
+            room = QRect(left, 0, end - left, height)
+            centre = graph.node_x(lane) - left
+            pills = refs.layout(labels, room.width(), centre)
+
+            if pills[0].width < refs.pill_width(labels[0]):
+                continue  # no room for it whole: a shortened name would be lost
+
+            right = left + pills[-1].x + pills[-1].width
+            box = QRect(left + pills[0].x, 0, right - left - pills[0].x, height)
+            self._shown.append((room, centre, box, tip, labels, color))
+            left = right
+
+        if not self._shown:  # an empty mask would be none: the whole cell
+            self.hide()
+            return
+
+        top = view.pinned.height() if view.pinned_active() else 0
+        self.setGeometry(view.columnViewportPosition(GRAPH_COLUMN), top, width, height)
+        mask = QRegion()
+
+        for _room, _centre, box, *_rest in self._shown:
+            mask = mask.united(QRegion(box))
+
+        self.setMask(mask)
+        self.raise_()
+        self.show()
+        self.update()
+
+    def paintEvent(self, _event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        refs = self._view.refs
+
+        for room, centre, _box, _tip, labels, color in self._shown:
+            refs.paint(painter, room, labels, color, centre, self._striped)
+
+        painter.end()
+
+    def event(self, event: QEvent) -> bool:
+        if isinstance(event, QHelpEvent) and event.type() == QEvent.Type.ToolTip:
+            point = event.pos()
+
+            for _room, _centre, box, _tip, labels, _color in self._shown:
+                if box.contains(point):
+                    QToolTip.showText(event.globalPos(), "\n".join(lb.text for lb in labels), self)
+                    return True
+
+        return super().event(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            point = event.position().toPoint()
+
+            for _room, _centre, box, tip, *_rest in self._shown:
+                if box.contains(point):
+                    self._view.tip_clicked.emit(tip)
+                    break
+
+        event.accept()
 
 
 _CELL_STATES = QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_HasFocus

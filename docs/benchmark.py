@@ -1233,6 +1233,70 @@ def m26_gc(ctx: Context) -> list[Row]:
                 verdict(check_ms, 50, 10), numbers)]
 
 
+@measurement("27", "RZG-82", "History's line labels per scroll step at 100k loaded, 8 lanes")
+def m27_line_labels(ctx: Context) -> list[Row]:
+    repo = copy_repo(ctx.repos / "R1g", ctx.scratch / "m27")
+    total = int(git(repo, "rev-list", "--count", "HEAD"))
+    tree, head = git(repo, "rev-parse", "HEAD^{tree}").strip(), git(repo, "rev-parse", "HEAD").strip()
+
+    def commit(tree: str, parents: list[str], minute: int, message: str) -> str:
+        date = f"2030-01-01T00:{minute:02}:00Z"
+        args = [a for p in parents for a in ("-p", p)]
+        return subprocess.run(["git", "-C", str(repo), "commit-tree", tree, *args, "-m", message],
+                              check=True, capture_output=True, text=True,
+                              env={**os.environ, "GIT_AUTHOR_DATE": date,
+                                   "GIT_COMMITTER_DATE": date}).stdout.strip()
+
+    sides = []
+
+    for k in range(1, 8):  # side branches forked deep down, each with its branch
+        fork = git(repo, "rev-parse", f"HEAD~{total * (8 + k) // 16}").strip()
+        sides.append(commit(f"{fork}^{{tree}}", [fork], k, f"side {k}"))
+        git(repo, "update-ref", f"refs/heads/side-{k}", sides[-1])
+
+    for k, side in enumerate(sides, 1):  # merged at the top: 8 lanes down to the forks
+        head = commit(tree, [head, side], 10 + k, f"merge side {k}")
+
+    git(repo, "update-ref", "refs/heads/main", head)
+
+    with ctx.app("m27-app") as app:
+        window = app.open(repo)
+        session = window.session
+
+        while not session.history_complete:
+            session.load_more_history()
+            app.settle(window)
+
+        loaded = len(session.history)
+        view = app.panel(window, "history")._view
+        view.horizontalHeader().resizeSection(0, 800)  # the graph column: room for every label
+        pump(0.2)
+        labels = getattr(view, "line_labels", None)  # none before RZG-82
+        bar, rng = view.verticalScrollBar(), random.Random(27)
+        top = loaded // 2  # above the forks
+        steps, places, shown = [], [], 0
+
+        for _ in range(300):
+            start = time.perf_counter()
+            bar.setValue(rng.randrange(1, top))
+            view.viewport().repaint()
+            steps.append(time.perf_counter() - start)
+
+            if labels is not None:
+                start = time.perf_counter()
+                labels.place()
+                places.append(time.perf_counter() - start)
+                shown = max(shown, len(labels._shown))
+
+    step_ms, place_ms = median_ms(steps), median_ms(places)
+    worst = ms(max(places)) if places else 0.0
+    numbers = {"loaded": loaded, "step_ms": step_ms, "place_ms": place_ms,
+               "place_max_ms": worst, "labels": shown}
+    return [Row("27", "RZG-82", f"a scroll step with its repaint at {loaded:,} loaded: median; "
+                "the line labels' layout: median / max, labels shown",
+                f"{step_ms} ms; {place_ms} / {worst} ms, {shown}", verdict(worst, 4, 1), numbers)]
+
+
 @measurement("33", "RZG-168", "a new History search while the old one's git still sorts")
 def m33_search_stop(ctx: Context) -> list[Row]:
     from rzgit.core.history_search import HistoryFilter
