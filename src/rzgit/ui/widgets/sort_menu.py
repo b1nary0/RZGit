@@ -3,7 +3,7 @@
 The options of the panel's ``SortOptions`` as radio items, a separator, then
 Reversed. A panel with groupings also has ``group_menu``: None, then its
 groupings. The panel puts ``header_actions()`` in its header actions and
-renders with ``apply`` (or ``grouped``) whenever ``order_changed`` is emitted.
+renders with ``arrange`` whenever ``order_changed`` is emitted.
 The order is read from ``SortPrefs`` when the menu is made and saved there on
 each change. ``attach`` makes a ``ColumnHeader``'s labels choose the options
 of their columns: a click picks that option, a click on the current one flips
@@ -120,14 +120,11 @@ class SortMenu(QMenu):
         """``items`` in the current order (``SortOptions.apply``)."""
         return self.options.apply(items, self._order, of)
 
-    def grouped(self, items: Iterable[Any],
-                of: Callable[[Any], Any] | None = None) -> list[Group] | None:
-        """``items`` under their groups, in the current order; None when not grouped."""
-        return self.options.grouped(items, self._order, of)
-
-    def top(self, items: Iterable[Any], of: Callable[[Any], Any] | None = None) -> list[Any]:
-        """The pinned rows of ``items``, shown above the groups (``SortOptions.top``)."""
-        return self.options.top(items, self._order, of)
+    def arrange(self, items: Iterable[Any], of: Callable[[Any], Any] | None = None
+                ) -> tuple[list[Any], list[Group] | None]:
+        """``items`` as the panel shows them, in the current order: the rows above any
+        group, and the groups or None (``SortOptions.arrange``)."""
+        return self.options.arrange(items, self._order, of)
 
     # ---- column labels ---------------------------------------------------------
 

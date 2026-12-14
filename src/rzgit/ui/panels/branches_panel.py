@@ -110,33 +110,17 @@ class BranchesPanel(Panel):
             item.setData(0, _NAME, ExactText(b.name))
             return bold(item) if b.is_current else item
 
-        # Pinned first (RZG-99): a detached HEAD, else the current branch (in `top`).
+        # Pinned first (RZG-99): a detached HEAD, else the current branch (arranged first).
         sha = self.ctx.session.head_sha
-        items = [bold(QTreeWidgetItem([_detached_text(sha)]))] if head is None and sha else []
-        groups = self.sort.grouped(branches)
-
-        if groups is None:
-            items += [item_of(b) for b in self.sort.apply(branches)]
-        else:
-            items += [item_of(b) for b in self.sort.top(branches)]
-
-            for group in groups:
-                heading = self._list.heading(group)
-                heading.addChildren([item_of(b) for b in group.items])
-                items.append(heading)
-
+        detached = [bold(QTreeWidgetItem([_detached_text(sha)]))] if head is None and sha else []
+        # A fresh repo: the branch exists in HEAD but has no ref yet.
+        unborn = [QTreeWidgetItem([f"{head} (no commits)"])] if not branches and head else []
+        top, groups = self.sort.arrange(branches)
         blocked = self._list.blockSignals(True)
 
         try:
-            self._list.clear()
-            self._list.setRootIsDecorated(groups is not None)
-            self._list.addTopLevelItems(items)
-
-            if not branches and head:
-                # Fresh repo: the branch exists in HEAD but has no ref yet.
-                self._list.addTopLevelItem(QTreeWidgetItem([f"{head} (no commits)"]))
-
-            self._list.fold_headings()
+            self._list.fill(top, groups, lambda bs: [item_of(b) for b in bs],
+                            first=detached, last=unborn)
 
             for item in self._list.rows():
                 if keep is not None and ExactText.of(item.data(0, _NAME)) == keep:

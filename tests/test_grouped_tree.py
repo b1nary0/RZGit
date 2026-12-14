@@ -32,17 +32,12 @@ class GroupedTreeTests(unittest.TestCase):
         QTest.qWaitForWindowExposed(tree)
         return tree
 
+    @staticmethod
+    def rows_of(texts):
+        return [QTreeWidgetItem([t, "x"]) for t in texts]
+
     def fill(self, tree, groups):
-        items = []
-
-        for name, rows in groups:
-            heading = tree.heading(Group("g", name, list(rows)))
-            heading.addChildren([QTreeWidgetItem([r, "x"]) for r in rows])
-            items.append(heading)
-
-        tree.clear()
-        tree.addTopLevelItems(items)
-        tree.fold_headings()
+        tree.fill([], [Group("g", name, list(rows)) for name, rows in groups], self.rows_of)
 
     def key(self, tree, key):
         QApplication.sendEvent(tree, QKeyEvent(QEvent.Type.KeyPress, key,
@@ -62,6 +57,40 @@ class GroupedTreeTests(unittest.TestCase):
         self.assertEqual(tree.heading(Group("g", "C", [1]), count=1234).text(0), "C (1,234)")
         self.assertEqual([i.text(0) for i in tree.rows()], ["a1", "a2", "b1"])
         self.assertEqual([i.text(0) for i in tree.headings()], ["A (2)", "B (1)"])
+
+    def test_fill_shows_first_top_the_groups_then_last(self):
+        """RZG-148: the one render of ``SortOptions.arrange``'s result."""
+        tree = self.make()
+        before, after = QTreeWidgetItem(["head"]), QTreeWidgetItem(["tail"])
+        tree.fill(["p"], [Group("g", "A", ["a1"])], self.rows_of, first=[before], last=[after])
+        self.assertEqual([tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())],
+                         ["head", "p", "A (1)", "tail"])
+        self.assertTrue(tree.rootIsDecorated())
+        self.assertTrue(tree.topLevelItem(2).isFirstColumnSpanned())
+        tree.fill(["b", "a"], None, self.rows_of)  # not grouped: the rows as given
+        self.assertEqual([i.text(0) for i in tree.rows()], ["b", "a"])
+        self.assertFalse(tree.rootIsDecorated())
+        self.assertEqual(tree.headings(), [])
+
+    def test_fill_can_open_every_row_and_keeps_the_folded_headings(self):
+        tree = self.make()
+        tree.topLevelItem(1).setExpanded(False)  # B, as the user would
+
+        def foldered(texts):
+            if not texts:
+                return []
+
+            folder = QTreeWidgetItem(["dir"])
+            folder.addChildren(self.rows_of(texts))
+            return [folder]
+
+        groups = [Group("g", "A", ["a1"]), Group("g", "B", ["b1"])]
+        tree.fill([], groups, foldered, expand_all=True)
+        self.assertEqual([h.isExpanded() for h in tree.headings()], [True, False])
+        self.assertTrue(tree.topLevelItem(0).child(0).isExpanded())  # A's folder
+        tree.fill(["x"], None, foldered, decorated=True)
+        self.assertTrue(tree.rootIsDecorated())
+        self.assertFalse(tree.topLevelItem(0).isExpanded())  # not asked to open
 
     def row_colours(self, tree, item):
         """The colours across ``item``'s row, at its middle, as painted."""

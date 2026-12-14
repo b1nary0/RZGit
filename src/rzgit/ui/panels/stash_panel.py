@@ -170,25 +170,11 @@ class StashPanel(Panel):
 
     def _render(self, _value: object = None) -> None:
         stashes = self.ctx.session.stashes
-        groups = self.sort.grouped(stashes)
-
-        if groups is None:
-            items = [self._item(stash) for stash in self.sort.apply(stashes)]
-        else:
-            items = []
-
-            for group in groups:
-                heading = self._tree.heading(group)
-                heading.addChildren([self._item(stash) for stash in group.items])
-                items.append(heading)
-
+        top, groups = self.sort.arrange(stashes)
         blocked = self._tree.blockSignals(True)
 
         try:
-            self._tree.clear()
-            self._tree.setRootIsDecorated(groups is not None)
-            self._tree.addTopLevelItems(items)
-            self._tree.fold_headings()
+            self._tree.fill(top, groups, lambda rows: [self._item(stash) for stash in rows])
         finally:
             self._tree.blockSignals(blocked)
 

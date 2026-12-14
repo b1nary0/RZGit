@@ -5,10 +5,11 @@ natural order (git's or the app's own, no key function): the way back, and the
 default unless ``default_key`` names another. ``apply`` is a stable sort, so ties
 keep the natural order.
 ``first`` pins rows at the top in every order (RZG-99): those passing its first
-test, then its second, then the rest. ``groups`` are its groupings: ``grouped``
-sorts, then puts the other rows under their groups, in the grouping's order;
-``top`` gives the pinned ones, shown above the groups. ``SortMenu`` (ui/widgets) is the menu
-and column labels that choose them.
+test, then its second, then the rest. ``groups`` are its groupings. ``arrange`` is
+what a panel shows (RZG-148): the rows in order, or, grouped, the pinned rows above
+the groups and the others under their groups, in the grouping's order; one render
+(``GroupedTree.fill``) shows either. ``SortMenu`` (ui/widgets) is the menu and
+column labels that choose them.
 """
 
 from __future__ import annotations
@@ -153,33 +154,29 @@ class SortOptions(Generic[T]):
 
         return result
 
-    def top(self, items: Iterable[Any], order: SortOrder,
-            of: Callable[[Any], T] | None = None) -> list[Any]:
-        """The pinned rows of ``items`` (``first``), in pinned order: what a grouped
-        panel shows above its groups."""
-        value = of or (lambda item: item)
-        pinned = len(self.first)
-        return [item for item in self.apply(items, order, of) if self._pin(value(item)) < pinned]
-
-    def grouped(self, items: Iterable[Any], order: SortOrder,
-                of: Callable[[Any], T] | None = None) -> list[Group[T]] | None:
-        """``items`` in ``order``, under their groups in the grouping's order (none
-        empty); None when ``order`` isn't grouped. The sort applies inside each group.
-        Pinned rows (``first``) are in no group: ``top`` gives them."""
+    def arrange(self, items: Iterable[Any], order: SortOrder,
+                of: Callable[[Any], T] | None = None) -> tuple[list[Any], list[Group[T]] | None]:
+        """``items`` as a panel shows them (RZG-148): the rows above any group, and the
+        groups. Not grouped: every row in ``order``, and None. Grouped: the pinned rows
+        (``first``), in pinned order, and the others under their groups in the
+        grouping's order (none empty), the sort applying inside each. One sort."""
+        ordered = self.apply(items, order, of)
         grouping = self.grouping(order.group)
 
         if grouping is None:
-            return None
+            return ordered, None
 
         value = of or (lambda item: item)
+        top: list[Any] = []
         groups: dict[str, Group[T]] = {}
         pinned = len(self.first)
 
-        for item in self.apply(items, order, of):
+        for item in ordered:
             if self._pin(value(item)) < pinned:
+                top.append(item)
                 continue
 
             name = grouping.group_of(value(item))
             groups.setdefault(name, Group(grouping.key, name)).items.append(item)
 
-        return sorted(groups.values(), key=lambda g: grouping.rank(g.name))
+        return top, sorted(groups.values(), key=lambda g: grouping.rank(g.name))

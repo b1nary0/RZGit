@@ -46,8 +46,6 @@ class SortOptionsTests(unittest.TestCase):
                          ["fig", "Apple", "pear", "apple"])
         both = SortOptions(SORTS.options, first=(str.istitle, lambda w: w.startswith("A")))
         self.assertEqual(both.apply(WORDS, SortOrder("given")), ["Apple", "pear", "fig", "apple"])
-        self.assertEqual(both.top(WORDS, SortOrder("given")), ["Apple"])
-        self.assertEqual(SORTS.top(WORDS, SortOrder("given")), [])
 
     def test_of_reads_the_value_from_a_wrapped_item(self):
         rows = [(w, i) for i, w in enumerate(WORDS)]
@@ -104,11 +102,11 @@ class GroupingTests(unittest.TestCase):
     """A panel's groupings, plain Python (spec §5.1, RZG-53)."""
 
     def groups(self, order):
-        return [(g.name, g.items) for g in GROUPED.grouped(FRUIT, order)]
+        return [(g.name, g.items) for g in GROUPED.arrange(FRUIT, order)[1]]
 
     def test_not_grouped_is_none(self):
-        self.assertIsNone(GROUPED.grouped(FRUIT, SortOrder("given")))
-        self.assertIsNone(SORTS.grouped(FRUIT, SortOrder("given", group="initial")))
+        self.assertIsNone(GROUPED.arrange(FRUIT, SortOrder("given"))[1])
+        self.assertIsNone(SORTS.arrange(FRUIT, SortOrder("given", group="initial"))[1])
 
     def test_groups_by_name_ignoring_case_and_the_items_keep_the_sort(self):
         self.assertEqual(self.groups(SortOrder("given", group="initial")), [
@@ -120,7 +118,7 @@ class GroupingTests(unittest.TestCase):
             ("A", ["apple", "Apple"]), ("F", ["fig"]), ("K", ["kiwi"]), ("P", ["plum", "pear"])])
         named = SortOptions(SORTS.options, groups=(
             GroupOption("raw", "Raw", lambda w: w[0]),))
-        self.assertEqual([g.name for g in named.grouped(FRUIT, SortOrder("given", group="raw"))],
+        self.assertEqual([g.name for g in named.arrange(FRUIT, SortOrder("given", group="raw"))[1]],
                          ["A", "a", "f", "k", "p"])  # ignoring case, then as written
 
     def test_listed_groups_first_in_their_order_then_others(self):
@@ -133,28 +131,39 @@ class GroupingTests(unittest.TestCase):
         options = SortOptions(SORTS.options, groups=(
             GroupOption("g", "G", lambda w: "Another" if w[0] in "pk" else "Fruit",
                         order=("Gone",), last=("Another", "Never")),))
-        self.assertEqual([g.name for g in options.grouped(FRUIT, SortOrder("given", group="g"))],
+        self.assertEqual([g.name for g in options.arrange(FRUIT, SortOrder("given", group="g"))[1]],
                          ["Fruit", "Another"])
 
     def test_the_group_knows_its_grouping(self):
-        group = GROUPED.grouped(FRUIT, SortOrder("given", group="size"))[0]
+        group = GROUPED.arrange(FRUIT, SortOrder("given", group="size"))[1][0]
         self.assertEqual((group.key, group.name), ("size", "short"))
 
     def test_first_rows_stand_above_the_groups_in_none(self):
-        """RZG-99: ``top`` gives them; a group left empty by them isn't there."""
+        """RZG-99: ``arrange`` gives them first; a group left empty by them isn't there."""
         options = SortOptions(SORTS.options, first=(lambda w: w == "plum",), groups=GROUPED.groups)
         order = SortOrder("name", group="initial")
-        groups = options.grouped(FRUIT, order)
+        groups = options.arrange(FRUIT, order)[1]
         self.assertEqual(groups[-1].items, ["pear"])
         self.assertNotIn("plum", [w for g in groups for w in g.items])
-        self.assertEqual(options.top(FRUIT, order), ["plum"])
+        self.assertEqual(options.arrange(FRUIT, order)[0], ["plum"])
         alone = SortOptions(SORTS.options, first=(lambda w: w.startswith("f"),),
                             groups=GROUPED.groups)
-        self.assertNotIn("f", [g.name for g in alone.grouped(FRUIT, order)])
+        self.assertNotIn("f", [g.name for g in alone.arrange(FRUIT, order)[1]])
+
+    def test_arrange_is_the_rows_in_order_or_the_pinned_rows_and_the_groups(self):
+        """RZG-148: one sort; not grouped, every row (pinned first) and no groups."""
+        options = SortOptions(SORTS.options, first=(lambda w: w == "plum",), groups=GROUPED.groups)
+        self.assertEqual(options.arrange(FRUIT, SortOrder("name")),
+                         (options.apply(FRUIT, SortOrder("name")), None))
+        top, groups = options.arrange(FRUIT, SortOrder("name", group="initial"))
+        self.assertEqual(top, ["plum"])
+        self.assertEqual([(g.name, g.items) for g in groups], [
+            ("A", ["Apple", "apple"]), ("F", ["fig"]), ("K", ["kiwi"]), ("P", ["pear"])])
+        self.assertEqual(SORTS.arrange(FRUIT, SortOrder("given")), (list(FRUIT), None))
 
     def test_of_reads_the_value_for_the_group_too(self):
         wrapped = [(w, i) for i, w in enumerate(FRUIT)]
-        groups = GROUPED.grouped(wrapped, SortOrder("given", group="initial"), of=lambda p: p[0])
+        groups = GROUPED.arrange(wrapped, SortOrder("given", group="initial"), of=lambda p: p[0])[1]
         self.assertEqual(groups[0].items, [("Apple", 1), ("apple", 3)])
 
     def test_resolve_drops_an_unknown_grouping_and_keeps_a_known_one(self):

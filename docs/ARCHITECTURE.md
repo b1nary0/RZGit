@@ -328,7 +328,9 @@ surface (background) is set by the area it is in (§6.1), never by the panel.
   show/hide menu, saved per panel in `ColumnPrefs`.
 - `SortMenu` and `SortOptions` (`ui/widgets/sort_menu.py`, `core/sort_options.py`): a
   panel's Sort By and Group By menus, its pinned rows and the order, saved per panel in
-  `SortPrefs`. `GroupedTree` (`ui/widgets/grouped_tree.py`) shows the groups.
+  `SortPrefs`. `SortOptions.arrange` gives what a panel shows (the pinned rows and the
+  groups, or the rows in order), and `GroupedTree.fill` (`ui/widgets/grouped_tree.py`)
+  is the one render of it, for Branches, Stashes and the file lists.
 - `PanelSegment`, `PanelSegments` ("Segments inside a panel",
   `ui/widgets/panel_segment.py`): a panel's own sections, which never cut anything off.
 - **Context menus** are built per right-click and shown with `show_menu`

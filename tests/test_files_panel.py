@@ -648,6 +648,7 @@ class FilesPanelTests(unittest.TestCase):
             ("src/app", [("ui", ["panel.py", "theme.py"]), "core.py"]),
             "old.txt", "a.txt",
         ])
+        self.assertTrue(self.tree(W).rootIsDecorated())  # the folders' arrows, not grouped
 
     def test_name_reversed_reverses_the_folders_too_they_stay_first(self):
         self.make_sortable_changes()
@@ -733,6 +734,22 @@ class FilesPanelTests(unittest.TestCase):
         self.unstaged.sort.set_group(None)
         self.assertFalse(tree.rootIsDecorated())
         self.assertEqual(tree.indentation(), 0)
+
+    def test_a_pinned_row_stays_first_when_grouped(self):
+        """RZG-148: one render for every grouped list, so a pin (none is declared
+        here yet) stands above the groups, flat or in the tree, and in none."""
+        self.make_sortable_changes()
+        self.open()
+        sort = self.unstaged.sort
+        pinned = dataclasses.replace(sort.options, first=(lambda row: row[0].path == "old.txt",))
+        self.addCleanup(sort.set_group, None)
+
+        with mock.patch.object(sort, "options", pinned):
+            sort.set_group("status")
+            self.assertEqual(self.nested(W)[:2], ["old.txt", ("Modified (1)", ["a.txt"])])
+            self.flat()  # renders again
+            self.assertEqual(self.nested(W)[:2], ["old.txt", ("Modified (1)", ["a.txt"])])
+            self.assertNotIn("Deleted", str(self.nested(W)))  # its one row is pinned
 
     def test_in_the_tree_each_group_has_a_folder_tree_of_its_own(self):
         self.make_sortable_changes()

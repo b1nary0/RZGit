@@ -50,7 +50,7 @@ from PySide6.QtWidgets import (
 )
 
 from rzgit.core.selection import FileSelection, FileSource, other_source, rows_for
-from rzgit.core.sort_options import Group, GroupOption, SortOption, SortOptions
+from rzgit.core.sort_options import GroupOption, SortOption, SortOptions
 from rzgit.git.git_models import FileStatus
 from rzgit.ui.panels.file_tree import FolderNode, build_tree, file_label, sort_tree
 from rzgit.ui.panels.panel import PanelContext
@@ -315,11 +315,11 @@ class FileList(QWidget):
         changes = rows_for(self._changes(), self.source)
         muted = QColor(theme.colors.text_muted)
 
-        def items_of(changes: list[Row], in_order: bool = False) -> list[QTreeWidgetItem]:
-            """The rows of ``changes``; ``in_order``: already sorted (a group's)."""
+        def items_of(changes: list[Row]) -> list[QTreeWidgetItem]:
+            """The rows of ``changes``, which are in order (``arrange``'s): a list, or
+            in a tree layout their folder tree, sorted folder by folder."""
             if not as_tree:
-                ordered = changes if in_order else self.sort.apply(changes)
-                return [file_item(f, code) for f, code in ordered]
+                return [file_item(f, code) for f, code in changes]
 
             root = build_tree((f.path, (f, code)) for f, code in changes)
             order = self.sort.order
@@ -328,39 +328,22 @@ class FileList(QWidget):
                       folders_reversed=by_name and order.reversed)
             return self._tree_items(root, file_item, muted)
 
-        groups: list[Group] | None = self.sort.grouped(changes)
+        top, groups = self.sort.arrange(changes)
         self._tree.set_theme(theme)
-
-        if groups is None:
-            items = items_of(changes)
-        else:
-            items = []
-
-            for group in groups:  # in the tree, each with a folder tree of its own
-                heading = self._tree.heading(group)
-                heading.addChildren(items_of(group.items, in_order=True))
-                items.append(heading)
-
         nested = as_tree or groups is not None
         blocked = self._tree.blockSignals(True)
 
         try:
-            self._tree.clear()
             self._tree.guide_color = QColor(theme.colors.tree_guide)
             self._tree.guides_from = 0 if groups is None else 1
-            self._tree.setRootIsDecorated(nested)
             self._tree.setIndentation(_INDENT if nested else 0)
-            self._tree.addTopLevelItems(items)
+            # In a tree layout each group has a folder tree of its own.
+            self._tree.fill(top, groups, items_of, decorated=nested, expand_all=nested)
             self._note_rows(file_of)
 
-            if nested:
-                self._tree.expandAll()
-
-                for item in self._folders:
-                    if self._folder_key(item) in self._collapsed:
-                        item.setExpanded(False)
-
-                self._tree.fold_headings()
+            for item in self._folders:  # the folders the user folded, folded again
+                if self._folder_key(item) in self._collapsed:
+                    item.setExpanded(False)
         finally:
             self._tree.blockSignals(blocked)
 

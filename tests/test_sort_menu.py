@@ -156,7 +156,7 @@ class SortMenuTests(unittest.TestCase):
     def test_no_group_by_without_groupings(self):
         self.assertIsNone(self.menu.group_menu)
         self.assertEqual(self.menu.header_actions(), [self.menu.menuAction()])
-        self.assertIsNone(self.menu.grouped(["a"]))
+        self.assertEqual(self.menu.arrange(["a"]), (["a"], None))
 
     def test_group_by_is_none_then_the_groupings_and_comes_before_sort_by(self):
         menu = self.grouped_menu()
@@ -175,7 +175,7 @@ class SortMenuTests(unittest.TestCase):
         self.assertEqual(self.prefs.order("stash"), SortOrder("age", group="initial"))
         self.assertTrue(menu.group_menu.actions()[2].isChecked())
         self.assertFalse(menu.group_menu.actions()[0].isChecked())
-        self.assertEqual([(g.name, g.items) for g in menu.grouped(["bee", "ant", "bat"])],
+        self.assertEqual([(g.name, g.items) for g in menu.arrange(["bee", "ant", "bat"])[1]],
                          [("A", ["ant"]), ("B", ["bee", "bat"])])
         menu.group_menu.actions()[0].trigger()  # None
         self.assertIsNone(menu.order.group)

@@ -1,7 +1,8 @@
 """A tree whose top-level rows can be group headings (spec §5.1, RZG-53).
 
-The file panels, Branches and Stashes put their rows under a heading per
-group (``SortOptions.grouped``). A heading spans the columns, shows the
+The file panels, Branches and Stashes show their rows with ``fill``, one render
+for all three (RZG-148): ``SortOptions.arrange``'s pinned rows, then a heading per
+group with its rows, or the rows alone when not grouped. A heading spans the columns, shows the
 group's name and count in bold, and is coloured from the theme's
 ``group_header_*`` tokens: its background is painted under the row in
 ``drawRow``, since the app's stylesheet ignores an item's own background. It folds by its arrow or a double-click, and a
@@ -12,6 +13,9 @@ selection as it is, and the arrow keys skip it.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from PySide6.QtCore import QEvent, QItemSelectionModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtGui import QColor, QPainter
@@ -46,6 +50,7 @@ class GroupedTree(QTreeWidget):
         super().__init__(parent)
         self.selectable_headings = selectable_headings
         self._folded: set[tuple[str, str]] = set()  # headings the user folded
+        self._filling = False  # in fill: its own expands aren't the user's
         self._colors(theme)
         self.setIndentation(INDENT)
         self.itemCollapsed.connect(lambda item: self._set_folded(item, True))
@@ -73,12 +78,49 @@ class GroupedTree(QTreeWidget):
 
         super().drawRow(painter, option, index)
 
+    # ---- the render -----------------------------------------------------------
+
+    def fill(self, top: list[Any], groups: list[Group] | None,
+             rows_of: Callable[[list[Any]], list[QTreeWidgetItem]], *,
+             first: Sequence[QTreeWidgetItem] = (), last: Sequence[QTreeWidgetItem] = (),
+             decorated: bool | None = None, expand_all: bool = False) -> None:
+        """Show ``SortOptions.arrange``'s ``top`` and ``groups`` in place of the rows:
+        ``first``, ``top``'s rows, each group's under its heading, then ``last``.
+        ``rows_of`` makes the rows of items already in order (a list, so a file
+        list's folder tree fits). The root is decorated when ``decorated`` (default:
+        when grouped); ``expand_all`` opens every row before the headings the user
+        folded are folded again; its own expands never count as the user's. Its caller
+        blocks the signals around it with what it does besides (restoring the
+        selection), as each knows its own rows."""
+        items = [*first, *(rows_of(top) if top else ())]  # grouped, often no pins
+
+        for group in groups or ():
+            heading = self.heading(group)
+            heading.addChildren(rows_of(group.items))
+            items.append(heading)
+
+        items.extend(last)
+        self._filling = True
+
+        try:
+            self.clear()
+            self.setRootIsDecorated(groups is not None if decorated is None else decorated)
+            self.addTopLevelItems(items)
+
+            if expand_all:
+                self.expandAll()
+
+            self.fold_headings()
+        finally:
+            self._filling = False
+
     # ---- headings ------------------------------------------------------------
 
     def heading(self, group: Group, count: int | None = None) -> QTreeWidgetItem:
         """A heading row for ``group``, showing ``count`` rows (its items' by
         default). Its rows are added as its children; it is styled before it
-        joins the tree, which is the fast way (see FileList.render)."""
+        joins the tree, which is the fast way (see FileList.render). ``fill`` makes
+        them."""
         count = len(group.items) if count is None else count
         item = QTreeWidgetItem([f"{group.name} ({count:,})"])
         item.setData(0, HEADING, (group.key, group.name))
@@ -107,7 +149,7 @@ class GroupedTree(QTreeWidget):
     def _set_folded(self, item: QTreeWidgetItem, folded: bool) -> None:
         key = heading_key(item)
 
-        if key is None:
+        if key is None or self._filling:
             return
 
         if folded:

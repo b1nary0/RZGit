@@ -1,9 +1,11 @@
+import dataclasses
 import os
 import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -294,6 +296,16 @@ class StashGroupTests(unittest.TestCase):
         self.panel.sort.set_group(None)
         self.assertEqual([r[0] for r in self.rows()], ["zulu", "mike", "alpha"])
         self.assertFalse(self.tree.rootIsDecorated())
+
+    def test_a_pinned_row_stays_first_when_grouped(self):
+        """RZG-148: one render for every grouped list, so a pin (none is declared
+        here yet) stands above the groups, and in none."""
+        sort = self.panel.sort
+        pinned = dataclasses.replace(sort.options, first=(lambda stash: stash.message == "alpha",))
+
+        with mock.patch.object(sort, "options", pinned):
+            self.panel._render()
+            self.assertEqual(self.grouped(), [("alpha", []), ("main (2)", ["mike", "zulu"])])
 
     def test_the_selection_and_ages_work_under_headings(self):
         zulu = next(s for s in self.session.stashes if s.message == "zulu")
