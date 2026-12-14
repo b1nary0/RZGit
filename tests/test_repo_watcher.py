@@ -304,6 +304,27 @@ class RepoWatcherTests(unittest.TestCase):
         self.settle()
         self.assertEqual(self.watched(), (["", "big2", "src"],) * 2)
 
+    def test_after_an_overflow_only_folders_still_there_are_counted(self):  # RZG-169
+        for i in range(5):
+            (self.path / "t" / f"d{i}").mkdir(parents=True)
+            (self.path / "t" / f"d{i}" / "f.txt").write_text("f")
+
+        git(self.path, "add", "t")
+        git(self.path, "commit", "-q", "-m", "t")
+        self.settle()
+        self.assertEqual(self.watcher.folder_count, 2 + 6)
+        # Fill the kernel's queue, then delete the tracked tree: its IN_IGNORED events
+        # are dropped, and its folders are still in the index.
+        limit = int(Path("/proc/sys/fs/inotify/max_queued_events").read_text())
+
+        for n in range(limit + 10):
+            (self.path / f"flood{n}").touch()
+
+        shutil.rmtree(self.path / "t")
+        self.settle(timeout=30)
+        self.assertEqual(self.watched(), (["", "src"],) * 2)
+        self.assertEqual(self.watcher.folder_count, 2)
+
     def test_a_tree_moved_away(self):
         # Only the moved folder reports it; the folders under it go with it.
         (self.path / "n" / "m" / "k").mkdir(parents=True)

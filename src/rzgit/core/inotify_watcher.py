@@ -2,6 +2,11 @@
 
 One watch per folder. Unlike QFileSystemWatcher, a folder's watch sees files
 changed in place, and each event names the file. QtCore only.
+
+**After an overflow** the kernel's queue dropped events, the IN_IGNORED of a
+deleted folder among them, so a watch it still lists may be gone. Until ``add`` is
+asked for it again, which asks the kernel rather than the list, it is unconfirmed;
+one the kernel no longer accepts is forgotten (RZG-169).
 """
 
 from __future__ import annotations
@@ -86,6 +91,7 @@ class InotifyWatcher(QObject):
         super().__init__(parent)
         self._wds: dict[str, int] = {}
         self._folders: dict[int, str] = {}
+        self._unconfirmed: set[str] = set()  # since an overflow: see the module's doc
         self._fd = -1
         self._notifier: QSocketNotifier | None = None
         self.last_error = 0  # errno of the last add() that failed
@@ -119,11 +125,17 @@ class InotifyWatcher(QObject):
 
         if not self.available:
             return False
-        if folder in self._wds:
+        if folder in self._wds and folder not in self._unconfirmed:
             return True
 
         assert self._libc is not None  # available: libc loaded and inotify started
         wd = self._libc.inotify_add_watch(self._fd, os.fsencode(folder), _MASK)
+        self._unconfirmed.discard(folder)
+        stale = self._wds.pop(folder, None)  # its watch before an overflow, if any
+
+        if stale is not None and stale != wd:  # gone, or moved away and watched there
+            self._folders.pop(stale, None)
+            self._libc.inotify_rm_watch(self._fd, stale)  # fails harmlessly if it's gone
 
         if wd < 0:
             self.last_error = ctypes.get_errno()
@@ -133,16 +145,17 @@ class InotifyWatcher(QObject):
 
             return False
 
-        old = self._folders.get(wd)  # the same folder under another name
+        old = self._folders.get(wd)  # the same folder under another name, or itself again
 
         if old is not None:
-            del self._wds[old]
+            self._wds.pop(old, None)
 
         self._wds[folder] = wd
         self._folders[wd] = folder
         return True
 
     def remove(self, folder: str) -> None:
+        self._unconfirmed.discard(folder)
         wd = self._wds.pop(folder, None)
 
         if wd is None:
@@ -207,6 +220,7 @@ class InotifyWatcher(QObject):
                 if mask & IN_IGNORED:  # the folder is gone; the kernel dropped its watch
                     del self._folders[wd]
                     del self._wds[folder]
+                    self._unconfirmed.discard(folder)
                     continue
 
                 events.append(InotifyEvent(folder, os.fsdecode(raw), mask))
@@ -215,4 +229,5 @@ class InotifyWatcher(QObject):
             self.events_read.emit(tuple(events))
 
         if overflow:
+            self._unconfirmed = set(self._wds)
             self.overflowed.emit()

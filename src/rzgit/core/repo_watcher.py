@@ -46,7 +46,9 @@ passes ``watch_cap()``: half the system's inotify watches (the other half for ot
 programs), at most ``MAX_FOLDERS`` (RZG-162).
 **Focus:** becoming active after being inactive refreshes everything, catching
 whatever was missed (not at startup: ``open()`` just loaded it). An overflowed
-event queue rebuilds the watch set and refreshes everything. A background task
+event queue rebuilds the watch set and refreshes everything; the rebuild keeps
+only folders inotify still watches, since the queue dropped the events of those
+deleted meanwhile (RZG-169). A background task
 that raises is treated as a git error: everything is refreshed, and the watcher
 never stays busy.
 """
@@ -331,6 +333,11 @@ class RepoWatcher(QObject):
 
         for rel in [r for r in self._worktree if r not in wanted]:
             self._inotify.remove(self._abs(rel))
+            self._worktree.discard(rel)
+
+        # After an overflow inotify asks the kernel again (RZG-169): a folder deleted
+        # meanwhile may still be in the index, so wanted, but isn't watched.
+        for rel in [r for r in self._worktree if not self._inotify.add(self._abs(r))]:
             self._worktree.discard(rel)
 
         if ws.worktree is None:
