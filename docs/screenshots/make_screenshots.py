@@ -2,7 +2,7 @@
 
 Run it from the repository root after a change to the UI:
 
-    .venv/bin/python docs/screenshots/make_screenshots.py [SHOT ...]
+    .venv/bin/python docs/screenshots/make_screenshots.py [--keep] [SHOT ...]
 
 Name shots (for example ``readme``) to make only those.
 
@@ -15,6 +15,10 @@ part of it) with its subject outlined in the theme's accent colour, the rest
 dimmed slightly, and numbered badges that the guide refers to. The README's
 two pictures (``readme``) are the plain window, larger, in Light and in Dark.
 The PNG files are written next to this script.
+
+The temporary folder (``/tmp/rzgit-screenshots-*``: the clone, its worktree and
+the settings) is removed at the end, also when a shot fails. ``--keep`` keeps it,
+to look at the clone or the settings afterwards.
 """
 
 from __future__ import annotations
@@ -34,7 +38,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "src"))  # this checkout's code, not an installed copy
 
-_SCRATCH = Path(tempfile.mkdtemp(prefix="rzgit-screenshots-"))
+# Made before Qt is imported: the settings' folders below must be set first.
+KEEP = "--keep" in sys.argv[1:]  # keep the temporary folder, to look at it afterwards
+_SCRATCH_PREFIX = "rzgit-screenshots-"
+_TEMP = None if KEEP else tempfile.TemporaryDirectory(prefix=_SCRATCH_PREFIX,
+                                                      ignore_cleanup_errors=True)
+_SCRATCH = Path(tempfile.mkdtemp(prefix=_SCRATCH_PREFIX) if _TEMP is None else _TEMP.name)
 os.environ["XDG_CONFIG_HOME"] = str(_SCRATCH / "config")
 os.environ["XDG_DATA_HOME"] = str(_SCRATCH / "data")
 
@@ -130,7 +139,7 @@ class App:
         self.qt.setApplicationName("RZGit")
         self.qt.setOrganizationName("RZGit")
         QIcon.setThemeName(ICON_THEME)  # offscreen has no desktop to ask for one
-        settings = AppSettings(_SCRATCH / "settings.ini")
+        self.settings = settings = AppSettings(_SCRATCH / "settings.ini")
         self.prefs = Preferences(settings)
         self.prefs.set(THEME_MODE, ThemeMode.LIGHT.value)
         self.theme = ThemeManager(self.qt, self.prefs)
@@ -674,21 +683,35 @@ SHOTS: list[Callable[[App], None]] = [
 
 def main() -> int:
     print(f"scratch folder: {_SCRATCH}")
-    names = sys.argv[1:]  # only these shots (e.g. "readme"); all of them without any
+    # Only these shots (e.g. "readme"); all of them without any.
+    names = [a for a in sys.argv[1:] if a != "--keep"]
     unknown = [n for n in names if f"shot_{n}" not in {s.__name__ for s in SHOTS}]
+    app: App | None = None
 
-    if unknown:
-        raise SystemExit(f"no such shot: {', '.join(unknown)}")
+    try:
+        if unknown:
+            raise SystemExit(f"no such shot: {', '.join(unknown)}")
 
-    app = App(make_clone())
+        app = App(make_clone())
 
-    for shot in SHOTS:
-        if not names or shot.__name__.removeprefix("shot_") in names:
-            shot(app)
+        for shot in SHOTS:
+            if not names or shot.__name__.removeprefix("shot_") in names:
+                shot(app)
+    finally:
+        if app is not None:  # its git processes end before their folder goes
+            app.window.close()
+            app.windows.shutdown()
+            # Closing saved the layout: write it now, or Qt would at exit, into the
+            # removed folder, making it again.
+            app.settings.sync()
 
-    app.window.close()
-    app.windows.shutdown()
-    print(f"done; the scratch folder {_SCRATCH} can be removed")
+        if _TEMP is None:
+            print(f"kept the scratch folder {_SCRATCH}")
+        else:
+            _TEMP.cleanup()
+            gone = "removed" if not _SCRATCH.exists() else "could not remove"
+            print(f"{gone} the scratch folder {_SCRATCH}")
+
     return 0
 
 

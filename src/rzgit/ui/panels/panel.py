@@ -20,8 +20,8 @@ What a panel asks of the layout, which it never sees:
   panel when another file is selected), never on a refresh.
 - ``fit_to(view, placeholder)``: in the Sidebar, size its pane to show the view's
   rows, or the placeholder while that is shown instead (RZG-90). ``fit_changed``
-  tells the layout when the rows change; ``fills`` (Branches) takes the height left
-  over. A panel that doesn't call it is sized to its ``sizeHint``.
+  tells the layout when the rows change; ``fills`` (Branches, Commit Details) takes
+  the height left over. A panel that doesn't call it is sized to its ``sizeHint``.
 """
 
 from __future__ import annotations

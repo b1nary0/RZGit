@@ -122,6 +122,21 @@ class CommitWindowTests(unittest.TestCase):
         self.assertEqual(host.area_of("commit_files"), Area.SIDEBAR)
         self.assertIsNone(host.drop_target("diff", QPoint(10, 10)))
 
+    def test_its_files_take_their_rows_and_the_details_the_rest(self):
+        """RZG-175: Commit Details fills its split, so the message isn't squeezed
+        below a short file list (RZG-90's fit gave the rest to the first pane)."""
+        window = self.open(self.second)
+        window.show()
+
+        for _ in range(3):
+            self.app.processEvents()
+
+        host = window.layout_host
+        files, details = (host.panels[p].parentWidget() for p in ("commit_files", "commit_details"))
+        tree = host.panels["commit_files"].file_list.tree
+        self.assertEqual(tree.verticalScrollBar().maximum(), 0)  # its one row, whole
+        self.assertGreater(details.height(), files.height())
+
     def test_opening_it_again_raises_the_same_window(self):
         window = self.open(self.second)
         self.assertIs(self.main.open_commit_window(self.second), window)

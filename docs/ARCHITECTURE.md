@@ -413,7 +413,8 @@ it back. `test_layout_host.py`.
 - **The Sidebar fits its rows** (RZG-90): each vertical split there sizes its panes to
   what their panels' rows need (`Panel.fit_height`: at least the header and one row, or
   the placeholder; at most the split's height), and other panes to their `sizeHint`. The
-  pane holding the `fills` panel (Branches), else the first, takes what is left, so it
+  pane holding the first `fills` panel (Branches, Commit Details), else the first pane,
+  takes what is left, so it
   needs only its header and a row: when the others fit beside that, each gets its rows;
   when not, all shrink in proportion. A tab group asks for its current tab. Refits wait
   for a moment's changes to settle (a zero-time timer), with no animation. A split the

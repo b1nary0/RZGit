@@ -59,6 +59,7 @@ def _person(name: str, email: str, date: datetime, date_format: str) -> str:
 class CommitDetailsPanel(Panel):
     panel_id = "commit_details"
     title = "Commit Details"
+    fills = True  # in the commit window's Sidebar, the message takes what Files leaves
 
     # Built when a commit is first selected: the panel starts collapsed.
     _layout: QVBoxLayout
