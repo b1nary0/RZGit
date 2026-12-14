@@ -1297,6 +1297,39 @@ def m27_line_labels(ctx: Context) -> list[Row]:
                 f"{step_ms} ms; {place_ms} / {worst} ms, {shown}", verdict(worst, 4, 1), numbers)]
 
 
+@measurement("28", "RZG-105", "the Diff view's overview bar on a 20k-line whole-file diff")
+def m28_diff_overview(ctx: Context) -> list[Row]:
+    repo = copy_repo(ctx.repos / "R3", ctx.scratch / "m28")
+
+    with ctx.app("m28-app") as app:
+        window = app.open(repo)
+        window.ctx.actions.side_by_side_diff.setChecked(False)
+        panel, _file = show_big_diff(app, window)
+        panel.unfold_all()  # every row: the most the bar maps
+        pump(0.2)
+        view = panel.unified_view
+        bar = view.overview
+        reads, paints = [], []
+
+        for _ in range(30):
+            view.rows_changed.emit()  # as new rows would: read again at the next paint
+            start = time.perf_counter()
+            runs, count = bar.runs()
+            reads.append(time.perf_counter() - start)
+            start = time.perf_counter()
+            bar.repaint()
+            paints.append(time.perf_counter() - start)
+
+        marks = len(bar.mark_rects())
+
+    read_ms, paint_ms = median_ms(reads), median_ms(paints)
+    numbers = {"rows": count, "runs": len(runs), "marks": marks, "read_ms": read_ms,
+               "paint_ms": paint_ms}
+    return [Row("28", "RZG-105", f"{count:,} rows, {len(runs):,} runs, {marks} marks drawn: "
+                "reading the rows; a paint (medians)", f"{read_ms} ms; {paint_ms} ms",
+                verdict(read_ms + paint_ms, 8, 2), numbers)]
+
+
 @measurement("33", "RZG-168", "a new History search while the old one's git still sorts")
 def m33_search_stop(ctx: Context) -> list[Row]:
     from rzgit.core.history_search import HistoryFilter

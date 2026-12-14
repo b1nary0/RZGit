@@ -160,6 +160,34 @@ class AppThemeTests(unittest.TestCase):
         self.assertEqual(font.pointSizeF(), LIGHT_THEME.fonts.point_size(FontKind.MONO))
 
 
+class DiffOverviewColourTests(unittest.TestCase):
+    """The Diff view's overview bar (RZG-105)."""
+
+    def test_marks_are_readable_on_the_bar_and_the_outline_is_seen(self):
+        for theme in ALL_THEMES:
+            c = theme.colors
+
+            for name in ("diff_overview_added", "diff_overview_removed"):
+                self.assertGreaterEqual(contrast(getattr(c, name), c.diff_overview_bg), 4.5,
+                                        (theme.name, name))
+
+            self.assertGreaterEqual(contrast(c.diff_overview_view, c.diff_overview_bg), 3,
+                                    theme.name)  # a non-text element: WCAG's 3:1
+
+    def test_the_bar_stands_apart_from_the_text_beside_it(self):
+        for theme in ALL_THEMES:
+            c = theme.colors
+            self.assertGreaterEqual(delta_e(c.diff_overview_bg, c.content_bg), 3,
+                                    theme.name)
+
+    def test_the_colour_blind_marks_differ_under_every_vision(self):
+        # The plain themes' red and green rely on the halves (removed left, added right).
+        for _base, variant in VARIANTS:
+            c = variant.colors
+            self.assertGreaterEqual(min_delta_e(c.diff_overview_added, c.diff_overview_removed),
+                                    20, variant.name)
+
+
 class UpstreamCountTests(unittest.TestCase):
     """The ↓n and ↑n on Pull and Push (spec §7.1, RZG-94)."""
 
@@ -205,7 +233,8 @@ class UpstreamCountTests(unittest.TestCase):
 CB_COLOURS = {"warning", "diff_added_bg", "diff_added_word", "diff_added_selected_bg",
               "diff_removed_bg", "diff_removed_word", "diff_removed_selected_bg",
               "diff_line_button", "diff_line_button_hover", "diff_line_button_border",
-              "diff_line_button_text", "upstream_ahead"}
+              "diff_line_button_text", "upstream_ahead", "diff_overview_added",
+              "diff_overview_removed"}
 # Pairs that must stay apart however the colours are seen, and by how much (CIEDE2000).
 STATUS_PAIRS = (("added", "deleted", 30), ("modified", "renamed", 12),
                 ("modified", "conflict", 12), ("renamed", "conflict", 12))

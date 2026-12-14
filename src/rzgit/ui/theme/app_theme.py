@@ -92,6 +92,10 @@ class ThemeColors:
     diff_line_button_hover: str  # ... with the pointer on it
     diff_line_button_border: str
     diff_line_button_text: str
+    diff_overview_bg: str  # the overview bar beside the scroll bar (RZG-105)
+    diff_overview_added: str  # its marks: each at least 4.5:1 on its background
+    diff_overview_removed: str
+    diff_overview_view: str  # the outline of the rows on screen
     # the counts on Pull and Push (spec §5.4, RZG-94): ≥ 4.5:1 on the bar, hover and pressed
     upstream_behind: str  # Pull's ↓n: commits to bring in
     upstream_ahead: str  # Push's ↑n: commits to send
@@ -185,6 +189,7 @@ class ThemeMetrics:
 
     splitter_width: int = 1
     scrollbar_width: int = 10
+    diff_overview_width: int = 10  # the Diff view's overview bar (RZG-105)
     row_padding: int = 2
     row_min_height: int = 18
     graph_lane_width: int = 14  # History's branch graph (RZG-58)
@@ -324,6 +329,10 @@ LIGHT_THEME = AppTheme(
         diff_line_button_hover="#1a6a32",
         diff_line_button_border="#145226",  # dark green: white would vanish on the light gutter
         diff_line_button_text="#ffffff",
+        diff_overview_bg="#f0f0f0",
+        diff_overview_added="#187a34",
+        diff_overview_removed="#c0362c",
+        diff_overview_view="#767676",
         upstream_behind="#0a4a8a",  # dark blue: 4.5:1 even on a pressed button
         upstream_ahead="#58289a",  # violet
     ),
@@ -405,6 +414,10 @@ DARK_THEME = AppTheme(
         diff_line_button_hover="#33985f",
         diff_line_button_border="#ffffff",
         diff_line_button_text="#ffffff",
+        diff_overview_bg="#212226",  # row_alt_bg: ΔE 4 from the text beside it
+        diff_overview_added="#3fb950",
+        diff_overview_removed="#f2645a",
+        diff_overview_view="#8b8d98",
         upstream_behind="#8cc8ff",  # light blue
         upstream_ahead="#d8b4ff",  # light violet
     ),
@@ -460,6 +473,8 @@ LIGHT_CB_THEME = _colour_blind_variant(
     diff_line_button="#0a6ab0",
     diff_line_button_hover="#08568f",
     diff_line_button_border="#063e68",
+    diff_overview_added="#0072b2",
+    diff_overview_removed="#b84c00",
     upstream_ahead="#7a3400",  # dark orange, beside behind's blue
 )
 
@@ -488,6 +503,8 @@ DARK_CB_THEME = _colour_blind_variant(
     diff_removed_selected_bg="#533c22",
     diff_line_button="#2a73b8",
     diff_line_button_hover="#3080c4",
+    diff_overview_added="#56b4e9",
+    diff_overview_removed="#e69f00",
     upstream_ahead="#f2b54a",  # orange
 )
 

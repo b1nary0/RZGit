@@ -408,6 +408,13 @@ changes and a few lines around them. While it is on:
   Right-click for **Fold All Unchanged** and **Unfold All**. The *Diff* settings say how
   long a stretch must be and whether files open folded.
 
+**Overview bar.** A thin bar beside the scroll bar shows the whole diff at once, from top
+to bottom. Removed lines are marked on its left half and added lines on its right half,
+in their colours, and the part on screen is outlined. Click the bar to jump to that place,
+or drag along it to scroll. It maps the rows as they show, with folded stretches as one row
+each, so a click always lands on the mark you clicked. Side by side, one bar beside the
+right side's scroll bar marks both sides.
+
 **Staging hunks and lines.** In a diff of unstaged or staged changes, each group of
 changes (a *hunk*) has a **Stage Hunk** or **Unstage Hunk** link on the right of its header
 (4). To work with single lines, click a changed line in the line-number area to select

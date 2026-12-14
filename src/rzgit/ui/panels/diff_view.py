@@ -40,6 +40,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QFrame, QPlainTextEdit, QToolTip, QWidget
 
 from rzgit.ui.panels.diff_gutter import DiffGutter
+from rzgit.ui.panels.diff_overview import DiffOverview
 from rzgit.ui.panels.diff_rows import (
     DiffRow,
     FoldKey,
@@ -72,6 +73,7 @@ class DiffView(QPlainTextEdit):
     hunk_clicked = Signal(int)  # the index of the hunk whose header link was clicked
     lines_clicked = Signal(object)  # frozenset of (hunk, line): a gutter button was clicked
     fold_clicked = Signal(object)  # the FoldKey of a fold row or fold mark that was clicked
+    rows_changed = Signal()  # set_rows showed new rows (the overview bar reads them)
 
     def __init__(self, numbers: Numbers, parent: QWidget | None = None):
         super().__init__(parent)
@@ -109,6 +111,7 @@ class DiffView(QPlainTextEdit):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.gutter = DiffGutter(self, numbers.value)
         self.gutter.button_clicked.connect(self._on_button)
+        self.overview = DiffOverview(self)  # hidden until it has sources
         self.updateRequest.connect(self._scroll_gutter)
         self.viewport().setMouseTracking(True)  # for the hand over a link
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -170,6 +173,7 @@ class DiffView(QPlainTextEdit):
 
         self.verticalScrollBar().setValue(v)
         self.horizontalScrollBar().setValue(h)
+        self.rows_changed.emit()
 
     def _replace_blocks(self, start: int, end: int, count: int, rows: Sequence[DiffRow]) -> None:
         """Put ``rows``' text in place of blocks ``start`` to ``end`` of the ``count``
@@ -617,6 +621,7 @@ class DiffView(QPlainTextEdit):
                          RowKind.REMOVED: QColor(theme.status.deleted)}
         self.setFont(theme.mono_font())
         self.gutter.set_theme(theme)
+        self.overview.set_theme(theme)
         self._set_tab_stop()
         self._color_text(0, len(self._rows))
         self._update_margins()
@@ -762,19 +767,28 @@ class DiffView(QPlainTextEdit):
 
         cursor.endEditBlock()
 
-    # ---- the gutter's place ----------------------------------------------------
+    # ---- the gutter's and the overview bar's places ------------------------------
 
     def gutter_width(self) -> int:
         return self.gutter.width_needed()
 
+    def set_overview_sources(self, views: Sequence[DiffView]) -> None:
+        """The views whose rows the overview bar marks (RZG-105): this one in
+        unified, both sides on the right side's; none hides it."""
+        self.overview.set_sources(views)
+        self._update_margins()
+
     def _update_margins(self) -> None:
-        self.setViewportMargins(self.gutter_width(), 0, 0, 0)
+        right = self.overview.width() if self.overview.sources else 0
+        self.setViewportMargins(self.gutter_width(), 0, right, 0)
         self._place_gutter()
         self.gutter.update()
 
     def _place_gutter(self) -> None:
         r = self.contentsRect()
         self.gutter.setGeometry(QRect(r.left(), r.top(), self.gutter_width(), r.height()))
+        v = self.viewport().geometry()  # the bar: between the text and the scroll bar
+        self.overview.setGeometry(QRect(v.right() + 1, v.top(), self.overview.width(), v.height()))
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

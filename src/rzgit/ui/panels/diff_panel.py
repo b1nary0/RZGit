@@ -290,6 +290,7 @@ class DiffPanel(Panel):
     def _unified_view(self) -> DiffView:
         if self._unified is None:
             self._unified = self._add_view(DiffView(Numbers.BOTH))
+            self._unified.set_overview_sources((self._unified,))
 
         return self._unified
 
@@ -308,6 +309,8 @@ class DiffPanel(Panel):
 
             for get in (DiffView.verticalScrollBar, DiffView.horizontalScrollBar):
                 _sync(get(left), get(right))
+
+            right.set_overview_sources((left, right))  # one bar, beside the shared scroll bar
 
             split.setStretchFactor(0, 1)
             split.setStretchFactor(1, 1)
