@@ -10,8 +10,9 @@ files couldn't be told apart. Without inotify nothing is watched, and only the
 focus refresh works.
 
 **What is watched:** the git dir and common dir (a linked worktree works), every
-folder under ``refs/``, and the working tree's folders holding a file git lists
-(cached or untracked, plus untracked folders, so an empty new folder is seen).
+folder under ``refs/``, their ``reftable/`` folders if any, and the working
+tree's folders holding a file git lists (cached or untracked, plus untracked
+folders, so an empty new folder is seen).
 Ignored folders aren't. A new name is checked with ``git check-ignore`` first,
 so an ignored file causes no refresh; names found ignored are remembered (a swap
 file written again and again costs nothing) until a ``.gitignore``, ``index`` or
@@ -21,8 +22,10 @@ needn't be watched: every stash change rewrites ``refs/stash``.
 
 **What a change reloads** (``_REF_NAMESPACES`` and the rules beside it): the index → STATUS; HEAD and
 local refs → the ref parts; remote refs → BRANCHES and REFS; replace refs and
-``shallow`` → the ref parts with ``recount`` (they change the count and
-``--merged`` without moving HEAD); ``config`` → BRANCHES and REMOTES; a working
+``shallow`` → the ref parts with ``recount`` (they change the history, the count
+and ``--merged`` without moving HEAD); a reftable repository's ``reftable/tables.list``,
+rewritten by every ref update, → the ref parts (it doesn't say which ref, RZG-152);
+``config`` → BRANCHES and REMOTES; a working
 tree name git doesn't ignore → STATUS; locks, objects and logs → nothing.
 
 **Merged:** changes are collected until ``delay_ms`` pass without one, at most
@@ -76,6 +79,7 @@ R = TypeVar("R")  # a background task's result
 # refs/stash is rewritten by every stash change, dropping an older one too.
 REF_PARTS = Refresh.HEAD | Refresh.BRANCHES | Refresh.HISTORY | Refresh.STASHES | Refresh.COUNT
 _REF_FILES = frozenset({"HEAD", "packed-refs"})  # in the git dir or the common dir
+_REFTABLE_LIST = "tables.list"  # in reftable/: renamed into place by every ref update
 # What a change under refs/ reloads, by its namespace (spec §4.3, RZG-154). One not
 # listed may move what HEAD reaches, so it reloads all of REF_PARTS.
 _REF_NAMESPACES = MappingProxyType({
@@ -452,6 +456,8 @@ class RepoWatcher(QObject):
             self._forget_ignored()  # `git add -f` may have made an ignored file tracked
         elif name in _REF_FILES:
             parts = REF_PARTS
+        elif name == _REFTABLE_LIST and os.path.basename(folder) == "reftable":
+            parts = REF_PARTS  # a reftable repository's refs: which one isn't known (RZG-152)
         elif name == "shallow":  # a shallow clone deepened: grafts change what HEAD reaches
             parts, recount = REF_PARTS, True
         elif name == "config":  # remotes and upstreams (spec §4.3)
@@ -619,6 +625,8 @@ class RepoWatcher(QObject):
 def _build(repo: Repo, max_folders: int) -> _WatchSet:
     git_dir, common_dir = repo.git_dirs()
     git_folders = [str(git_dir), str(common_dir)]
+    # A reftable repository's refs, in each git dir (a linked worktree's HEAD is its own).
+    git_folders += [str(d / "reftable") for d in (git_dir, common_dir) if (d / "reftable").is_dir()]
     git_folders += [folder for folder, _dirs, _files in os.walk(common_dir / "refs")]
     files = repo.listed_files()
     folders = {""}

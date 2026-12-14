@@ -386,7 +386,8 @@ Qt, and undo and presets come almost free.
   it belongs there.
 - **An old layout never crashes the app, it only loses what's gone:** `from_dict` raises
   `LayoutError` on a structural error, which the loader treats as no layout, and
-  `normalize` drops unknown and duplicate panels and empty containers. A format version
+  `normalize` drops unknown and duplicate panels and empty containers, and flattens a split
+  into a parent of the same orientation (so a split never holds one). A format version
   this app doesn't write is a `LayoutError` too. `test_layout_model.py`.
 
 **Presets** (`layout_presets.py`) are named states that show every panel; the first is the

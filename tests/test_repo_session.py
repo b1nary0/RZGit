@@ -896,6 +896,48 @@ class RefWalkTests(unittest.TestCase):
         self.assertIn("tag: v1", self.viewer.commit_details.refs)
 
 
+class ShallowCloneTests(unittest.TestCase):
+    """A shallow clone deepened gains history without moving HEAD (RZG-152)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        origin = make_repo(Path(self._tmp.name) / "origin")
+
+        for i in range(3):
+            commit_file(origin, "a.txt", str(i), f"commit {i}")
+
+        self.path = Path(self._tmp.name) / "clone"
+        git(self._tmp.name, "clone", "-q", "--depth", "1", origin.as_uri(), str(self.path))
+        self.session = RepoSession()
+        self.addCleanup(self.session.shutdown)
+        self.session.open(self.path)
+        wait_idle(self.session)
+
+    def test_unshallow_shows_the_new_commits(self):
+        self.assertEqual(len(self.session.history), 1)
+        head = self.session.head_sha
+        git(self.path, "fetch", "-q", "--unshallow")
+        self.assertEqual(git(self.path, "rev-parse", "HEAD").strip(), head)  # HEAD stays
+        # What the watcher sends for `shallow` (spec §4.3).
+        self.session.refresh(Refresh.HEAD | Refresh.HISTORY | Refresh.COUNT, recount=True)
+        wait_idle(self.session)
+        self.assertEqual([c.subject for c in self.session.history],
+                         ["commit 2", "commit 1", "commit 0"])
+        self.assertTrue(self.session.history_complete)
+        self.assertEqual(self.session.commit_count, 3)
+
+    def test_without_recount_an_unmoved_head_reads_no_history(self):
+        git(self.path, "fetch", "-q", "--unshallow")
+        self.session.refresh(Refresh.HISTORY)
+        wait_idle(self.session)
+        self.assertEqual(len(self.session.history), 1)  # RZG-138: nothing read
+
+
 class HistoryOrderTests(unittest.TestCase):
     """History in date or topological order (RZG-58), in pages of three commits: the
     first three differ between the two."""

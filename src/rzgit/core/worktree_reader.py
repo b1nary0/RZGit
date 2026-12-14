@@ -23,12 +23,14 @@ HEAD commit, read by the job) and those of the status's other entries.
 
 **What it watches,** rebuilt after each listing: the common dir's ``HEAD``,
 ``index`` and ``packed-refs``, ``worktrees/`` and each linked worktree's git dir,
-and every folder under ``refs/``. A linked git dir's change reads the list and that
-worktree's state; the common ``HEAD`` or ``index`` the main one's; ``packed-refs`` or
-``worktrees/`` every state. A ref's change reads the state of the worktrees that have
-that branch checked out (a ``reset --soft`` there changes their staged files), and only
-the upstream counts of the others, from one ``for-each-ref`` (RZG-161). Merged as the
-watcher's changes are.
+every folder under ``refs/``, and a reftable repository's ``reftable/`` folders. A
+linked git dir's change reads the list and that worktree's state; the common
+``HEAD`` or ``index`` the main one's; ``packed-refs``, ``worktrees/`` or the common
+``reftable/tables.list`` (it doesn't say which ref, RZG-152) every state; a linked
+worktree's own ``reftable/`` (its HEAD) its state. A ref's change reads the state
+of the worktrees that have that branch checked out (a ``reset --soft`` there
+changes their staged files), and only the upstream counts of the others, from one
+``for-each-ref`` (RZG-161). Merged as the watcher's changes are.
 
 **Not live:** unstaged edits change no git dir, and neither does a folder deleted
 outside git; both show on the next activation. After a worktree command,
@@ -357,6 +359,16 @@ class WorktreeReader(QObject):
 
         if folder == os.path.join(self._common, "worktrees"):
             return ALL, False
+
+        if os.path.basename(folder) == "reftable":  # a reftable repository's refs (RZG-152)
+            if name != "tables.list":
+                return set(), False  # its tables: tables.list names them once written
+            if folder == os.path.join(self._common, "reftable"):
+                return ALL, True
+
+            own = self._admin.get(os.path.dirname(folder))  # a linked worktree's HEAD
+            return ({own} if own is not None else set()), False
+
         if folder in self._admin:
             return ({self._admin[folder]} if name in _STATE_FILES else set()), False
 
@@ -478,6 +490,10 @@ def _watch_folders(common: str) -> tuple[str, ...]:
 
         with os.scandir(admin) as entries:
             folders.extend(e.path for e in entries if e.is_dir(follow_symlinks=False))
+
+    # A reftable repository's refs: the common ones, and each linked worktree's own.
+    folders.extend(table for folder in tuple(folders)
+                   if os.path.isdir(table := os.path.join(folder, "reftable")))
 
     for top, _dirs, _files in os.walk(os.path.join(common, "refs")):
         folders.append(top)

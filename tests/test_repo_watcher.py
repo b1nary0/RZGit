@@ -1,4 +1,5 @@
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -393,6 +394,27 @@ class RepoWatcherTests(unittest.TestCase):
         (self.path / ".git" / "shallow").write_text(self.session.head_sha + "\n")
         self.settle()
         self.assertEqual((self.calls, any(self.recounts)), ([REF_PARTS], True))
+
+    def test_a_reftable_repositorys_ref_changes_reload_the_ref_parts(self):
+        """RZG-152: its refs live in reftable/, not refs/ (git's default from 3.0)."""
+        path = Path(self._tmp.name) / "reftable"
+
+        try:
+            git(self._tmp.name, "init", "-q", "--ref-format=reftable", "-b", "main", str(path))
+        except subprocess.CalledProcessError:
+            self.skipTest("this git has no reftable")
+
+        commit_file(path, "a.txt", "1", "first")
+        self.open(path)
+        head = self.session.head_sha
+        commit_file(path, "a.txt", "2", "second")  # outside the app: HEAD's branch moves
+        self.settle()
+        self.assertEqual(self.calls, [REF_PARTS | Refresh.STATUS])  # the index too
+        self.assertNotEqual(self.session.head_sha, head)
+        self.calls.clear()
+        git(path, "branch", "other")  # a ref alone
+        self.settle()
+        self.assertEqual(self.calls, [REF_PARTS])
 
     def test_a_network_commands_remote_and_tag_changes_are_its_own(self):
         # RZG-154: the session refreshes BRANCHES when it ends; HEAD's moves still count.

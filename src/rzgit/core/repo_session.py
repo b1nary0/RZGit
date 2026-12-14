@@ -43,8 +43,9 @@ forces arrive in its first job, whose ``job_applied`` names every part it loaded
   brought up to date just before ``history_changed``.
 - The commit count never runs in the same job as HISTORY (the first page isn't
   delayed by the walk), and is counted once per HEAD: the job carries the sha of
-  the last count. ``refresh(recount=True)`` drops it, and the ``--merged`` key:
-  replace refs and shallow grafts change both without moving HEAD.
+  the last count. ``refresh(recount=True)`` drops it and the ``--merged`` key, and
+  reads the history again: replace refs and shallow grafts change all three without
+  moving HEAD (RZG-152).
 - REFS load with every job that loads BRANCHES or HISTORY, so whatever moves a ref
   reads them again. They don't come from ``git log``'s ``%D``: History runs no
   ``git log`` while HEAD hasn't moved, so a new tag would never show.
@@ -515,8 +516,9 @@ class RepoSession(QObject):
         Parts already loaded keep their new values; the rest keep the old.
         History reloads as many commits as are loaded, in whole pages.
         The count and the branches' ``merged`` aren't walked again while HEAD and
-        the tips are where they were (RZG-154); ``recount`` walks them anyway, for
-        what changes them without moving those (replace refs, a shallow clone's grafts).
+        the tips are where they were (RZG-154); ``recount`` walks them anyway, and reads
+        the history again, for what changes them without moving those (replace refs, a
+        shallow clone's grafts, RZG-152).
         """
         if self._repo is None:
             return
@@ -524,7 +526,7 @@ class RepoSession(QObject):
         self._pending |= parts
 
         if recount:
-            self._recount |= Refresh.COUNT | Refresh.BRANCHES
+            self._recount |= Refresh.COUNT | Refresh.BRANCHES | Refresh.HISTORY
 
         if not self._running:
             self._start_next()
@@ -772,7 +774,8 @@ class RepoSession(QObject):
         fresh = Refresh.HISTORY in self._forced or self._loaded_order is not self._history_order
         loaded = () if fresh else self.history
         job = SessionJob(repo=self._repo, generation=self._generation, parts=parts,
-                         loaded=loaded, more=more, status=self.status,
+                         loaded=loaded, more=more, reload_history=Refresh.HISTORY in walk,
+                         status=self.status,
                          status_digest=self._known_status_digest(),
                          commands=commands, targets=targets,
                          history_order=self._history_order,

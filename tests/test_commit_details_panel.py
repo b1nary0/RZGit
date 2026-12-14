@@ -276,9 +276,10 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.assertTrue(p.wide)
         self.assertEqual(len(p.stacks), 2)
 
-    def test_a_hidden_panel_is_built_for_the_width_of_what_holds_it(self):
-        """Built while hidden (collapsed), its own width is stale: the shown container's
-        is used, so it's arranged once, wide, not narrow first."""
+    def test_a_hidden_panel_is_arranged_for_its_width_when_shown(self):
+        """Built while hidden (collapsed), its own width is stale: its first resize,
+        when it's shown, arranges it for the real width. It never looks at a parent's
+        width (contract rule 2, RZG-152)."""
         holder = QWidget()
         self.addCleanup(holder.deleteLater)
         holder.resize(commit_details_panel.WIDE + 200, 400)
@@ -286,17 +287,14 @@ class CommitDetailsPanelTests(unittest.TestCase):
         self.panel.resize(400, 300)  # a hidden panel's stale width: narrow
         self.panel.hide()
         holder.show()
+        self.choose(self.second)
+        self.assertFalse(self.panel.wide)  # its own width, stale
+        self.panel.setGeometry(holder.rect())
+        self.panel.show()
 
-        with mock.patch.object(commit_details_panel, "PanelSegments",
-                               wraps=commit_details_panel.PanelSegments) as made:
-            self.choose(self.second)
-            self.panel.setGeometry(holder.rect())
-            self.panel.show()
+        for _ in range(3):
+            QCoreApplication.processEvents()
 
-            for _ in range(3):
-                QCoreApplication.processEvents()
-
-        self.assertEqual(made.call_count, 2)  # the message and Details: wide at once
         self.assertTrue(self.panel.wide)
 
     def test_a_panel_built_wide_starts_wide(self):

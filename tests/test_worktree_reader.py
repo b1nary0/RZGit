@@ -1,4 +1,5 @@
 import os
+import subprocess
 import shutil
 import tempfile
 import unittest
@@ -374,6 +375,29 @@ class WorktreeReaderTests(unittest.TestCase):
             self.settle()
 
         self.assertEqual({c.args[0] for c in read.call_args_list}, {str(self.linked)})
+
+    @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
+    def test_a_reftable_repositorys_ref_move_is_seen(self):
+        """RZG-152: its refs live in reftable/; tables.list doesn't say which moved."""
+        main = self.tmp / "reftable"
+
+        try:
+            git(self.tmp, "init", "-q", "--ref-format=reftable", "-b", "main", str(main))
+        except subprocess.CalledProcessError:
+            self.skipTest("this git has no reftable")
+
+        commit_file(main, "a.txt", "1\n", "first")
+        linked = self.tmp / "rt-linked"
+        git(main, "worktree", "add", "-q", "-b", "linked", str(linked))
+        self.reader.shutdown()
+        self.main = main
+        self.reader = self.make_reader()
+        self.assertIn(str(main / ".git" / "reftable"), self.reader.watched)
+        self.assertIn(str(main / ".git" / "worktrees" / "rt-linked" / "reftable"),
+                      self.reader.watched)
+        commit_file(main, "b.txt", "b\n", "second")
+        git(main, "update-ref", "refs/heads/linked", "main")  # linked's index stays: 1 staged
+        wait_until(lambda: self.reader.state(str(linked)) == WorktreeState(1))
 
     @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
     def test_a_remote_ref_move_reads_only_the_upstream_counts(self):

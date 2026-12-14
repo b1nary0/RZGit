@@ -14,8 +14,9 @@ target.
 ``LayoutError`` on a structural error and drops sizes that don't fit, so the
 splitter shares space evenly; ``normalize`` drops unknown or duplicate ids, empty
 containers and one-child splits (a one-tab group stays: its label still means
-something), keeping ``current`` on the same panel. A panel in two areas keeps
-its first place.
+something), keeping ``current`` on the same panel, and flattens a split into a
+parent of the same orientation, its share divided as it was (RZG-152); removing
+a panel does the same. A panel in two areas keeps its first place.
 
 **Moving:** ``drop_zone`` is the nearest edge within the outer quarter, else the
 centre (a tab); ``move_panel`` removes the panel (its neighbours take back its
@@ -279,8 +280,10 @@ def normalize(node: LayoutNode, known_ids: Collection[str]) -> LayoutNode | None
     """Repair a tree so it can always be built.
 
     Drops unknown and duplicate panels (the first one wins), removes empty
-    containers, collapses single-child splits, drops ``sizes`` that no longer
-    fit and clamps ``TabsNode.current``. Returns ``None`` if nothing is left.
+    containers, collapses single-child splits, flattens a split into a parent of
+    the same orientation (its share of the parent's size divided as it was, RZG-152),
+    drops ``sizes`` that no longer fit and clamps ``TabsNode.current``. Returns
+    ``None`` if nothing is left.
     """
     return _normalize(node, frozenset(known_ids), set())
 
@@ -300,7 +303,7 @@ def _normalize(node: LayoutNode, known: frozenset[str], seen: set[str]) -> Layou
                 return kids[0] if kids else None
 
             sizes = node.sizes if len(kids) == len(node.children) else None
-            return SplitNode(node.orientation, kids, valid_sizes(sizes, len(kids)))
+            return _flattened(node.orientation, kids, valid_sizes(sizes, len(kids)))
         case TabsNode():
             current_id = (
                 node.children[node.current].panel_id
@@ -319,6 +322,35 @@ def _normalize(node: LayoutNode, known: frozenset[str], seen: set[str]) -> Layou
             return TabsNode(tabs, current)
 
     raise TypeError(f"not a layout node: {node!r}")
+
+
+_EVEN = 1000  # a child's share where a split has no sizes, to divide among its own
+
+
+def _flattened(orientation: Orientation, kids: tuple[LayoutNode, ...],
+               sizes: tuple[int, ...] | None) -> SplitNode:
+    """A split of ``kids``, each child split of the same orientation replaced by its
+    children, which divide its share as they did. ``sizes``: the kids'; None if even."""
+    if not any(isinstance(k, SplitNode) and k.orientation is orientation for k in kids):
+        return SplitNode(orientation, kids, sizes)
+
+    children: list[LayoutNode] = []
+    shares: list[int] = []
+
+    for kid, share in zip(kids, sizes or (_EVEN,) * len(kids)):
+        if not (isinstance(kid, SplitNode) and kid.orientation is orientation):
+            children.append(kid)
+            shares.append(share)
+            continue
+
+        weights = kid.sizes or (1,) * len(kid.children)
+        total = sum(weights)
+        parts = [share * w // total if total else share // len(weights) for w in weights]
+        parts[-1] += share - sum(parts)  # the rounding goes to the last
+        children.extend(kid.children)
+        shares.extend(parts)
+
+    return SplitNode(orientation, tuple(children), tuple(shares))
 
 
 def valid_sizes(sizes: Any, count: int) -> tuple[int, ...] | None:
@@ -369,7 +401,8 @@ def remove_panel(root: LayoutNode, panel_id: str) -> tuple[LayoutNode | None, An
     """``root`` without ``panel_id``, and where it sat.
 
     Its share of space goes to its neighbours; a split left with one child
-    collapses into it. Returns ``(None, None)`` if it was the only panel.
+    collapses into it, and into its parent if that has the same orientation
+    (RZG-152). Returns ``(None, None)`` if it was the only panel.
     """
     return _without(root, panel_id), anchor_of(root, panel_id)
 
@@ -386,7 +419,8 @@ def _without(node: LayoutNode, panel_id: str) -> LayoutNode | None:
                 return kept[0][0] if kept else None
 
             sizes = tuple(node.sizes[i] for _, i in kept) if node.sizes is not None else None
-            return SplitNode(node.orientation, tuple(k for k, _ in kept), sizes)
+            # A child that collapsed into a split of this orientation joins this one.
+            return _flattened(node.orientation, tuple(k for k, _ in kept), sizes)
         case TabsNode():
             ids = [t.panel_id for t in node.children]
 

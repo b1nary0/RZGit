@@ -193,7 +193,11 @@ class CommitDetailsPanel(Panel):
         self._content_box.setContentsMargins(0, 0, 0, 0)
         self._content_box.setSpacing(0)
         self._stacks = ()
-        self._arrange(self._likely_width() > WIDE)
+
+        # Its own width: built while hidden (collapsed) that's stale, and its first
+        # resize, when it's shown, arranges it again (RZG-152: no parent's width).
+        self._arrange(self.width() > WIDE)
+
         self._layout.addWidget(self._content)
         self.apply_theme(self.ctx.theme.current)
 
@@ -308,17 +312,6 @@ class CommitDetailsPanel(Panel):
             old.deleteLater()
 
         self._stacks = new
-
-    def _likely_width(self) -> int:
-        """The width it will be shown at. Built while collapsed, its own width is stale:
-        the nearest shown container's (the main pane's split) is the better guess, so
-        the segments are seldom arranged twice."""
-        widget: QWidget | None = self
-
-        while widget is not None and not widget.isVisible():
-            widget = widget.parentWidget()
-
-        return (widget or self).width()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

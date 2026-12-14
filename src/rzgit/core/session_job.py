@@ -21,7 +21,8 @@ history only when what they depend on moved (RZG-154).
   listing, in both orders and whatever their dates, so they are read alone
   (``O..H``) and put before the very same loaded objects. The reader goes on too.
 - Any other move (an amend, a rebase, a checkout, a merge bringing in a side
-  branch): a reload from a new reader, down to the oldest commit loaded before (or
+  branch), or ``reload_history`` (replace refs or a shallow clone's grafts changed,
+  RZG-152): a reload from a new reader, down to the oldest commit loaded before (or
   as many whole pages), which leaves that reader where the next page starts.
 """
 
@@ -127,6 +128,9 @@ class SessionJob:
     status: tuple[FileStatus, ...]  # the latest status, for the diffs, unless STATUS loads
     # git's status output's digest: the same output again isn't parsed (RZG-160).
     status_digest: bytes | None = None
+    # Read the history again even if HEAD hasn't moved: replace refs or a shallow clone's
+    # grafts changed what git lists (RZG-152).
+    reload_history: bool = False
     commands: tuple[GitCommand, ...] = ()  # run first, in order
     targets: tuple[TargetReads, ...] = ()  # each viewer's, read after the parts (RZG-170)
     history_order: HistoryOrder = HistoryOrder.DATE
@@ -387,6 +391,9 @@ def load_history(job: SessionJob, head: str | None) -> tuple[tuple[Commit, ...],
         slot.close()
         return (), True  # no commits yet
 
+    if job.reload_history:
+        return _reload(job, head)
+
     if loaded and head != loaded[0].sha:
         added = _added(job, loaded[0].sha, head)
 
@@ -432,8 +439,9 @@ def _added(job: SessionJob, old: str, head: str) -> tuple[Commit, ...] | None:
 def _reload(job: SessionJob, head: str) -> tuple[tuple[Commit, ...], bool]:
     """Read again from ``head``: a page more than was loaded, for commits that are new
     on top, then keep everything down to the oldest commit loaded before, so what the
-    user scrolled to and selected is still there. The reader is left where the next
-    page starts."""
+    user scrolled to and selected is still there. With ``reload_history``, at least the
+    pages that were loaded: a deepened shallow clone's old oldest commit may be near
+    the top (RZG-152). The reader is left where the next page starts."""
     loaded, page = job.loaded, HISTORY_PAGE
     pages = max(1, -(-len(loaded) // page)) * page  # loaded, in whole pages
     extra = page if job.more else 0
@@ -447,7 +455,8 @@ def _reload(job: SessionJob, head: str) -> tuple[tuple[Commit, ...], bool]:
         found = next((i for i, c in enumerate(commits) if c.sha == oldest), -1)
 
         if found >= 0:
-            keep = min(want, found + 1 + extra)
+            least = pages if job.reload_history else 0
+            keep = min(want, max(found + 1, least) + extra)
 
     if keep < len(commits):
         reader.unread(commits[keep:])

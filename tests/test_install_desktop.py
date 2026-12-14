@@ -15,7 +15,15 @@ SCRIPT = ROOT / "packaging" / "linux" / "install-desktop.sh"
 TEMPLATE = ROOT / "packaging" / "linux" / "rzgit.desktop"
 
 
+XDG_UTILS = bool(shutil.which("xdg-desktop-menu") and shutil.which("xdg-icon-resource"))
+
+
 class InstallDesktopTests(unittest.TestCase):
+    """With xdg-utils if it's installed (RZG-152), told not to refresh the caches."""
+
+    path = os.environ.get("PATH", "")
+    with_xdg_utils = XDG_UTILS
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -28,9 +36,14 @@ class InstallDesktopTests(unittest.TestCase):
 
     def run_script(self, *args, exec_path=None):
         env = dict(os.environ, XDG_DATA_HOME=str(self.data), RZGIT_NO_CACHE_REFRESH="1",
+                   XDG_CONFIG_HOME=str(self.config), PATH=self.path,
                    RZGIT_EXEC=str(exec_path or self.exec_path))
-        return subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True,
-                              text=True)
+        return subprocess.run([shutil.which("bash"), str(SCRIPT), *args], env=env,
+                              capture_output=True, text=True)
+
+    @property
+    def config(self):
+        return Path(self._tmp.name) / "config"  # xdg-desktop-menu writes a menu stub there
 
     @property
     def entry(self):
@@ -52,6 +65,11 @@ class InstallDesktopTests(unittest.TestCase):
 
         for size in ICON_SIZES:
             self.assertEqual(self.icon(size).read_bytes(), icon_file(size).read_bytes(), size)
+
+    def test_installs_with_xdg_utils_only_where_they_are(self):
+        self.assertEqual(self.run_script().returncode, 0)
+        stub = self.config / "menus" / "applications-merged" / "xdg-desktop-menu-dummy.menu"
+        self.assertEqual(stub.exists(), self.with_xdg_utils)
 
     def test_reinstall_is_clean(self):
         self.run_script()
@@ -128,3 +146,19 @@ class InstallDesktopTests(unittest.TestCase):
             result = subprocess.run(["desktop-file-validate", str(path)], capture_output=True,
                                     text=True)
             self.assertEqual((result.returncode, result.stdout), (0, ""), path)
+
+
+class InstallDesktopWithoutXdgUtilsTests(InstallDesktopTests):
+    """The same where xdg-utils isn't installed: the files are only copied (RZG-152)."""
+
+    with_xdg_utils = False
+
+    def setUp(self):
+        super().setUp()
+        tools = Path(self._tmp.name) / "tools"  # only what the script runs
+        tools.mkdir()
+
+        for tool in ("basename", "cp", "dirname", "mkdir", "mktemp", "rm", "rmdir"):
+            (tools / tool).symlink_to(shutil.which(tool))
+
+        self.path = str(tools)

@@ -275,6 +275,15 @@ class AreaStateTests(unittest.TestCase):
         self.assertIsNone(flatten(state()))
 
 
+def _nested_same(node) -> bool:
+    """A split with a child split of the same orientation, anywhere in ``node``."""
+    if not isinstance(node, SplitNode):
+        return False
+
+    return any((isinstance(c, SplitNode) and c.orientation is node.orientation)
+               or _nested_same(c) for c in node.children)
+
+
 class NormalizeTests(unittest.TestCase):
     def test_valid_tree_is_unchanged(self):
         known = {"controls", "branches", "worktrees", "files", "history", "diff", "staged", "commit", "commit_details", "commit_files", "stash"}
@@ -314,6 +323,32 @@ class NormalizeTests(unittest.TestCase):
             with self.subTest(sizes=sizes):
                 self.assertEqual(normalize(SplitNode(H, (A, B), sizes=sizes), KNOWN),
                                  SplitNode(H, (A, B)))
+
+    def test_flattens_a_split_into_a_parent_of_the_same_orientation(self):
+        """RZG-152: the inner split's share is divided as it was."""
+        tree = SplitNode(H, (A, SplitNode(H, (B, C), sizes=(1, 3))), sizes=(200, 400))
+        self.assertEqual(normalize(tree, KNOWN), SplitNode(H, (A, B, C), sizes=(200, 100, 300)))
+        even = SplitNode(H, (A, SplitNode(H, (B, C))))  # no sizes: shares as shown
+        self.assertEqual(normalize(even, KNOWN), SplitNode(H, (A, B, C), sizes=(1000, 500, 500)))
+        across = SplitNode(H, (A, SplitNode(V, (B, C))))
+        self.assertEqual(normalize(across, KNOWN), across)  # another orientation stays
+
+    def test_random_drags_never_nest_a_split_in_its_own_orientation(self):
+        """26 of 2,000 random 4-drag sequences used to (ARCH-30)."""
+        import random
+
+        rng = random.Random(152)
+        ids = panel_ids(DEFAULT_LAYOUT)
+
+        for _ in range(2000):
+            layout = DEFAULT_STATE
+
+            for _ in range(4):
+                panel, target = rng.sample(ids, 2)
+                layout = layout.move(panel, target, rng.choice(list(DropZone)))
+
+            for tree in layout.areas.values():
+                self.assertFalse(_nested_same(tree), tree)
 
     def test_current_follows_its_panel(self):
         tree = TabsNode((PanelNode("x"), A, B), current=2)

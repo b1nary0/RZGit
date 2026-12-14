@@ -58,7 +58,8 @@ packaging/linux/install-desktop.sh
 
 It installs for your user only, under `~/.local/share`, and the entry starts this
 checkout's `.venv/bin/rzgit`. Run it again after moving the checkout or updating the
-icons: each run is a clean reinstall. To remove it:
+icons: each run is a clean reinstall. With xdg-utils installed it uses them, so any
+desktop is told about the entry at once. To remove it:
 
 ```sh
 packaging/linux/install-desktop.sh --uninstall
