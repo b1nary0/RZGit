@@ -31,7 +31,9 @@ python3 -m venv --system-site-packages .venv
 .venv/bin/pip install -e . --config-settings editable_mode=compat
 ```
 
-(`editable_mode=compat` keeps Pylance able to resolve the `src/` imports.)
+(`editable_mode=compat` keeps Pylance able to resolve the `src/` imports.) It also
+installs Pygments, at the version `pyproject.toml` pins, which colours code in the Diff
+panel.
 
 For development, also install mypy and ruff, which the tests run (the `dev` extra's
 pins):

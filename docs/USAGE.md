@@ -420,6 +420,16 @@ lines" row, and click that row to unfold it. Right-click for **Fold All Unchange
 **Unfold All**. The *Diff* settings say how long a stretch must be and whether files open
 folded.
 
+**Syntax colours.** Code is coloured by its language, the way an editor colours it:
+keywords, strings, comments, numbers, the names of functions and classes where they're
+defined, and operators each have their own colour. The language comes from the file's name;
+a file whose language isn't known shows in the plain text colour. Each side of a hunk is
+coloured as one piece of code, so a string or comment over several lines is coloured right
+inside the hunk (a hunk that starts inside one can begin wrong). A line over 1,000
+characters stays plain. Lines are coloured as they come into view, so after a jump far down
+a long file the colours can take a moment to appear. Turn it off with *Colour code by its
+language* in the *Diff* settings.
+
 **Overview bar.** A thin bar beside the scroll bar shows the whole diff at once, from top
 to bottom. Removed lines are marked on its left half and added lines on its right half,
 in their colours, and the part on screen is outlined. Click the bar to jump to that place,
@@ -706,8 +716,9 @@ needs a restart.
   **Monospace font** and **Monospace font size** used by diffs and commit hashes.
 - **Diff:** how long a stretch of unchanged lines must be before it can be folded, how
   many lines are kept next to a change, whether stretches are folded when a whole file
-  opens, the **Tab width**, the length above which RZGit asks before showing a diff, and
-  the **Context lines above and below a change** (3 by default).
+  opens, the **Tab width**, the length above which RZGit asks before showing a diff, the
+  **Context lines above and below a change** (3 by default), and whether to **Colour code
+  by its language** (on by default).
 - **History:** the **Date format**, which is either the ISO format with or without
   seconds, or your locale's short format. It applies to the dates in History, Commit
   Details and the Stashes panel's tooltips, which are all in your local time.

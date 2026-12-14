@@ -10,7 +10,9 @@ from PySide6.QtWidgets import QApplication, QPlainTextEdit
 from rzgit.ui.panels import diff_rows
 from rzgit.ui.panels.diff_rows import NO_NEWLINE, DiffRow, RowKind, TextPos
 from rzgit.ui.panels.diff_gutter import MARKS
+from rzgit.ui.panels import diff_view
 from rzgit.ui.panels.diff_view import DiffView, Numbers
+from rzgit.ui.panels.syntax_colours import lexer_for
 from rzgit.ui.theme.app_theme import DARK_THEME, LIGHT_THEME
 from tests.support import linked_rows, near, qt_app
 
@@ -592,3 +594,125 @@ class DiffViewRenderTests(unittest.TestCase):
         rows[150] = DiffRow(RowKind.CONTEXT, "changed again", 151, 151)
         view.set_rows(rows)
         self.assertEqual(view.verticalScrollBar().value(), 0)
+
+
+class DiffViewSyntaxTests(unittest.TestCase):
+    """Code coloured by its language (RZG-108)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self.view = DiffView(Numbers.BOTH)
+        self.addCleanup(self.view.deleteLater)
+        self.view.set_theme(LIGHT_THEME)
+        self.view.resize(600, 300)
+        self.view.show()
+        self.python = lexer_for("a.py")
+
+    def show(self, rows, lexer="python"):
+        self.view.set_syntax(self.python if lexer == "python" else lexer)
+        self.view.set_rows(rows)
+        self.paint()
+
+    def paint(self):
+        self.view.viewport().repaint()
+        QApplication.processEvents()
+
+    def colours(self, n):
+        """Row ``n``'s block's formats: (start, length, colour)."""
+        layout = self.view.document().findBlockByNumber(n).layout()
+        return [(r.start, r.length, r.format.foreground().color().name()) for r in layout.formats()]
+
+    def rows(self, count):
+        return [DiffRow(RowKind.ADDED, f"def f{n}(x): return x + {n}", None, n + 1)
+                for n in range(count)]
+
+    def test_rows_on_screen_get_the_theme_s_colours(self):
+        self.show([DiffRow(RowKind.HUNK, "@@ -0,0 +1 @@"),
+                   DiffRow(RowKind.ADDED, "def run(): return 1  # one", None, 1)])
+        c = LIGHT_THEME.colors
+        self.assertEqual(self.colours(1), [(0, 3, c.syntax_keyword), (4, 3, c.syntax_name),
+                                           (11, 6, c.syntax_keyword), (18, 1, c.syntax_number),
+                                           (21, 5, c.syntax_comment)])
+        self.assertEqual(self.colours(0), [])  # a header keeps its own colour
+        self.assertEqual(self.view.syntax_spans(0), ())
+
+    def test_a_diff_of_up_to_so_many_rows_is_coloured_in_its_first_paint(self):
+        QApplication.processEvents()  # shown: a repaint paints
+        self.view.set_syntax(self.python)
+        self.view.set_rows(self.rows(diff_view.SYNTAX_DEFER_ROWS))
+        self.view.viewport().repaint()  # one paint, no events
+        self.assertTrue(self.colours(0))
+
+    def test_a_longer_one_shows_plain_first_and_is_coloured_a_frame_later(self):
+        QApplication.processEvents()  # shown: a repaint paints
+        self.view.set_syntax(self.python)
+        self.view.set_rows(self.rows(diff_view.SYNTAX_DEFER_ROWS + 1))
+        self.view.viewport().repaint()
+        self.assertTrue(self.view._lex_timer.isActive())  # painted, plain: colours to come
+        self.assertEqual(self.colours(0), [])
+        self.settle(0)
+        self.assertTrue(self.colours(0))
+
+    def test_only_the_rows_on_screen_are_coloured(self):
+        self.show(self.rows(3000))
+        self.settle(0)
+        self.assertTrue(self.colours(0))
+        self.assertEqual(self.colours(2500), [])
+        self.assertIsNone(self.view.syntax_spans(2500))  # not even lexed
+        self.view.verticalScrollBar().setValue(2490)
+        self.paint()  # lexes towards it for a budget's time, then the timer goes on
+        self.settle(2500)
+        self.assertTrue(self.colours(2500))
+        self.assertEqual(self.colours(1000), [])  # lexed on the way, but never on screen
+
+    def settle(self, n):
+        for _ in range(500):
+            QApplication.processEvents()
+
+            if self.colours(n):
+                return
+
+    def test_lexing_past_its_budget_carries_on_in_later_paints(self):
+        with mock.patch.object(diff_view, "SYNTAX_BUDGET", 0):
+            self.view.set_syntax(self.python)
+            self.view.set_rows(self.rows(400))
+            self.view.viewport().repaint()  # one paint, no events: the timer's are still to come
+            last = self.view.visible_rows(self.view.viewport().rect())
+            bottom = max(n for n, *_rest in last)
+            self.assertEqual(self.colours(bottom), [])  # stopped at once: the timer goes on
+            self.settle(bottom)
+
+        self.assertTrue(self.colours(bottom))
+
+    def test_plain_without_a_lexer_and_turning_it_off_takes_the_colours_off(self):
+        self.show(self.rows(5), lexer=None)
+        self.assertEqual(self.colours(0), [])
+        self.view.set_syntax(self.python)
+        self.paint()
+        self.assertTrue(self.colours(0))
+        self.view.set_syntax(None)
+        self.assertEqual(self.colours(0), [])
+
+    def test_a_new_theme_paints_them_again_in_its_colours(self):
+        self.show(self.rows(3))
+        self.view.set_theme(DARK_THEME)
+        self.paint()
+        self.assertEqual(self.colours(0)[0][2], DARK_THEME.colors.syntax_keyword)
+
+    def test_new_rows_are_lexed_again(self):
+        self.show(self.rows(3))
+        self.view.set_rows([DiffRow(RowKind.ADDED, "x = 'a'", None, 1), *self.rows(3)[1:]],
+                           keep_scroll=True)
+        self.paint()
+        self.assertEqual([colour for *_span, colour in self.colours(0)],
+                         [LIGHT_THEME.colors.syntax_operator, LIGHT_THEME.colors.syntax_string])
+
+    def test_the_text_and_its_copy_are_unchanged(self):
+        rows = self.rows(3)
+        self.show(rows)
+        self.assertEqual(self.view.toPlainText(), "\n".join(r.text for r in rows))
+        self.view.selectAll()
+        self.assertEqual(self.view.copied_text(), "\n".join(r.text for r in rows))

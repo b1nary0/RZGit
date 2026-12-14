@@ -96,6 +96,14 @@ class ThemeColors:
     diff_overview_added: str  # its marks: each at least 4.5:1 on its background
     diff_overview_removed: str
     diff_overview_view: str  # the outline of the rows on screen
+    # Code coloured by its language (RZG-108): 4.5:1 on every line background, 3:1 on
+    # the changed words' highlights.
+    syntax_keyword: str
+    syntax_string: str
+    syntax_comment: str
+    syntax_number: str
+    syntax_name: str  # a function's or class's name where it's defined
+    syntax_operator: str
     # the counts on Pull and Push (spec §5.4, RZG-94): ≥ 4.5:1 on the bar, hover and pressed
     upstream_behind: str  # Pull's ↓n: commits to bring in
     upstream_ahead: str  # Push's ↑n: commits to send
@@ -333,6 +341,12 @@ LIGHT_THEME = AppTheme(
         diff_overview_added="#187a34",
         diff_overview_removed="#c0362c",
         diff_overview_view="#767676",
+        syntax_keyword="#752192",
+        syntax_string="#125725",
+        syntax_comment="#4b4b4b",
+        syntax_number="#793900",
+        syntax_name="#154b8d",
+        syntax_operator="#00555c",
         upstream_behind="#0a4a8a",  # dark blue: 4.5:1 even on a pressed button
         upstream_ahead="#58289a",  # violet
     ),
@@ -418,6 +432,12 @@ DARK_THEME = AppTheme(
         diff_overview_added="#3fb950",
         diff_overview_removed="#f2645a",
         diff_overview_view="#8b8d98",
+        syntax_keyword="#cca0ff",
+        syntax_string="#8fd19e",
+        syntax_comment="#b0b5bd",
+        syntax_number="#f0b070",
+        syntax_name="#7fbfff",
+        syntax_operator="#6fd6d6",
         upstream_behind="#8cc8ff",  # light blue
         upstream_ahead="#d8b4ff",  # light violet
     ),

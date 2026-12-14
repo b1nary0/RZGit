@@ -1415,3 +1415,103 @@ class DiffPanelWholeFileTests(unittest.TestCase):
         self.assertEqual(self.panel.shown_views, (self.view(),))
         self.assertEqual(self.panel.hint, "Unified: whole file added")
         self.assertEqual(len([r for r in self.view().rows if r.kind is RowKind.ADDED]), 40)
+
+
+class DiffPanelSyntaxTests(unittest.TestCase):
+    """Code coloured by its language (RZG-108)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = make_repo(Path(self._tmp.name) / "repo")
+        code = "".join(f"def f{n}(x):\n    return x + {n}\n" for n in range(60))
+        commit_file(self.repo, "a.py", code, "first")
+        commit_file(self.repo, "notes.zzz", code, "second")
+        changed = code.replace("return x + 3\n", "return x - 3\n").replace("def f50", "def g50")
+        (self.repo / "a.py").write_text(changed)
+        (self.repo / "notes.zzz").write_text(changed)
+        self.ctx = make_panel_context(self)
+        self.session = self.ctx.session
+        self.addCleanup(self.session.shutdown)
+        self.session.open(self.repo)
+        wait_idle(self.session)
+        self.panel = DiffPanel(self.ctx)
+        self.addCleanup(self.panel.deleteLater)
+        self.panel.resize(700, 400)
+        self.panel.show()
+
+    def select(self, path):
+        self.ctx.selection.file = FileSelection(path, FileSource.WORKTREE)
+        self.settle()
+
+    def settle(self):
+        wait_idle(self.session)
+
+        for view in self.panel.shown_views:
+            view.viewport().repaint()
+
+        QApplication.processEvents()
+
+    def coloured(self, view):
+        """The rows on screen with syntax colours."""
+        doc = view.document()
+        return [n for n, *_rest in view.visible_rows(view.viewport().rect())
+                if doc.findBlockByNumber(n).layout().formats()]
+
+    def test_code_is_coloured_by_the_file_s_language(self):
+        self.select("a.py")
+        view = self.panel.unified_view
+        self.assertTrue(self.coloured(view))
+        keyword = LIGHT_THEME.colors.syntax_keyword
+        n = next(n for n, r in enumerate(view.rows) if r.text.startswith("def"))
+        self.assertEqual(view.syntax_spans(n)[0][:2], (0, 3))
+        self.assertEqual(self.ctx.theme.current.colors.syntax_keyword, keyword)
+
+    def test_a_file_with_no_known_language_stays_plain(self):
+        self.select("a.py")  # its lexer first: another file's isn't taken for this one's
+        self.select("notes.zzz")
+        self.assertEqual(self.coloured(self.panel.unified_view), [])
+
+    def test_turned_off_no_lexer_is_looked_for(self):
+        self.ctx.prefs.set(diff_panel.SYNTAX, False)
+
+        with mock.patch.object(diff_panel, "lexer_for", side_effect=AssertionError):
+            self.select("a.py")
+            self.ctx.actions.side_by_side_diff.setChecked(True)
+            self.settle()
+
+        self.assertEqual(self.coloured(self.panel.side_views[1]), [])
+
+    def test_the_setting_turns_it_off_and_on(self):
+        self.select("a.py")
+        view = self.panel.unified_view
+        self.ctx.prefs.set(diff_panel.SYNTAX, False)
+        self.settle()
+        self.assertEqual(self.coloured(view), [])
+        self.ctx.prefs.set(diff_panel.SYNTAX, True)
+        self.settle()
+        self.assertTrue(self.coloured(view))
+
+    def test_side_by_side_colours_each_side(self):
+        self.ctx.actions.side_by_side_diff.setChecked(True)
+        self.select("a.py")
+        left, right = self.panel.side_views
+        self.assertTrue(self.coloured(left))
+        self.assertTrue(self.coloured(right))
+        n = next(n for n, r in enumerate(left.rows) if r.kind is RowKind.REMOVED)
+        self.assertTrue(left.syntax_spans(n))  # the removed line, from the old side
+
+    def test_a_fold_colours_the_rows_it_shows(self):
+        self.ctx.actions.whole_file_diff.setChecked(True)
+        self.select("a.py")
+        view = self.panel.unified_view
+        self.panel.fold_all()
+        self.settle()
+        shown = [n for n, *_rest in view.visible_rows(view.viewport().rect())
+                 if view.rows[n].kind in (RowKind.CONTEXT, RowKind.ADDED, RowKind.REMOVED)]
+        self.assertEqual(self.coloured(view), [n for n in shown if view.syntax_spans(n)])
+        self.assertTrue(self.coloured(view))

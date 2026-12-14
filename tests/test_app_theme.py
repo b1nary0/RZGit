@@ -188,6 +188,43 @@ class DiffOverviewColourTests(unittest.TestCase):
                                     20, variant.name)
 
 
+SYNTAX = ("syntax_keyword", "syntax_string", "syntax_comment", "syntax_number", "syntax_name",
+          "syntax_operator")
+
+
+class SyntaxColourTests(unittest.TestCase):
+    """Code coloured by its language in the Diff panel (RZG-108)."""
+
+    LINES = ("content_bg", "diff_added_bg", "diff_removed_bg", "diff_added_selected_bg",
+             "diff_removed_selected_bg", "diff_filler_bg")
+    WORDS = ("diff_added_word", "diff_removed_word")
+
+    def test_readable_on_every_line_background(self):
+        for theme in ALL_THEMES:
+            c = theme.colors
+
+            for name in SYNTAX:
+                for background in self.LINES:
+                    self.assertGreaterEqual(contrast(getattr(c, name), getattr(c, background)),
+                                            4.5, (theme.name, name, background))
+
+                for background in self.WORDS:  # short spans: WCAG's 3:1
+                    self.assertGreaterEqual(contrast(getattr(c, name), getattr(c, background)),
+                                            3, (theme.name, name, background))
+
+    def test_each_stands_apart_from_the_text_and_the_others(self):
+        for theme in THEMES:
+            c = theme.colors
+            colours = [getattr(c, name) for name in SYNTAX]
+
+            for name, colour in zip(SYNTAX, colours, strict=True):
+                self.assertGreaterEqual(delta_e(colour, c.text), 10, (theme.name, name))
+
+            for i, a in enumerate(colours):
+                for b in colours[i + 1:]:
+                    self.assertGreaterEqual(delta_e(a, b), 15, (theme.name, a, b))
+
+
 class UpstreamCountTests(unittest.TestCase):
     """The ↓n and ↑n on Pull and Push (spec §7.1, RZG-94)."""
 

@@ -1330,6 +1330,130 @@ def m28_diff_overview(ctx: Context) -> list[Row]:
                 verdict(read_ms + paint_ms, 8, 2), numbers)]
 
 
+def python_lines(count: int, changed: bool) -> str:
+    """``count`` lines of Python: functions with strings, comments, numbers and a
+    docstring; ``changed`` changes every 50th function."""
+    lines: list[str] = []
+    k = 0
+
+    while len(lines) < count:
+        tweak = changed and k % 50 == 0
+        lines += [f"def handle_{k}(value, limit={k % 97}):",
+                  f'    """Handle the {k}th value, up to its limit."""',
+                  f"    # step {k}: {'scaled' if tweak else 'checked'} against the limit",
+                  f"    if value > limit * {3 if tweak else 2} and not value % {k % 7 + 1}:",
+                  f"        return f'{{value}} over {k}' + str(limit)",
+                  "    return [value, limit, None]", ""]
+        k += 1
+
+    return "\n".join(lines[:count]) + "\n"
+
+
+@measurement("34", "RZG-108", "a 20k-line and a 200-line Python diff with and without syntax colours")
+def m34_syntax_colours(ctx: Context) -> list[Row]:
+    from rzgit.core.selection import FileSelection, FileSource
+    from rzgit.ui.panels import diff_panel
+
+    repo = copy_repo(ctx.repos / "R3", ctx.scratch / "m34")
+    lines = ctx.sizes.big_lines
+    sizes = {"big.py": lines, "small.py": 200}
+
+    for path, count in sizes.items():
+        (repo / path).write_text(python_lines(count, False))
+
+    git(repo, "add", *sizes)
+    git(repo, "commit", "-q", "-m", "python")
+
+    for path, count in sizes.items():
+        (repo / path).write_text(python_lines(count, True))
+
+    numbers: dict[str, float] = {}
+    syntax = getattr(diff_panel, "SYNTAX", None)  # none before RZG-108
+
+    with ctx.app("m34-app") as app:
+        window = app.open(repo)
+        window.ctx.actions.side_by_side_diff.setChecked(False)
+        window.ctx.actions.whole_file_diff.setChecked(True)
+        panel = app.panel(window, "diff")
+        other = FileSelection("big.txt", FileSource.WORKTREE)
+
+        def show(path: str) -> Any:
+            """Open ``path``'s diff (from another's): the times to its first paint and
+            until its top is coloured (0 without colours), and its view."""
+            window.ctx.selection.select([other], other)  # away, and back: opened again
+            wait_until(lambda: panel._shown == other and not window.session.busy, 120,
+                       "big.txt's diff")
+            pump(0.1)
+            file = FileSelection(path, FileSource.WORKTREE)
+            start = time.perf_counter()
+            window.ctx.selection.select([file], file)
+            wait_until(lambda: panel._shown == file and panel._diff is not None
+                       and not window.session.busy, 120, f"{path}'s diff")
+
+            if panel._diff.too_large:  # past the Large diff limit: Show anyway
+                panel._load_full()
+                wait_until(lambda: panel._diff is not None and not panel._diff.too_large
+                           and not window.session.busy, 120, f"{path}'s whole diff")
+
+            view = panel.unified_view
+            view.viewport().repaint()  # the first paint
+            opened = time.perf_counter() - start
+            top = view.document().findBlockByNumber(
+                next(k for k, row in enumerate(view.rows) if row.text.startswith("def")))
+
+            if not view.syntax_spans(0) and syntax is not None and window.ctx.prefs.value(syntax):
+                wait_until(lambda: bool(top.layout().formats()), 10, f"{path}'s colours")
+
+            coloured = time.perf_counter() - start if top.layout().formats() else 0.0
+            return opened, coloured, view
+
+        for on in (False, True):
+            name = "on" if on else "off"
+
+            if syntax is not None:
+                window.ctx.prefs.set(syntax, on)
+
+            for path, key in (("small.py", "small"), ("big.py", "big")):
+                times = [show(path) for _ in range(5)]
+                numbers[f"{key}_open_{name}_ms"] = median_ms([t[0] for t in times])
+                numbers[f"{key}_coloured_{name}_ms"] = median_ms([t[1] for t in times])
+
+            view = times[-1][2]
+            bar, rng = view.verticalScrollBar(), random.Random(34)
+            pump(0.5)  # the timer's paints: the top is coloured
+            steps = []
+
+            for _ in range(200):  # a step down a page, as a wheel or Page Down would
+                start = time.perf_counter()
+                bar.setValue(min(bar.value() + rng.randrange(3, 40), bar.maximum()))
+                view.viewport().repaint()
+                steps.append(time.perf_counter() - start)
+
+            numbers[f"step_{name}_ms"] = median_ms(steps)
+            numbers[f"step_{name}_max_ms"] = ms(max(steps))
+
+            if on and syntax is not None:  # a jump to the end: how long until it's coloured
+                bar.setValue(bar.maximum())
+                start = time.perf_counter()
+                last = max(k for k, row in enumerate(view.rows) if row.text.startswith("def"))
+                wait_until(functools.partial(view.syntax_spans, last), 60, "the end's colours")
+                numbers["jump_coloured_ms"] = ms(time.perf_counter() - start)
+
+    n = numbers
+    extra = n["big_open_on_ms"] - n["big_open_off_ms"]
+    return [Row("34", "RZG-108", "200 lines, then {lines:,} lines: opening, and until the top is "
+                "coloured (medians), colours off → on".format(lines=lines),
+                f"small {n['small_open_off_ms']} → {n['small_open_on_ms']} ms, coloured at "
+                f"{n['small_coloured_on_ms']} ms; big {n['big_open_off_ms']} → "
+                f"{n['big_open_on_ms']} ms, coloured at {n['big_coloured_on_ms']} ms",
+                verdict(extra, 8, 2), numbers),
+            Row("34", "RZG-108", f"{lines:,} lines: a scroll step (median / max), colours off → "
+                "on; a jump to the end until it's coloured",
+                f"step {n['step_off_ms']} / {n['step_off_max_ms']} → {n['step_on_ms']} / "
+                f"{n['step_on_max_ms']} ms; jump {n.get('jump_coloured_ms', 0.0)} ms",
+                verdict(n["step_on_max_ms"] - n["step_off_max_ms"], 16, 4), numbers)]
+
+
 @measurement("33", "RZG-168", "a new History search while the old one's git still sorts")
 def m33_search_stop(ctx: Context) -> list[Row]:
     from rzgit.core.history_search import HistoryFilter

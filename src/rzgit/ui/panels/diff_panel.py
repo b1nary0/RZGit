@@ -26,6 +26,8 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from types import MappingProxyType
 
+from typing import TYPE_CHECKING
+
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -65,6 +67,7 @@ from rzgit.ui.panels.diff_rows import (
     symbol_line_at,
 )
 from rzgit.ui.panels.diff_view import TAB_WIDTH, DiffView, Numbers, Place
+from rzgit.ui.panels.syntax_colours import lexer_for
 from rzgit.ui.panels.diff_find import DiffFind
 from rzgit.ui.widgets.find_bar import FindBar
 from rzgit.ui.widgets.flat_button import set_flat
@@ -73,6 +76,9 @@ from rzgit.ui.theme.app_theme import AppTheme, ThemeMetrics
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.context_menu import show_menu
 from rzgit.ui.widgets.plain_text import plain_label, plain_tip
+
+if TYPE_CHECKING:  # Pygments is imported when a file's lexer is first looked for
+    from pygments.lexer import Lexer
 
 LOADING_DELAY_MS = 150  # a diff that takes longer shows "Loading…"
 
@@ -114,6 +120,10 @@ CONTEXT_OFF_TIP = "Show Whole File shows every line"
 CONTEXT_GAP = 8  # px before the Context label
 # The Hunk Headers mode is for hunks with no lines skipped before them (RZG-98).
 HEADERS_TIP = "Hunk headers where no lines are skipped: the whole file, or context shared by two hunks"
+SYNTAX = declare(Setting(
+    "diff/syntax_colours", default=True, label="Colour code by its language", page="Diff",
+    help="Keywords, strings, comments, numbers, names and operators each in their own "
+         "colour, the language found from the file's name."))
 _FOLD_KEYS = (FOLD_MIN.key, FOLD_KEPT.key, FOLD_ON_OPEN.key)
 
 
@@ -143,6 +153,7 @@ class DiffPanel(Panel):
 
     def _setup(self) -> None:
         self._file: FileSelection | None = None  # selected: shown, or on its way
+        self._lexer: tuple[str, Lexer | None] | None = None  # the last path's lexer (RZG-108)
         self._shown: FileSelection | None = None  # whose diff is on screen
         self._diff: FileDiff | None = None
         self._whole = False  # the shown diff is of the whole file
@@ -489,6 +500,12 @@ class DiffPanel(Panel):
             self._rerender()
         elif key == LARGE_DIFF.key and self._file is not None:
             self._request(self._file)  # the diff on screen stays until the new one is in
+        elif key == SYNTAX.key:
+            lexer = self._syntax_lexer()
+
+            for view in (self._unified, self._left, self._right):
+                if view is not None:
+                    view.set_syntax(lexer)
         elif key == CONTEXT_LINES.key:
             self._show_context(self.ctx.prefs.value(CONTEXT_LINES))  # typed, and in range
 
@@ -615,8 +632,11 @@ class DiffPanel(Panel):
 
         buttons = verb if link and verb else ""
 
+        lexer = self._syntax_lexer()
+
         for n, view in enumerate(views):
             view.set_line_buttons(buttons)
+            view.set_syntax(lexer)
 
             if self._view_shows.get(id(view)) != shows:
                 view.set_rows(sides[n], keep_scroll, partners=partners[n], fold_marks=marks)
@@ -629,6 +649,19 @@ class DiffPanel(Panel):
         self._stack.setCurrentWidget(page)
         self._steps.start()
         self.diff_find.rows_changed()
+
+    def _syntax_lexer(self) -> Lexer | None:
+        """The shown file's lexer, while Colour code by its language is on; None for
+        plain text."""
+        if self._shown is None or not self.ctx.prefs.value(SYNTAX):
+            return None
+
+        path = self._shown.path
+
+        if self._lexer is None or self._lexer[0] != path:
+            self._lexer = (path, lexer_for(path))
+
+        return self._lexer[1]
 
     def _build(self, diff: FileDiff, side_by_side: bool) -> BuiltRows:
         """``diff``'s rows before folding, shown this way: built again only when the

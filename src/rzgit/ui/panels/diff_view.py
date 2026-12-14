@@ -16,11 +16,14 @@ the panel to fold or unfold.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, Signal
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QClipboard,
     QColor,
@@ -36,6 +39,7 @@ from PySide6.QtGui import (
     QResizeEvent,
     QTextCharFormat,
     QTextCursor,
+    QTextLayout,
 )
 from PySide6.QtWidgets import QFrame, QPlainTextEdit, QToolTip, QWidget
 
@@ -52,13 +56,22 @@ from rzgit.ui.panels.diff_rows import (
     word_spans,
 )
 from rzgit.ui.panels.line_selection import LineSelection
+from rzgit.ui.panels.syntax_colours import Syntax, SyntaxColours, SyntaxSpans
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.plain_text import plain_tip
 
+if TYPE_CHECKING:  # Pygments is imported when a file's lexer is first looked for
+    from pygments.lexer import Lexer
+
 _LINK_PADDING = 8  # px around a hunk header's link
 TAB_WIDTH = 4  # in spaces, unless set (a setting, spec §8.2)
 _FIND_OUTLINE = 1  # px: the current Find match's outline
+SYNTAX_BUDGET = 0.004  # s of lexing per paint (RZG-108), so a scroll step stays in one frame;
+# a timer paints again for the rest
+# More rows than this are shown plain at first, and coloured a frame later: finding
+# their texts takes about 0.35 µs a row (RZG-108), so fewer cost under a millisecond.
+SYNTAX_DEFER_ROWS = 2000
 
 
 class Numbers(Enum):
@@ -98,6 +111,18 @@ class DiffView(QPlainTextEdit):
         self._has_folds = False  # a fold row is filled while the text selection covers it
         self._text_selection_bg = QColor()
         self._words: tuple[int, int] | None = None  # the first word of a Ctrl-drag
+        # Syntax colours (RZG-108): the lexer (None: plain), the rows' spans, the rows
+        # whose blocks have their formats, and a timer that paints again while the
+        # rows on screen aren't all lexed.
+        self._lexer: Lexer | None = None
+        self._old_side = numbers is Numbers.OLD
+        self._syntax: SyntaxColours | None = None
+        self._syntax_formats: dict[Syntax, QTextCharFormat] = {}
+        self._formatted: set[int] = set()
+        self._lex_timer = QTimer(self)
+        self._lex_timer.setSingleShot(True)
+        self._lex_timer.setInterval(0)
+        self._lex_timer.timeout.connect(self._on_lex_timer)
         self.selection = LineSelection(self)
         self.selection.changed.connect(self._selection_changed)
         self.selectionChanged.connect(self._text_selection_changed)
@@ -145,6 +170,8 @@ class DiffView(QPlainTextEdit):
         self._rows = rows
         self._partners = partners or {}
         self._fold_marks = fold_marks or {}
+        self._syntax = None  # the new rows' spans are worked out as they're painted
+        self._formatted = set()
         self._has_folds = any(r.kind is RowKind.FOLD for r in rows)
         self._spans = {}
         self._find_spans = {}  # for the old rows: the panel finds them again
@@ -587,6 +614,97 @@ class DiffView(QPlainTextEdit):
 
     # ---- theme and painting --------------------------------------------------
 
+    def set_syntax(self, lexer: Lexer | None) -> None:
+        """Colour the code with ``lexer`` (RZG-108); None for plain text."""
+        if lexer is self._lexer:
+            return
+
+        self._clear_syntax()
+        self._lexer = lexer
+        self.viewport().update()
+
+    def syntax_spans(self, n: int) -> SyntaxSpans | None:
+        """Row ``n``'s syntax colours: () for none, None while it isn't lexed yet."""
+        colours = self._syntax_colours()
+        return () if colours is None else colours.spans(n)
+
+    def _syntax_colours(self) -> SyntaxColours | None:
+        if self._syntax is None and self._lexer is not None:
+            self._syntax = SyntaxColours(self._rows, self._lexer, self._old_side)
+
+        return self._syntax
+
+    def _clear_syntax(self) -> None:
+        """Take the formats off the blocks that have them: the colours change."""
+        doc = self.document()
+
+        for n in self._formatted:
+            doc.findBlockByNumber(n).layout().clearFormats()
+
+        self._formatted = set()
+        self._syntax = None
+
+    def _apply_syntax(self, rect: QRect) -> None:
+        """Give the rows in ``rect`` their syntax colours, lexing what they need for
+        up to ``SYNTAX_BUDGET``; the timer paints again for the rest. Over
+        ``SYNTAX_DEFER_ROWS``, new rows show plain at first, as fast as without
+        colours, and are coloured a frame later."""
+        if self._syntax is None and len(self._rows) > SYNTAX_DEFER_ROWS:
+            if self._lexer is not None:
+                self._lex_timer.start()
+
+            return
+
+        colours = self._syntax_colours()
+
+        if colours is None:
+            return
+
+        shown = self._unformatted(rect)
+
+        if not colours.lex(shown, time.perf_counter() + SYNTAX_BUDGET):
+            self._lex_timer.start()
+
+        doc, formats = self.document(), self._syntax_formats
+
+        for n in shown:
+            spans = colours.spans(n)
+
+            if spans is None:
+                continue
+
+            text, ranges = self._rows[n].text, []  # a coloured line is shown whole
+
+            for start, end, kind in spans:
+                piece = QTextLayout.FormatRange()
+                piece.start = _utf16(text, start)
+                piece.length = _utf16(text, end) - piece.start
+                piece.format = formats[kind]
+                ranges.append(piece)
+
+            doc.findBlockByNumber(n).layout().setFormats(ranges)  # [] takes any old ones off
+            self._formatted.add(n)
+
+    def _unformatted(self, rect: QRect) -> list[int]:
+        """The rows in ``rect`` whose blocks don't have their syntax colours yet."""
+        return [n for n, _row, _top, _height in self.visible_rows(rect) if n not in self._formatted]
+
+    def _on_lex_timer(self) -> None:
+        """Lex on, for up to ``SYNTAX_BUDGET``, towards the rows on screen; paint when
+        some of them can be coloured, else go on next time round."""
+        colours = self._syntax_colours()
+
+        if colours is None:
+            return
+
+        shown = self._unformatted(self.viewport().rect())
+
+        if colours.lex(shown, time.perf_counter() + SYNTAX_BUDGET) or \
+                any(colours.spans(n) is not None for n in shown):
+            self.viewport().update()  # the paint colours them, and lexes on if need be
+        elif shown:
+            self._lex_timer.start()
+
     def set_tab_width(self, spaces: int) -> None:
         """How many spaces wide a tab is."""
         if spaces != self._tab_width:
@@ -622,6 +740,8 @@ class DiffView(QPlainTextEdit):
         self.setFont(theme.mono_font())
         self.gutter.set_theme(theme)
         self.overview.set_theme(theme)
+        self._syntax_formats = {kind: _foreground(getattr(c, f"syntax_{kind}")) for kind in Syntax}
+        self._formatted = set()  # painted again in the new colours
         self._set_tab_stop()
         self._color_text(0, len(self._rows))
         self._update_margins()
@@ -648,6 +768,7 @@ class DiffView(QPlainTextEdit):
                     painter.fillRect(rect, self._find_bg)
 
         painter.end()
+        self._apply_syntax(event.rect())
         super().paintEvent(event)
 
         if self.selection:
@@ -851,6 +972,12 @@ def _nearest(rows: Sequence[DiffRow], key: LineKey) -> int | None:
         return after - 1
 
     return after
+
+
+def _foreground(color: str) -> QTextCharFormat:
+    form = QTextCharFormat()
+    form.setForeground(QColor(color))
+    return form
 
 
 def _utf16(text: str, i: int) -> int:
