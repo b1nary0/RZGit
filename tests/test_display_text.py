@@ -6,8 +6,8 @@ from datetime import datetime, timedelta, timezone
 from PySide6.QtCore import QLocale
 
 from rzgit.git.git_models import short_sha
-from rzgit.ui.display_text import (ISO, ISO_SECONDS, LOCALE, count_phrase, format_date, full_date,
-                                   head_label)
+from rzgit.ui.display_text import (ISO, ISO_SECONDS, LOCALE, ahead_text, behind_text, count_phrase,
+                                   format_date, full_date, head_label)
 from tests.support import qt_app
 
 # 14:05:09 where it was made (UTC-5) is 00:35:09 the next day in India (UTC+5:30).
@@ -32,6 +32,11 @@ class HeadLabelTests(unittest.TestCase):
         self.assertEqual(head_label("main", None), "main (no commits)")
         self.assertEqual(head_label(None, sha), "detached at 01234567")
         self.assertEqual(head_label(None, None), "detached HEAD")
+
+    def test_ahead_and_behind(self):
+        self.assertEqual(ahead_text(3), "↑3")
+        self.assertEqual(ahead_text(1234), "↑1,234")
+        self.assertEqual(behind_text(1234), "↓1,234")
 
     def test_short_sha(self):
         self.assertEqual(short_sha("0123456789abcdef"), "01234567")

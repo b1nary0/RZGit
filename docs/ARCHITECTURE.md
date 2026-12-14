@@ -691,7 +691,8 @@ Each convention says whether a test holds it.
   error or notice may be written where it's raised (`git/`, `core/`), where the failure is
   understood, until i18n is planned. The small pieces that several places show have one
   home each, so their wording can't drift: a panel's count through `Panel.set_count`, "n
-  things" through `count_phrase`, the head through `head_label`, dates through
+  things" through `count_phrase`, a branch's ↑n and ↓n through `ahead_text` and
+  `behind_text`, the head through `head_label`, dates through
   `format_date` and `full_date` (all in `ui/display_text.py`), a short SHA through
   `short_sha` (`git/git_models.py`), and raising a window through `bring_to_front`. Not
   tested.

@@ -33,7 +33,8 @@ from rzgit.ui.panels.worktrees_panel import (
     sync_text,
     sync_tooltip,
 )
-from rzgit.ui.theme.app_theme import LIGHT_THEME
+from rzgit.ui.panels.sync_count_delegate import COUNTS, SyncCountDelegate
+from rzgit.ui.theme.app_theme import DARK_THEME, LIGHT_THEME
 from rzgit.ui.widgets.column_header import ColumnHeader
 from tests.support import (click_column_label, commit_file, git, make_panel_context, make_repo,
                            memory_settings, qt_app, wait_idle, wait_until)
@@ -156,7 +157,19 @@ class WorktreesPanelTests(unittest.TestCase):
         muted = QColor(LIGHT_THEME.colors.text_muted)
         item = self.item("main")
         self.assertEqual([item.foreground(c).color() == muted for c in range(5)],
-                         [False, True, False, True, True])
+                         [False, True, False, False, True])  # ↑↓: its own colours
+
+    def test_the_counts_are_drawn_in_their_colours(self):
+        git(self.main, "branch", "-q", "-u", "feature", "main")  # not this window's: the reader's
+        commit_file(self.main, "b.txt", "2\n", "ahead")
+        self.settle()
+        item = self.item("main")
+        self.assertEqual(item.text(SYNC), "↑1")
+        self.assertEqual(item.data(SYNC, COUNTS), (1, 0))
+        delegate = self.tree.itemDelegateForColumn(SYNC)
+        self.assertIsInstance(delegate, SyncCountDelegate)
+        self.panel.apply_theme(DARK_THEME)
+        self.assertEqual(delegate.parts(1, 0), [("↑1", QColor(DARK_THEME.colors.upstream_ahead))])
 
     def test_a_long_path_leaves_the_name_room(self):
         long = self.tmp / ("a-rather-long-folder-name-" * 5) / "work"

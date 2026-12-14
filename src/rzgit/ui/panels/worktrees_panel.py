@@ -28,8 +28,9 @@ from PySide6.QtWidgets import (
 from rzgit.core.sort_options import SortOption, SortOptions
 from rzgit.git.git_models import Worktree, WorktreeState
 from rzgit.ui.app_actions import WorktreeOp
-from rzgit.ui.display_text import count_phrase, head_label
+from rzgit.ui.display_text import ahead_text, behind_text, count_phrase, head_label
 from rzgit.ui.panels.panel import Panel
+from rzgit.ui.panels.sync_count_delegate import COUNTS, SyncCountDelegate
 from rzgit.ui.theme.app_theme import AppTheme
 from rzgit.ui.theme.style_roles import Role, set_role
 from rzgit.ui.widgets.column_header import ColumnHeader
@@ -42,7 +43,7 @@ NO_WORKTREES = "No worktrees"
 CANT_LIST = "Can't list worktrees: {error}"
 COLUMNS = ("Name", "Branch", "State", "↑↓", "Path")
 NAME, BRANCH, STATE, SYNC, PATH = range(len(COLUMNS))
-_MUTED = (BRANCH, SYNC, PATH)
+_MUTED = (BRANCH, PATH)  # the ↑↓ counts have colours of their own (SyncCountDelegate)
 HIDDEN_AT_FIRST = ("Branch", "Path")  # the sidebar is narrow; both are in the tooltip
 OPEN_NEW = "Open in New Window"
 OPEN_HERE = "Open in This Window"
@@ -91,10 +92,10 @@ def sync_text(state: WorktreeState | None) -> str:
     parts = []
 
     if state.ahead:
-        parts.append(f"↑{state.ahead}")
+        parts.append(ahead_text(state.ahead))
 
     if state.behind:
-        parts.append(f"↓{state.behind}")
+        parts.append(behind_text(state.behind))
 
     return " ".join(parts)
 
@@ -145,6 +146,7 @@ class WorktreesPanel(Panel):
     # error to show): most repositories have one worktree, and it costs startup time.
     _tree: QTreeWidget | None
     _labels: ColumnHeader | None
+    _sync_counts: SyncCountDelegate | None
     _placeholder: QLabel
     _layout: QVBoxLayout
     open_action: QAction
@@ -170,7 +172,7 @@ class WorktreesPanel(Panel):
         return self._placeholder
 
     def _setup(self) -> None:
-        self._tree = self._labels = None
+        self._tree = self._labels = self._sync_counts = None
         self._placeholder = QLabel(NO_WORKTREES)
         self._placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._placeholder.setWordWrap(True)
@@ -229,6 +231,8 @@ class WorktreesPanel(Panel):
         tree.setHeader(labels)
         tree.setColumnCount(len(COLUMNS))
         tree.setHeaderLabels(COLUMNS)
+        self._sync_counts = SyncCountDelegate(self.ctx.theme.current, tree)
+        tree.setItemDelegateForColumn(SYNC, self._sync_counts)
         self.sort.attach(labels)
         tree.setRootIsDecorated(False)
         tree.setUniformRowHeights(True)
@@ -327,6 +331,7 @@ class WorktreesPanel(Panel):
         state = self.ctx.worktrees.state(worktree.path)
         item.setText(STATE, state_text(worktree, state))
         item.setText(SYNC, sync_text(state))
+        item.setData(SYNC, COUNTS, None if state is None else (state.ahead, state.behind))
         tip = f"{worktree.path}{THIS_WINDOW if worktree.path == self._owner_path() else ''}"
         tip += f"\n{branch_text(worktree)}"
 
@@ -370,6 +375,9 @@ class WorktreesPanel(Panel):
             return  # the list takes the theme when it's built
 
         self._labels.set_theme(theme)
+        assert self._sync_counts is not None  # built with the list
+        self._sync_counts.set_theme(theme)
+        self._tree.viewport().update()
 
         for row in range(self._tree.topLevelItemCount()):
             item = self._tree.topLevelItem(row)

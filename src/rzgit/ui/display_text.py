@@ -1,5 +1,5 @@
 """How small values read in the UI, in one place so the wording can't drift (§11):
-"n things", the head, and dates.
+"n things", a branch's ↑n and ↓n, the head, and dates.
 
 Dates are shown in local time, in the Date format setting's format (spec §8.2): History's
 Date column, Commit Details and the Stashes tooltip. The commit's own time, with its
@@ -28,6 +28,16 @@ _STRFTIME = MappingProxyType({ISO: "%Y-%m-%d %H:%M", ISO_SECONDS: "%Y-%m-%d %H:%
 def count_phrase(n: int, one: str, many: str) -> str:
     """``1 changed file``, ``1,234 changed files``: ``n`` and ``one`` or ``many``."""
     return f"{n:,} {one if n == 1 else many}"
+
+
+def ahead_text(n: int) -> str:
+    """``↑3``: commits a branch has that its upstream doesn't (Push, Worktrees)."""
+    return f"↑{n:,}"
+
+
+def behind_text(n: int) -> str:
+    """``↓3``: commits its upstream has that the branch doesn't (Pull, Worktrees)."""
+    return f"↓{n:,}"
 
 
 def head_label(head: str | None, sha: str | None) -> str:

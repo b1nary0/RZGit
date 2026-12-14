@@ -599,7 +599,7 @@ and **Repository → Show Worktrees** (Ctrl+Shift+W) brings it to the front.
 
 For each worktree, the panel shows its **Name**, its **State** (such as "clean" or "3
 changed files"), and **↑↓**, how many commits its branch is ahead of and behind its
-upstream. The **Branch** and **Path** columns are hidden at first; right-click the column
+upstream, in the same colours as the counts on Pull and Push. The **Branch** and **Path** columns are hidden at first; right-click the column
 labels to show them. The worktree this window shows is in bold. **Sort By** offers **Git
 Order**, **Recently Used** (the default), **Name**, **Branch** and **Path**; this window's
 worktree and the main one stay at the top in every order.

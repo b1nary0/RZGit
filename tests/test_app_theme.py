@@ -172,6 +172,16 @@ class UpstreamCountTests(unittest.TestCase):
                     self.assertGreaterEqual(contrast(getattr(c, name), getattr(c, background)),
                                             4.5, (theme.name, name, background))
 
+    def test_readable_in_a_list_and_on_a_selected_row(self):
+        # The Worktrees panel's ↑↓ column keeps the colours when its row is selected (RZG-100).
+        for theme in ALL_THEMES:
+            c = theme.colors
+
+            for name in ("upstream_behind", "upstream_ahead"):
+                for background in ("content_bg", "sidebar_bg", "selection", "content_selection"):
+                    self.assertGreaterEqual(contrast(getattr(c, name), getattr(c, background)),
+                                            4.5, (theme.name, name, background))
+
     def test_a_count_stands_out_from_its_label(self):
         for theme in ALL_THEMES:
             c = theme.colors

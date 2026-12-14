@@ -30,6 +30,7 @@ from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import FileSource, Selection
 from rzgit.git.git_models import Commit, FileDiff, HistoryOrder, LastCommit, Stash
+from rzgit.ui.display_text import ahead_text, behind_text
 from rzgit.ui.theme.theme_manager import ThemeMode
 from rzgit.ui.widgets.plain_text import plain_tip
 
@@ -448,7 +449,7 @@ class AppActions(QObject):
             self.pull.setToolTip("Pulling… Click to cancel")
         elif can_pull and branch is not None:
             behind = branch.behind
-            _set_text(self.pull, PULL_TEXT, f"↓{behind}" if behind else "")
+            _set_text(self.pull, PULL_TEXT, behind_text(behind) if behind else "")
             self.pull.setToolTip(plain_tip(f"Pull {branch.upstream} into {branch.name}"))
         else:
             _set_text(self.pull, PULL_TEXT)
@@ -466,7 +467,7 @@ class AppActions(QObject):
             self.push.setToolTip("Pushing… Click to cancel")
         elif branch is not None and pushes_to_upstream(branch):
             ahead = branch.ahead
-            _set_text(self.push, PUSH_TEXT, f"↑{ahead}" if ahead else "")
+            _set_text(self.push, PUSH_TEXT, ahead_text(ahead) if ahead else "")
             self.push.setToolTip(plain_tip(f"Push {branch.name} to {branch.upstream}"))
         elif can_push and branch is not None:
             _set_text(self.push, PUSH_TEXT)
