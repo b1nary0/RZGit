@@ -361,9 +361,12 @@ def _fake_prompts_class():
             self._record(parent, kind, title, text, info, **options)
             return self.answers.pop(0) if self.answers else none
 
-        def ask(self, parent, title, text, info="", buttons=(), *, default=None, warn=False):
-            return self._take(parent, "ask", title, text, info, None, buttons=list(buttons),
-                              default=default, warn=warn)
+        def ask(self, parent, title, text, info="", buttons=(), *, default=None, warn=False,
+                disabled=()):
+            answer = self._take(parent, "ask", title, text, info, None, buttons=list(buttons),
+                                default=default, warn=warn, disabled=tuple(disabled))
+            assert answer not in disabled, f"{answer!r} is disabled: it can't be clicked"
+            return answer
 
         def confirm(self, parent, title, text, info="", *, yes, destructive=True):
             return self._take(parent, "confirm", title, text, info, False, yes=yes,

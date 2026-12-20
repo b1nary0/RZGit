@@ -598,10 +598,19 @@ headings. When HEAD is detached, the first row is "HEAD (detached at *sha*)" ins
 
 RZGit asks before each of these commands, and the button that confirms names the command.
 
-- **Switching** with uncommitted changes offers **Stash and Switch**, which puts your
-  changes in a stash first, or **Bring Changes**, which lets git carry them over to the
-  other branch if it can. A stash made this way stays in the Stashes panel for you to apply
-  later.
+- **Switching** with uncommitted changes offers **Bring Changes**, which lets git carry
+  them over to the other branch, or **Stash and Switch**, which first puts all of them,
+  new files included, in a stash. RZGit checks with git before it asks, and the box says
+  what it found:
+  - If git can take your changes to the other branch as they are, the box says so, and
+    **Bring Changes** is the default: press Enter and your changes stay in your working
+    tree.
+  - If some of your files differ on the other branch, git can't bring them. The box lists
+    those files, **Bring Changes** is greyed out, and **Stash and Switch** is the default.
+
+  A stash made this way stays in the Stashes panel for you to apply later. If the branch is
+  checked out in another worktree, git can't switch to it here, so RZGit says where it is
+  and offers **Open in New Window** to show that worktree.
 - **New Branch…** asks for a name, and **Switch to it**, which is checked, switches to
   the new branch straight away.
 - **Delete…** asks again with **Delete Anyway** if the branch has commits that aren't merged

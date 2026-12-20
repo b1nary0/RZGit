@@ -37,7 +37,9 @@ an unmerged branch and a stale ``merged`` can't lose work.
 progress is aborted, and the error says so (without git's "resolve and continue"
 hints: the app has no conflict view). Switch with ``stash`` stashes everything
 first and pops it back if the switch fails; whether a stash was made is read from
-``refs/stash`` before and after ("nothing to stash" isn't an error).
+``refs/stash`` before and after ("nothing to stash" isn't an error). CHECK_SWITCH
+asks first, changing nothing, whether a plain switch would carry the changes
+(``Repo.switch_check``, a dry run), so the user is asked with git's answer (RZG-180).
 
 **Pull** checks first and changes nothing if they fail: the current branch is
 still the one fetched; behind by 0 is done, silently. FF_ONLY is the first try;
@@ -72,7 +74,7 @@ from enum import StrEnum
 from PySide6.QtCore import QFile
 
 from rzgit.core.diff_patch import Line, build_patch
-from rzgit.git.git_models import FileDiff, FileStatus, Stash
+from rzgit.git.git_models import FileDiff, FileStatus, Stash, SwitchCheck
 from rzgit.git.repo import GitError, Repo
 
 
@@ -90,6 +92,9 @@ class CommandKind(StrEnum):
     DISCARD_LINES = "discard_lines"  # from the working tree; no undo
     # Branches (``branch`` is the one acted on):
     SWITCH = "switch"  # with ``stash``, the changes are stashed first; ``track``: made first
+    # Whether a SWITCH to ``branch`` (or a new one tracking ``track``) would carry the
+    # changes: a dry run that changes nothing, answered as a SwitchCheck (RZG-180).
+    CHECK_SWITCH = "check_switch"
     CREATE_BRANCH = "create_branch"  # ``new_name`` from ``branch``; ``switch`` to it
     RENAME_BRANCH = "rename_branch"  # ``branch`` to ``new_name``
     DELETE_BRANCH = "delete_branch"  # ``force``: even if unmerged
@@ -155,9 +160,10 @@ class GitCommand:
     start: str | None = None  # WORKTREE_ADD's: a new ``branch`` from here; None: existing
 
 
-def run_command(repo: Repo, command: GitCommand) -> str | PullDiverged | None:
+def run_command(repo: Repo, command: GitCommand) -> str | PullDiverged | SwitchCheck | None:
     """Run ``command``; a notice if it worked, but not quite as asked, or
-    ``PullDiverged``. Raises GitError if git (or the trash) fails."""
+    ``PullDiverged``, or CHECK_SWITCH's ``SwitchCheck``. Raises GitError if git (or the
+    trash) fails."""
     paths = command.paths
 
     match command.kind:
@@ -179,6 +185,8 @@ def run_command(repo: Repo, command: GitCommand) -> str | PullDiverged | None:
             _apply_lines(repo, command)
         case CommandKind.SWITCH:
             _switch(repo, command.branch, command.stash, command.track or None)
+        case CommandKind.CHECK_SWITCH:
+            return repo.switch_check(command.track or f"refs/heads/{command.branch}")
         case CommandKind.CREATE_BRANCH:
             repo.create_branch(command.new_name, command.branch, switch=command.switch)
         case CommandKind.RENAME_BRANCH:

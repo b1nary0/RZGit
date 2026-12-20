@@ -6,9 +6,9 @@ from PySide6.QtWidgets import QWidget
 from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import Selection
-from rzgit.git.git_models import Branch, FileStatus
+from rzgit.git.git_models import Branch, FileStatus, SwitchCheck
 from rzgit.ui.app_actions import AppActions, BranchOp
-from rzgit.ui.branch_dialogs import BRING, STASH, BranchDialogs
+from rzgit.ui.branch_dialogs import BRING, FILES_LISTED, OPEN_WINDOW, STASH, BranchDialogs
 from tests.support import amend_yes, fake_prompts, qt_app
 
 
@@ -37,6 +37,11 @@ class BranchDialogsTests(unittest.TestCase):
     def asked(self):
         return self.prompts.asked
 
+    def answer_check(self, check):
+        """The session's dry run answers the last ``check_switch`` (RZG-180)."""
+        on_checked = self.session.switch_checked.connect.call_args.args[0]
+        on_checked(self.session.check_switch.return_value, check)
+
     def request(self, op, name, *answers):
         """``answers``: a label (or None) for each ``ask``, a bool for each ``confirm``,
         (name, checked) or None for each ``ask_line``."""
@@ -62,10 +67,12 @@ class BranchDialogsTests(unittest.TestCase):
         box = self.asked[-1]
         self.assertEqual((box.text, box.info), ("Switch to a new branch feature?",
                                                 "It tracks origin/feature."))
-        self.session.reset_mock()
+        self.session.check_out_remote.reset_mock()
         self.session.status = (FileStatus(" ", "M", "a.txt"),)
         self.prompts.answers = [STASH]
         self.actions.request_check_out_remote(branch)
+        self.session.check_switch.assert_called_once_with("feature", branch.ref)  # its ref
+        self.answer_check(SwitchCheck())
         self.session.check_out_remote.assert_called_once_with(branch, stash=True)
         self.assertTrue(self.asked[-1].info.startswith("It tracks origin/feature.\n\n"
                                                        "You have uncommitted changes"))
@@ -76,22 +83,82 @@ class BranchDialogsTests(unittest.TestCase):
         self.assertEqual(self.asked, [])
         self.session.switch_branch.assert_not_called()
 
-    def test_switch_with_changes_offers_to_stash_them(self):
+    def switch_with_changes(self, check, answer):
+        """Switch to ``done`` with two changes; the dry run finds ``check``."""
         self.session.status = (FileStatus("?", "?", "new.txt"), FileStatus(" ", "M", "a.txt"))
-        self.request(BranchOp.SWITCH, "done", STASH)
-        self.session.switch_branch.assert_called_once_with("done", stash=True)
-        info, options = self.asked[0].info, self.asked[0].options
-        self.assertEqual(([b for b, _role in options["buttons"]], options["default"]),
-                         ([STASH, BRING], STASH))
-        self.assertIn("2 changed files", info)
-        self.assertIn("RZGit: before switching to done", info)
-        self.assertIn("Stashes panel", info)
+        self.request(BranchOp.SWITCH, "done", answer)
+        self.assertEqual(self.asked, [])  # nothing asked before git has answered
+        self.session.switch_branch.assert_not_called()
+        self.session.check_switch.assert_called_once_with("done", "")
+        self.answer_check(check)
+        return self.asked[-1]
 
-        self.session.reset_mock()
-        self.request(BranchOp.SWITCH, "done", BRING)
+    def test_switch_with_changes_git_can_carry_brings_them_by_default(self):  # RZG-180
+        box = self.switch_with_changes(SwitchCheck(), BRING)
         self.session.switch_branch.assert_called_once_with("done", stash=False)
-        self.session.reset_mock()
-        self.request(BranchOp.SWITCH, "done", None)
+        options = box.options
+        self.assertEqual(([b for b, _role in options["buttons"]], options["default"],
+                          tuple(options["disabled"])), ([BRING, STASH], BRING, ()))
+        self.assertIn("2 changed files", box.info)
+        self.assertIn("git can take them to done as they are", box.info)
+        self.assertIn("RZGit: before switching to done", box.info)
+        self.assertIn("Stashes panel", box.info)
+
+    def test_safe_switch_can_still_stash(self):
+        self.switch_with_changes(SwitchCheck(), STASH)
+        self.session.switch_branch.assert_called_once_with("done", stash=True)
+
+    def test_switch_git_would_refuse_lists_the_files_and_stashes_by_default(self):  # RZG-180
+        check = SwitchCheck(blocked=True, tracked=("a.txt",), untracked=("new.txt",))
+        box = self.switch_with_changes(check, STASH)
+        self.session.switch_branch.assert_called_once_with("done", stash=True)
+        options = box.options
+        self.assertEqual(([b for b, _role in options["buttons"]], options["default"],
+                          tuple(options["disabled"])), ([STASH, BRING], STASH, (BRING,)))
+        self.assertIn("git can't take them to done", box.info)
+        self.assertIn("\n\na.txt\nnew.txt (new file)\n\n", box.info)
+        self.assertIn(f"{BRING} isn't possible", box.info)
+
+    def test_a_long_list_of_files_in_the_way_is_cut_short(self):
+        paths = tuple(f"f{n}.txt" for n in range(FILES_LISTED + 3))
+        box = self.switch_with_changes(SwitchCheck(blocked=True, tracked=paths), None)
+        self.assertIn(f"f{FILES_LISTED - 1}.txt\n…and 3 more", box.info)
+        self.assertNotIn(f"f{FILES_LISTED}.txt", box.info)
+
+    def test_cancelling_after_the_check_switches_nothing(self):
+        self.switch_with_changes(SwitchCheck(), None)
+        self.session.switch_branch.assert_not_called()
+
+    def test_a_failed_check_asks_nothing(self):
+        self.session.status = (FileStatus(" ", "M", "a.txt"),)
+        self.request(BranchOp.SWITCH, "done", BRING)
+        on_finished = self.session.command_finished.connect.call_args.args[0]
+        on_finished(self.session.check_switch.return_value, False)  # its error is shown
+        self.answer_check(SwitchCheck())  # never comes after a failure; ignored if it did
+        self.assertEqual(self.asked, [])
+        self.session.switch_branch.assert_not_called()
+
+    def test_another_window_s_check_is_not_this_one_s(self):
+        on_checked = self.session.switch_checked.connect.call_args.args[0]
+        on_checked(object(), SwitchCheck())
+        self.assertEqual(self.asked, [])
+
+    def test_a_branch_checked_out_in_another_worktree_offers_its_window(self):  # RZG-180
+        self.session.branches += (Branch("lane", False, worktree="/work/lane"),)
+        self.session.status = (FileStatus(" ", "M", "a.txt"),)
+
+        with mock.patch.object(self.actions, "request_open_worktree") as open_worktree:
+            self.request(BranchOp.SWITCH, "lane", None)
+            open_worktree.assert_not_called()
+            self.request(BranchOp.SWITCH, "lane", OPEN_WINDOW)
+            open_worktree.assert_called_once_with("/work/lane")
+
+        box = self.asked[-1]
+        self.assertEqual(box.text, "lane is checked out in another worktree.")
+        self.assertIn("/work/lane", box.info)
+        self.assertEqual(([b for b, _role in box.options["buttons"]], box.options["default"]),
+                         ([OPEN_WINDOW], OPEN_WINDOW))
+        self.session.check_switch.assert_not_called()  # no dry run, no stash, no switch
         self.session.switch_branch.assert_not_called()
 
     def test_new_branch(self):

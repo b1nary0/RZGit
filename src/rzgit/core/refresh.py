@@ -71,6 +71,7 @@ RELOADS: Mapping[CommandKind, Refresh] = MappingProxyType({
     CommandKind.COMMIT: _NEW_COMMIT,
     CommandKind.AMEND: _NEW_COMMIT,
     CommandKind.SWITCH: Refresh.ALL,
+    CommandKind.CHECK_SWITCH: Refresh(0),  # a dry run: nothing changed (RZG-180)
     CommandKind.CREATE_BRANCH: Refresh.BRANCHES,  # with ``switch``: what Switch does
     CommandKind.RENAME_BRANCH: Refresh.HEAD | Refresh.BRANCHES,
     CommandKind.DELETE_BRANCH: Refresh.BRANCHES,

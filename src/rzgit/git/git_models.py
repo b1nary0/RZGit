@@ -115,6 +115,17 @@ class Outgoing:
 
 
 @dataclass(frozen=True)
+class SwitchCheck:
+    """Whether ``git switch`` would carry the uncommitted changes to a branch, as a dry
+    run found (RZG-180). When it wouldn't, the files in the way: changed ones that
+    differ there, and untracked ones it would overwrite."""
+
+    blocked: bool = False
+    tracked: tuple[str, ...] = ()
+    untracked: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Remotes:
     """The remotes' names, in git's order, and ``remote.pushDefault`` (spec §4.1)."""
 

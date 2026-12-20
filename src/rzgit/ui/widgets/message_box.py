@@ -11,7 +11,7 @@ Show Details.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -77,9 +77,10 @@ class Prompts:
 
     def ask(self, parent: QWidget | None, title: str, text: str, info: str = "",
             buttons: Sequence[tuple[str, ButtonRole]] = (), *, default: str | None = None,
-            warn: bool = False) -> str | None:
+            warn: bool = False, disabled: Collection[str] = ()) -> str | None:
         """A box with ``buttons`` and Cancel: the label clicked, or None. Cancel is the
-        default unless ``default`` names a button; ``warn``: a warning icon."""
+        default unless ``default`` names a button; ``warn``: a warning icon; the
+        ``disabled`` buttons are shown greyed out (the text says why, RZG-180)."""
         icon = QMessageBox.Icon.Warning if warn else QMessageBox.Icon.Question
         box = MessageBox(icon, title, text, _Button.NoButton, parent)
 
@@ -87,6 +88,10 @@ class Prompts:
             box.setInformativeText(info)
 
         made = {label: box.addButton(label, role) for label, role in buttons}
+
+        for label in disabled:
+            made[label].setEnabled(False)
+
         cancel = box.addButton(_Button.Cancel)
         box.setDefaultButton(made.get(default or "", cancel))
         box.setEscapeButton(cancel)

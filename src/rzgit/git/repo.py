@@ -26,7 +26,9 @@ import dataclasses
 import hashlib
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 from collections.abc import Collection, Generator, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -47,6 +49,7 @@ from rzgit.git.git_models import (
     Ref,
     Remotes,
     Stash,
+    SwitchCheck,
     Worktree,
     WorktreeState,
 )
@@ -121,6 +124,9 @@ def _ahead_behind(upstream: str, track: str) -> tuple[int | None, int | None]:
     return int(counts.get("ahead", 0)), int(counts.get("behind", 0))
 
 
+# A switch's dry run stopped by a file in the way (LC_ALL=C): changed, or untracked (RZG-180).
+_SWITCH_BLOCKED = re.compile(r"Entry '(.+)' not uptodate\. Cannot merge\."
+                             r"|Untracked working tree file '(.+)' would be overwritten")
 OUTGOING_LIMIT = 50  # commits ``outgoing`` reads at most: the Push button's menu (RZG-178)
 
 # Each reader's fields (spec §4.1, "Records", RZG-136): the format and the parse in one.
@@ -645,6 +651,63 @@ class Repo:
             self.git("switch", "-q", "--end-of-options", name)
         else:
             self.git("switch", "-q", "-c", name, "--track", "--end-of-options", track)
+
+    def switch_check(self, target: str) -> SwitchCheck:
+        """Whether ``git switch`` to ``target`` (a full refname: a branch, or the
+        remote-tracking branch a new one would track) would carry the uncommitted
+        changes, and if not, the files in the way (RZG-180). Changes nothing.
+
+        The verdict is git's own: ``read-tree -m -u -n HEAD <target>``, the two-tree
+        merge a switch makes, as a dry run, on a copy of the index refreshed first
+        (``switch`` refreshes it; a stale stat would read as a change). The real index
+        and the working tree are never written. The dry run names only the first file
+        in the way, so the list is read on its own: changed files that differ there,
+        and untracked files it adds (or the dry run's file, if those miss it)."""
+        with tempfile.TemporaryDirectory(prefix="rzgit-switch-") as folder:
+            index = Path(folder) / "index"
+            real = self.git_dir / "index"
+
+            if real.exists():
+                shutil.copyfile(real, index)
+
+            self._git_with_index(index, "update-index", "-q", "--refresh", ok_codes=(0, 1))
+
+            try:
+                self._git_with_index(index, "read-tree", "-m", "-u", "-n", "HEAD", target)
+            except GitError as exc:
+                found = _SWITCH_BLOCKED.search(str(exc))
+
+                if found is None:
+                    raise  # not changes in the way: a missing branch, say
+
+                return self._switch_blockers(target, found.group(1) or found.group(2))
+
+        return SwitchCheck()
+
+    def _git_with_index(self, index: Path, *args: str, ok_codes: Collection[int] = (0,)) -> str:
+        """``git`` with ``GIT_INDEX_FILE`` set to ``index``: the one command kind that
+        reads another index than the worktree's (``command_env`` drops the variable)."""
+        env = command_env(args, self.fsmonitor)
+        env["GIT_INDEX_FILE"] = str(index)
+        return decode(run(self.root, args, env=env, ok_codes=ok_codes))
+
+    def _switch_blockers(self, target: str, first: str) -> SwitchCheck:
+        """The files in the way of a switch to ``target``; ``first``: the dry run's."""
+        differ = set(self._paths("diff", "--name-only", "-z", "HEAD", target, "--"))
+        changed = set(self._paths("diff", "--name-only", "-z", "HEAD", "--"))
+        added = set(self._paths("diff", "--name-only", "-z", "--diff-filter=A", "HEAD", target,
+                                "--"))
+        untracked = set(self._paths("ls-files", "-z", "--others", "--exclude-standard"))
+        tracked, new = sorted(changed & differ), sorted(untracked & added)
+
+        if first not in tracked and first not in new:
+            (new if first in untracked else tracked).insert(0, first)
+
+        return SwitchCheck(blocked=True, tracked=tuple(tracked), untracked=tuple(new))
+
+    def _paths(self, *args: str) -> list[str]:
+        """The NUL-separated paths a ``-z`` command lists."""
+        return [p for p in self.git(*args).split("\0") if p]
 
     def create_branch(self, name: str, start: str, *, switch: bool = False) -> None:
         start = self._start_point(start)

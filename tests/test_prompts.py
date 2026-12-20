@@ -80,6 +80,19 @@ class PromptsTests(unittest.TestCase):
         self.assertIsNone(self.prompts.ask(self.window, "T", "Text", buttons=buttons,
                                            default="Merge"))
 
+    def test_ask_greys_out_the_disabled_buttons(self):  # RZG-180
+        buttons = [("Stash", ButtonRole.AcceptRole), ("Bring", ButtonRole.AcceptRole)]
+        enabled = {}
+
+        def act(box):
+            enabled.update({b.text().replace("&", ""): b.isEnabled() for b in box.buttons()})
+            click(box, "Bring")  # a disabled button ignores the click
+
+        answer_later(act)
+        self.assertIsNone(self.prompts.ask(self.window, "T", "Text", buttons=buttons,
+                                           default="Stash", disabled=("Bring",)))
+        self.assertEqual(enabled, {"Stash": True, "Bring": False, "Cancel": True})
+
     def test_ask_with_warn_shows_a_warning(self):
         answer_later(self.look)
         self.prompts.ask(self.window, "T", "Text", warn=True)

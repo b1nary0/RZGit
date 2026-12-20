@@ -15,7 +15,7 @@ from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.session_viewer import SessionViewer
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.git.git_models import Commit, DiffSource, FileStatus, HistoryOrder, Ref
+from rzgit.git.git_models import Commit, DiffSource, FileStatus, HistoryOrder, Ref, SwitchCheck
 from rzgit.git import repo as repo_module
 from rzgit.git.repo import GitError, Repo, list_worktrees
 from tests.support import (SignalRecorder, commit_file, git, make_branched_repo, make_repo, qt_app,
@@ -1680,6 +1680,17 @@ class RepoSessionCommandTests(unittest.TestCase):
 
     def codes(self):
         return {f.path: f.index + f.worktree for f in self.session.status}
+
+    def test_check_switch_answers_with_its_command_and_reloads_nothing(self):  # RZG-180
+        git(self.path, "branch", "other")
+        rec = SignalRecorder(self.session, "switch_checked", "command_finished")
+        command = self.session.check_switch("other")
+        self.assertEqual((command.kind, command.branch, command.track),
+                         (CommandKind.CHECK_SWITCH, "other", ""))
+        wait_idle(self.session)
+        self.assertEqual(rec.calls, [("switch_checked", (command, SwitchCheck())),
+                                      ("command_finished", (command, True))])
+        self.assertEqual(self.rec.names(), [])  # no data signal: nothing changed
 
     def test_a_command_runs_in_the_background_then_the_status_reloads(self):
         self.session.stage(["a.txt"])

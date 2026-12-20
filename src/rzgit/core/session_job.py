@@ -52,6 +52,7 @@ from rzgit.git.git_models import (
     Outgoing,
     Ref,
     Stash,
+    SwitchCheck,
 )
 from rzgit.git.log_reader import LogReader
 from rzgit.git.repo import GitError, Repo
@@ -173,6 +174,7 @@ class JobResult:
     targets: tuple[TargetAnswers, ...] = ()  # in the job's ``targets`` order
     notices: tuple[str, ...] = ()  # the commands'
     diverged: tuple[tuple[GitCommand, PullDiverged], ...] = ()  # pulls that found it diverged
+    checked: tuple[tuple[GitCommand, SwitchCheck], ...] = ()  # CHECK_SWITCH's answers (RZG-180)
     history_order: HistoryOrder = HistoryOrder.DATE  # the job's (history_complete says if it loaded)
     count_sha: str | None = None  # the HEAD sha COUNT was made at, if it's in values
     history_growth: HistoryGrowth | None = None  # history only gained commits on top
@@ -187,6 +189,7 @@ class _Ran:
     error: str | None
     notices: tuple[str, ...]
     diverged: tuple[tuple[GitCommand, PullDiverged], ...]
+    checked: tuple[tuple[GitCommand, SwitchCheck], ...]
 
 
 _UNREAD = object()  # a value the job hasn't read yet
@@ -209,7 +212,8 @@ def run_job(job: SessionJob) -> JobResult:
         return result
 
     result = dataclasses.replace(result, commands=job.commands, commands_ok=ran.ok,
-                                 notices=ran.notices, diverged=ran.diverged)
+                                 notices=ran.notices, diverged=ran.diverged,
+                                 checked=ran.checked)
 
     if ran.error is not None:  # the command's error comes first: it happened first
         result = dataclasses.replace(result, error=ran.error, command_failed=True)
@@ -220,20 +224,24 @@ def run_job(job: SessionJob) -> JobResult:
 def _run_commands(job: SessionJob) -> _Ran:
     notices: list[str] = []
     diverged: list[tuple[GitCommand, PullDiverged]] = []
+    checked: list[tuple[GitCommand, SwitchCheck]] = []
 
     for ran, command in enumerate(job.commands):
         try:
             notice = run_command(job.repo, command)
         except Exception as exc:
             # Skip the commands after it, but load the parts: show what really happened.
-            return _Ran(ran, _error(exc, command.kind), tuple(notices), tuple(diverged))
+            return _Ran(ran, _error(exc, command.kind), tuple(notices), tuple(diverged),
+                        tuple(checked))
 
         if isinstance(notice, PullDiverged):
             diverged.append((command, notice))
+        elif isinstance(notice, SwitchCheck):
+            checked.append((command, notice))
         elif notice:
             notices.append(notice)
 
-    return _Ran(len(job.commands), None, tuple(notices), tuple(diverged))
+    return _Ran(len(job.commands), None, tuple(notices), tuple(diverged), tuple(checked))
 
 
 def _load(job: SessionJob) -> JobResult:

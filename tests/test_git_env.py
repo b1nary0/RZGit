@@ -29,6 +29,8 @@ READS = frozenset({
     "cat-file", "check-ignore", "config", "diff", "fmt-merge-msg", "for-each-ref", "log",
     "ls-files", "ls-tree", "merge-base", "remote", "rev-list", "rev-parse", "show", "status",
     "symbolic-ref",
+    # A switch's dry run (RZG-180): they write only a temporary copy of the index.
+    "read-tree", "update-index",
 })
 
 # Strings in the code that are git command names but not the command run.

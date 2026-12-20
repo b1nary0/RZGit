@@ -1,3 +1,4 @@
+import os
 import shutil
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from unittest import mock
 from rzgit.core import git_commands
 from rzgit.core.diff_patch import hunk_lines
 from rzgit.core.git_commands import CommandKind, GitCommand, run_command
-from rzgit.git.git_models import DiffSource
+from rzgit.git.git_models import DiffSource, SwitchCheck
 from rzgit.git.repo import GitError, Repo, list_worktrees
 from tests.support import commit_file, git, make_repo
 
@@ -319,6 +320,62 @@ class SwitchCommandTests(unittest.TestCase):
 
         self.assertIn("RZGit: before switching to other", str(caught.exception))
         self.assertIn("pop failed", str(caught.exception))
+
+    # ---- the dry run before asking (RZG-180) ---------------------------------
+
+    def check(self, branch="other", track=""):
+        return run_command(self.repo, GitCommand(CommandKind.CHECK_SWITCH, branch=branch,
+                                                 track=track))
+
+    def index(self):
+        return (self.path / ".git" / "index").read_bytes()
+
+    def test_at_the_same_commit_git_carries_every_change_and_the_check_changes_nothing(self):
+        # The issue's case: a modified tracked file and an untracked one, branches at one
+        # commit. The check says so and writes nothing; the plain switch keeps both.
+        (self.path / "a.txt").write_text("2\n")
+        (self.path / "new.txt").write_text("new")
+        index, status = self.index(), self.repo.status()
+        self.assertEqual(self.check(), SwitchCheck())
+        self.assertEqual((self.index(), self.repo.status()), (index, status))
+        self.switch(stash=False)
+        self.assertEqual(self.repo.current_branch(), "other")
+        self.assertEqual({f.path: f.index + f.worktree for f in self.repo.status()},
+                         {"a.txt": " M", "new.txt": "??"})
+        self.assertEqual(((self.path / "a.txt").read_text(), self.stashes()), ("2\n", []))
+
+    def test_the_check_lists_every_file_in_the_way(self):
+        git(self.path, "switch", "-q", "other")
+        commit_file(self.path, "a.txt", "theirs\n", "theirs")
+        commit_file(self.path, "b.txt", "b\n", "more")
+        commit_file(self.path, "new.txt", "theirs", "new")
+        git(self.path, "switch", "-q", "main")
+        (self.path / "b.txt").write_text("mine")  # untracked here, added there
+        (self.path / "a.txt").write_text("mine\n")
+        (self.path / "new.txt").write_text("mine")
+        (self.path / "keep.txt").write_text("not in the way")
+        self.assertEqual(self.check(), SwitchCheck(blocked=True, tracked=("a.txt",),
+                                                   untracked=("b.txt", "new.txt")))
+
+    def test_a_file_touched_but_unchanged_is_not_in_the_way(self):
+        git(self.path, "switch", "-q", "other")
+        commit_file(self.path, "a.txt", "theirs\n", "theirs")
+        git(self.path, "switch", "-q", "main")
+        os.utime(self.path / "a.txt", (1, 1))  # a stale stat in the index, same content
+        self.assertEqual(self.check(), SwitchCheck())
+
+    def test_the_check_for_a_new_tracking_branch_reads_the_remote_branch(self):
+        git(self.path, "switch", "-q", "other")
+        commit_file(self.path, "a.txt", "theirs\n", "theirs")
+        git(self.path, "update-ref", "refs/remotes/origin/feature", "HEAD")
+        git(self.path, "switch", "-q", "main")
+        (self.path / "a.txt").write_text("mine\n")
+        self.assertEqual(self.check("feature", track="refs/remotes/origin/feature"),
+                         SwitchCheck(blocked=True, tracked=("a.txt",)))
+
+    def test_a_missing_branch_is_an_error_not_a_verdict(self):
+        with self.assertRaises(GitError):
+            self.check("nowhere")
 
     def test_branch_commands_reach_the_repo(self):
         for kind, kwargs, call, args, options in (

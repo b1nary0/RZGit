@@ -151,6 +151,7 @@ class RepoSession(QObject):
     network_changed = Signal(object)  # NetworkCommand | None: the one running
     network_progress_changed = Signal(str)  # its latest progress line
     pull_diverged = Signal(object, object)  # GitCommand (the PULL), PullDiverged
+    switch_checked = Signal(object, object)  # GitCommand (the CHECK_SWITCH), SwitchCheck (RZG-180)
     history_matches_changed = Signal(object)  # HistoryMatches: History's filter, as it's found (RZG-88)
     job_applied = Signal(object)  # Refresh: the parts a job changed, after their own signals (RZG-149)
 
@@ -693,6 +694,12 @@ class RepoSession(QObject):
         """Switch to ``name``; with ``stash``, stash every change first."""
         return self._command(GitCommand(CommandKind.SWITCH, branch=name, stash=stash))
 
+    def check_switch(self, name: str, track: str = "") -> GitCommand | None:
+        """Find out whether a switch to ``name`` (or to a new branch tracking ``track``, a
+        remote-tracking branch's full refname) would carry the uncommitted changes: a
+        dry run, answered by ``switch_checked`` with this command (RZG-180)."""
+        return self._command(GitCommand(CommandKind.CHECK_SWITCH, branch=name, track=track))
+
     def check_out_remote(self, branch: RemoteBranch, stash: bool = False) -> GitCommand | None:
         """Make a local branch of remote ``branch``'s name, tracking it, and switch to
         it; with ``stash``, stash every change first (RZG-67)."""
@@ -895,6 +902,9 @@ class RepoSession(QObject):
 
             for command, diverged in result.diverged:
                 self.pull_diverged.emit(command, diverged)
+
+            for command, check in result.checked:
+                self.switch_checked.emit(command, check)
 
             for i, command in enumerate(result.commands):
                 self.command_finished.emit(command, i < result.commands_ok)
