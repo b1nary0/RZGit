@@ -695,6 +695,12 @@ shows how far, for example **Push ↑2**. If the branch doesn't have an upstream
 asks before pushing it to a remote and setting it up to track that branch. RZGit never
 forces a push. If the remote rejects it, the error is shown and nothing changes.
 
+To see which commits a push would send, right-click the **Push** button. The menu lists
+them, newest first, by their short hash and subject: the commits on the current branch
+that aren't on its upstream yet, or, if the branch doesn't have an upstream, the commits
+that aren't on any remote. It shows up to 50 and then how many more there are, or
+**Nothing to push**. Choose a commit to select it in History.
+
 ## Settings and themes
 
 **Themes.** **View → Theme** chooses **System**, which follows your desktop's setting,

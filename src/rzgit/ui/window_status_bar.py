@@ -2,7 +2,7 @@
 commits loaded and counted and the changed files, once per job that changes them
 (RZG-149); "Saved <path>" for a while after a save from the window; and, beside
 the summary, "Loading…" while the session works and a network command's
-progress; and the app's version, "RZGit 0.1.0", in the bottom-right corner
+progress; and the app's version, "RZGit <version>", in the bottom-right corner
 (RZG-177)."""
 
 from __future__ import annotations

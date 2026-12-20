@@ -105,6 +105,16 @@ class Branch:
 
 
 @dataclass(frozen=True)
+class Outgoing:
+    """The current branch's commits a push would send, newest first: those not in its
+    upstream, or with none (or one that's gone) those on no remote (spec §4.1,
+    RZG-178). ``commits`` stops at a limit; ``total`` counts them all."""
+
+    commits: tuple[Commit, ...] = ()
+    total: int = 0
+
+
+@dataclass(frozen=True)
 class Remotes:
     """The remotes' names, in git's order, and ``remote.pushDefault`` (spec §4.1)."""
 

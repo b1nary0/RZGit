@@ -667,6 +667,16 @@ it.
 Each convention says whether a test holds it.
 
 - **The name:** the app is **RZGit**, its package, command and desktop file `rzgit`.
+- **The version** is written in one place, `rzgit.__version__`; `pyproject.toml` reads it
+  (a dynamic version) and the status bar shows it. Before 1.0 it is `0.MINOR.PATCH`, bumped
+  in each issue's commit by the issue's type:
+  - a `[Feature]` bumps MINOR and sets PATCH to 0;
+  - a `[Bug]`, `[Improvement]` or `[Architecture]` bumps PATCH;
+  - a commit with no issue (workflow, docs) doesn't bump. One commit has one bump: a bundle
+    bumps per issue, in order.
+
+  It is bumped from the base's version after rebasing, so lanes landing one after another
+  don't count twice. No git tags yet. `test_version.py`.
 - **Type hints everywhere,** with `from __future__ import annotations`, and a hint says
   what the code does:
   - `None` ruled out by an invariant is narrowed where the value is used:

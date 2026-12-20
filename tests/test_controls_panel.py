@@ -1,19 +1,20 @@
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QLineEdit, QToolButton, QWidget
 
 from rzgit.core.network_worker import NetworkCommand, NetworkKind
 from rzgit.core.refresh import Refresh
-from rzgit.git.git_models import Branch
+from rzgit.git.git_models import Branch, Commit, Outgoing
 from rzgit.ui.app_actions import OPEN_WINDOW_TEXT, BranchOp, WorktreeOp
 from rzgit.ui.theme.app_theme import LIGHT_THEME
 from rzgit.ui.panels.controls_panel import (
-    COUNT_GAP, FILTER_AT, LABEL_WIDTH, MIN_LABEL_WIDTH, ControlsPanel,
+    COUNT_GAP, FILTER_AT, LABEL_WIDTH, MIN_LABEL_WIDTH, NOTHING_TO_PUSH, ControlsPanel,
 )
 from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
 
@@ -471,3 +472,66 @@ class CountButtonTests(unittest.TestCase):
         self.show(ahead=2, behind=3, network=pushing)  # Pushing…: no count while it runs
         self.assertTrue(self.push.count.isHidden())
         self.assertEqual(self.push.text(), "Pushing")
+
+
+class PushMenuTests(unittest.TestCase):
+    """Push's right-click menu: what a push would send (RZG-178)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self.ctx = make_panel_context(self)
+        self.addCleanup(self.ctx.session.shutdown)
+        self.panel = ControlsPanel(self.ctx)
+        self.addCleanup(self.panel.deleteLater)
+        self.commits = tuple(Commit(f"{n:x}" * 40, "A", datetime(2026, 12, 19, tzinfo=timezone.utc),
+                                    f"change {n}") for n in (3, 2, 1))
+
+    def menu(self, outgoing):
+        with mock.patch.object(type(self.ctx.session), "outgoing", outgoing):
+            menu = self.panel.push_menu()
+
+        self.addCleanup(menu.deleteLater)
+        return menu
+
+    def rows(self, menu):
+        return [(a.text(), a.isEnabled()) for a in menu.actions()]
+
+    def test_each_commit_newest_first_by_short_sha_and_subject(self):
+        menu = self.menu(Outgoing(self.commits, 3))
+        self.assertEqual(self.rows(menu), [(f"{'3' * 8}  change 3", True),
+                                           (f"{'2' * 8}  change 2", True),
+                                           (f"{'1' * 8}  change 1", True)])
+
+    def test_past_the_limit_how_many_more(self):
+        menu = self.menu(Outgoing(self.commits[:2], 7))
+        self.assertEqual(self.rows(menu)[-1], ("…and 5 more", False))
+        self.assertEqual(len(menu.actions()), 3)
+
+    def test_nothing_to_push(self):
+        self.assertEqual(self.rows(self.menu(Outgoing())), [(NOTHING_TO_PUSH, False)])
+
+    def test_an_ampersand_is_not_a_shortcut_mark(self):
+        commit = Commit("a" * 40, "A", datetime(2026, 12, 19, tzinfo=timezone.utc), "this & that")
+        self.assertEqual(self.menu(Outgoing((commit,), 1)).actions()[0].text(),
+                         f"{'a' * 8}  this && that")
+
+    def test_choosing_one_selects_it(self):
+        menu = self.menu(Outgoing(self.commits, 3))
+        menu.actions()[1].trigger()
+        self.assertEqual(self.ctx.selection.commit, self.commits[1])
+
+    def test_a_right_click_on_push_shows_it(self):
+        button = self.panel.push_button
+        self.assertIs(button.defaultAction(), self.ctx.actions.push)
+        self.assertEqual(button.contextMenuPolicy(), Qt.ContextMenuPolicy.CustomContextMenu)
+
+        with mock.patch("rzgit.ui.panels.controls_panel.show_menu") as show:
+            button.customContextMenuRequested.emit(QPoint(3, 4))
+
+        menu, widget, pos = show.call_args.args
+        self.assertEqual((widget, pos), (button, QPoint(3, 4)))
+        self.assertEqual([a.text() for a in menu.actions()], [NOTHING_TO_PUSH])
+        menu.deleteLater()

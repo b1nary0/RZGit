@@ -46,6 +46,7 @@ Follow the Core Workflow description; in short:
 4. **Verify:** the `verify` skill, with `.claude/workflow/verify.md`.
 5. **Report:** set it **In Review**. Add `**Result (date, uncommitted):**` before the Notes: what was done, any changes from the decisions, and the test, mutation-check and timing results.
 6. **Commit** only on the user's yes:
+   - bump the version by the issue's type (ARCHITECTURE §11, "The version"), from the base's version
    - one commit `RZG-N: <title without the prefix>`, ending with the Co-Authored-By line
    - set the issue **Done**, and replace "uncommitted" with the hash
    - then **archive** (the linear skill)

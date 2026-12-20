@@ -416,9 +416,11 @@ class HistoryPanel(Panel):
             self.ctx.selection.commit = self._current_commit()
 
     def _follow_selection(self, commit: Commit | None) -> None:
-        """``selection.commit`` changed elsewhere (a parent link in Commit Details):
-        select its row, and scroll to it if it's off screen. A commit that isn't
-        loaded leaves the view as it is."""
+        """``selection.commit`` changed elsewhere (a parent link in Commit Details, the
+        Push button's menu): select its row, and scroll to it if it's off screen. A
+        commit that isn't loaded yet unselects the row and is selected once History has
+        loaded down to it (``load_history_to``, RZG-178); one that isn't there to load,
+        or any while filtered, leaves the view as it is."""
         if isinstance(commit, Stash):
             self._quiet = True
 
@@ -439,6 +441,10 @@ class HistoryPanel(Panel):
             row = self._model.row_of(commit.sha)
 
         if row < 0:
+            if (commit is not None and not self._model.filtered
+                    and not self.ctx.session.history_complete):
+                self._load_down_to(commit)
+
             return
 
         index = self._model.index(row, SUBJECT_COLUMN)
@@ -450,6 +456,20 @@ class HistoryPanel(Panel):
             self._quiet = False
 
         self._view.scrollTo(index, QAbstractItemView.ScrollHint.EnsureVisible)
+
+    def _load_down_to(self, commit: Commit) -> None:
+        """Select ``commit``, not loaded yet, once it is: no row meanwhile, so a page's
+        render doesn't put the old row back in ``selection`` (RZG-178)."""
+        self._quiet = True
+
+        try:
+            self._view.setCurrentIndex(QModelIndex())
+            self._view.clearSelection()
+        finally:
+            self._quiet = False
+
+        self._restore_sha, self._restore_index, self._restore_asked = commit.sha, -1, False
+        self._select_restored()
 
     def _current_commit(self) -> Commit | None:
         return self._model.commit_at(self._view.currentIndex().row())

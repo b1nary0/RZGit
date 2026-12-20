@@ -2,7 +2,9 @@
 
 It replaces the toolbar: the buttons show the same ``AppActions`` objects as the
 menus, so text, shortcut and enabled state come from one place. Pull and Push show
-their ↓n and ↑n in colours of their own (RZG-94).
+their ↓n and ↑n in colours of their own (RZG-94). Right-clicking Push lists the
+commits a push would send (``session.outgoing``), up to its limit and then how many
+more; choosing one selects it in History (RZG-178).
 
 The branch button's menu lists the local branches, then a submenu per remote with
 its branches (RZG-67): choosing one checks it out as ``RefMenus.add_checkout`` says.
@@ -14,7 +16,7 @@ switches when one branch to switch to is left.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QIcon, QPaintEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QStyle, QStyleOptionToolButton,
@@ -22,13 +24,14 @@ from PySide6.QtWidgets import (
 )
 
 from rzgit.core.remote_branch import remote_branches
+from rzgit.git.git_models import Commit
 from rzgit.ui.app_actions import OPEN_WINDOW_TEXT, BranchOp, upstream_count
 from rzgit.ui.display_text import head_label
 from rzgit.ui.panels.panel import Panel
 from rzgit.ui.panels.ref_menus import RefMenus
 from rzgit.ui.theme.app_theme import ThemeMetrics
 from rzgit.ui.theme.style_roles import Role, set_role
-from rzgit.ui.widgets.context_menu import menu_text
+from rzgit.ui.widgets.context_menu import menu_text, show_menu
 from rzgit.ui.widgets.flat_button import set_flat
 from rzgit.ui.widgets.plain_text import plain_tip
 
@@ -37,6 +40,7 @@ LABEL_WIDTH = 360  # px; a longer label is cut short in the middle
 MIN_LABEL_WIDTH = 60  # px: in a narrow window, the label gives up width down to this
 COUNT_GAP = 4  # px between Pull's or Push's text and its count
 NO_REPO = "No repository"
+NOTHING_TO_PUSH = "Nothing to push"
 
 
 class ControlsPanel(Panel):
@@ -48,6 +52,7 @@ class ControlsPanel(Panel):
     movable = False
 
     _branch: _BranchButton
+    _push: _CountButton
     _menu: QMenu
     _remote_menus: list[QMenu]  # a submenu per remote
     _open_menu: QMenu | None  # Open in New Window's submenu
@@ -62,6 +67,11 @@ class ControlsPanel(Panel):
     def branch_button(self) -> QToolButton:
         """The current branch, its menu switching branches."""
         return self._branch
+
+    @property
+    def push_button(self) -> QToolButton:
+        """Push, its right-click menu listing what a push would send (RZG-178)."""
+        return self._push
 
     @property
     def branch_menu(self) -> QMenu:
@@ -91,7 +101,10 @@ class ControlsPanel(Panel):
             layout.addWidget(_button(action, metrics))
 
         layout.addWidget(_CountButton(actions.pull, Role.UPSTREAM_BEHIND, metrics))
-        layout.addWidget(_CountButton(actions.push, Role.UPSTREAM_AHEAD, metrics))
+        self._push = _CountButton(actions.push, Role.UPSTREAM_AHEAD, metrics)
+        self._push.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._push.customContextMenuRequested.connect(self._show_push_menu)
+        layout.addWidget(self._push)
         layout.addStretch(1)
 
         self._branch = _BranchButton()
@@ -125,6 +138,33 @@ class ControlsPanel(Panel):
         self._branch.set_label(self._label)
         self._branch.setToolTip(plain_tip(self._label))
         self._branch.setEnabled(session.repo is not None)
+
+    # ---- Push's right-click menu (RZG-178) ----------------------------------
+
+    def _show_push_menu(self, pos: QPoint) -> None:
+        show_menu(self.push_menu(), self._push, pos)
+
+    def push_menu(self) -> QMenu:
+        """The commits a push would send, newest first: each one's short SHA and
+        subject, then how many more past the limit, or "Nothing to push"."""
+        menu = QMenu(self)
+        outgoing = self.ctx.session.outgoing
+
+        for commit in outgoing.commits:
+            action = menu.addAction(f"{commit.short_sha}  {menu_text(commit.subject)}")
+            action.triggered.connect(lambda _on=False, c=commit: self._select(c))
+
+        more = outgoing.total - len(outgoing.commits)
+
+        if not outgoing.commits or more > 0:
+            note = menu.addAction(f"…and {more} more" if outgoing.commits else NOTHING_TO_PUSH)
+            note.setEnabled(False)
+
+        return menu
+
+    def _select(self, commit: Commit) -> None:
+        """Select ``commit`` in History, which scrolls to it, loading down to it if need be."""
+        self.ctx.selection.commit = commit
 
     # ---- the menu (spec §5.4): built each time it opens ---------------------
 

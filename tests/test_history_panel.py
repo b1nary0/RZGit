@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QToolTip
 from rzgit.core.commit_graph import CommitGraph
 from rzgit.ui.panels.history_model import (AUTHOR_COLUMN, COLUMNS, DATE_COLUMN, GRAPH_COLUMN,
                                                  HASH_COLUMN, MUTED_COLUMNS, SUBJECT_COLUMN)
+from rzgit.git.repo import Repo
 from rzgit.ui.app_actions import OPEN_WINDOW_TEXT
 from rzgit.ui.panels.history_panel import HistoryPanel
 from rzgit.ui.theme.app_theme import LIGHT_THEME
@@ -426,6 +427,16 @@ class HistoryPanelPagingTests(unittest.TestCase):
         self.settle()
         self.assertEqual(self.view.verticalScrollBar().value(), 0)
         self.assertEqual(self.view.indexAt(QPoint(0, 0)).row(), 0)
+
+    def test_a_commit_selected_elsewhere_below_the_pages_is_loaded_then_selected(self):
+        # RZG-178: the Push button's menu may select a commit History hasn't loaded yet.
+        oldest = Repo(self.repo).log(limit=20)[-1]
+        self.assertEqual(self.model.row_of(oldest.sha), -1)  # not loaded yet
+        self.ctx.selection.commit = oldest
+        self.assertFalse(self.view.currentIndex().isValid())  # no old row meanwhile
+        self.settle()
+        self.assertEqual(self.model.commit_at(self.view.currentIndex().row()).subject, "c1")
+        self.assertEqual(self.ctx.selection.commit, oldest)
 
 
 class HistoryStripesAndPinnedRowTests(unittest.TestCase):

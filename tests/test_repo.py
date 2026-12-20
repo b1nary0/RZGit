@@ -10,7 +10,7 @@ from unittest import mock
 from rzgit.git import repo as repo_module
 from rzgit.git.git_models import (Commit, DiffLine, DiffSource, FileStatus, HistoryOrder,
                                         LineKind, Ref)
-from rzgit.git.git_models import Remotes, Worktree, WorktreeState
+from rzgit.git.git_models import Outgoing, Remotes, Worktree, WorktreeState
 from rzgit.git.diff_parser import parse_diff
 from rzgit.git.repo import (GitError, Repo, canonical_path, list_worktrees, parse_worktree_status,
                             parse_worktrees, run_git, run_git_bytes, worktree_state)
@@ -445,6 +445,81 @@ class BranchUpstreamsTests(unittest.TestCase):
         (self.clone / "u").mkdir()
         (self.clone / "u" / "x.txt").write_text("x")
         self.assertEqual(repo_module.tracked_folders(self.clone), {"d", "d/e"})
+
+
+class RepoOutgoingTests(unittest.TestCase):
+    """What a push would send (RZG-178): a clone of ``origin``, level with it at first."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = Path(self._tmp.name)
+        origin = make_repo(tmp / "origin")
+        commit_file(origin, "a.txt", "1\n", "first")
+        self.clone = clone_repo(origin, tmp / "clone")
+        self.repo = Repo(self.clone)
+
+    def current(self):
+        return next(b for b in self.repo.branches() if b.is_current)
+
+    def outgoing(self, limit=repo_module.OUTGOING_LIMIT, remote_tracking=True):
+        return self.repo.outgoing(self.current(), remote_tracking, limit)
+
+    def test_level_with_the_upstream_is_none_and_runs_no_git(self):
+        branch = self.current()
+
+        with mock.patch.object(Repo, "git", side_effect=AssertionError("ran git")):
+            self.assertEqual(self.repo.outgoing(branch, True), Outgoing())
+
+    def test_the_commits_not_in_the_upstream_newest_first(self):
+        commit_file(self.clone, "b.txt", "b", "second")
+        commit_file(self.clone, "c.txt", "c", "third")
+        outgoing = self.outgoing()
+        self.assertEqual([c.subject for c in outgoing.commits], ["third", "second"])
+        self.assertEqual(outgoing.total, 2)
+        self.assertEqual(outgoing.commits[0].sha, git(self.clone, "rev-parse", "HEAD").strip())
+
+    def test_past_the_limit_the_total_counts_them_all(self):
+        for n in range(3):
+            commit_file(self.clone, "b.txt", str(n), f"c{n}")
+
+        outgoing = self.outgoing(limit=2)
+        self.assertEqual([c.subject for c in outgoing.commits], ["c2", "c1"])
+        self.assertEqual(outgoing.total, 3)
+
+    def test_with_no_upstream_the_commits_on_no_remote(self):
+        git(self.clone, "switch", "-q", "-c", "topic")  # tracks nothing
+        commit_file(self.clone, "b.txt", "b", "mine")
+        outgoing = self.outgoing()
+        self.assertEqual([c.subject for c in outgoing.commits], ["mine"])
+        self.assertEqual(outgoing.total, 1)
+
+    def test_with_no_upstream_past_the_limit(self):
+        git(self.clone, "switch", "-q", "-c", "topic")
+
+        for n in range(3):
+            commit_file(self.clone, "b.txt", str(n), f"c{n}")
+
+        outgoing = self.outgoing(limit=2)
+        self.assertEqual([c.subject for c in outgoing.commits], ["c2", "c1"])
+        self.assertEqual(outgoing.total, 3)
+
+    def test_an_upstream_that_is_gone_is_as_none(self):
+        commit_file(self.clone, "b.txt", "b", "mine")
+        git(self.clone, "update-ref", "refs/remotes/origin/other", "HEAD~1")
+        git(self.clone, "update-ref", "-d", "refs/remotes/origin/main")
+        self.assertIsNone(self.current().ahead)
+        self.assertEqual([c.subject for c in self.outgoing().commits], ["mine"])
+
+    def test_no_remote_tracking_branch_is_none_without_walking(self):
+        git(self.clone, "switch", "-q", "-c", "topic")
+        branch = self.current()
+
+        with mock.patch.object(Repo, "git", side_effect=AssertionError("ran git")):
+            self.assertEqual(self.repo.outgoing(branch, False), Outgoing())
+
+    def test_no_current_branch_is_none(self):
+        self.assertEqual(self.repo.outgoing(None, True), Outgoing())
 
 
 class RepoCommitFilesTests(unittest.TestCase):

@@ -36,6 +36,7 @@ Then:
 6. **Commit** only when the user says yes. Then:
    - Check the main checkout is still on `{{BASE}}` (`git -C /home/JPOD/dev/RZGit branch --show-current`). If it isn't, stop and ask the user.
    - `git rebase {{BASE}}`, resolving conflicts if it moved (other lanes land on it too). Rerun the tests once (verify.md, stage 2: the rerun before landing).
+   - Bump the version after the rebase, from `{{BASE}}`'s, by the issue's type (docs/ARCHITECTURE.md §11, "The version").
    - One commit titled `{{LANE}}: <issue title without the [Feature]/[Architecture] prefix>`, ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
    - **A bundle** (several small related issues that the coordinator groups, written `[a+b]`): one review, one plan, one verify and one landing for all of them, with one commit per issue, in order, each titled for its own issue. Land them together with one `merge --ff-only`. Then set each issue Done with its own hash.
    - Land it: `git -C /home/JPOD/dev/RZGit merge --ff-only {{LANE}}`. If that fails because `{{BASE}}` moved, rebase again, rerun the suite and retry.

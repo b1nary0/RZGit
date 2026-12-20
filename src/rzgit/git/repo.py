@@ -43,6 +43,7 @@ from rzgit.git.git_models import (
     FileStatus,
     HistoryOrder,
     LastCommit,
+    Outgoing,
     Ref,
     Remotes,
     Stash,
@@ -119,6 +120,8 @@ def _ahead_behind(upstream: str, track: str) -> tuple[int | None, int | None]:
     counts = dict(part.split() for part in track.split(", ") if part)
     return int(counts.get("ahead", 0)), int(counts.get("behind", 0))
 
+
+OUTGOING_LIMIT = 50  # commits ``outgoing`` reads at most: the Push button's menu (RZG-178)
 
 # Each reader's fields (spec §4.1, "Records", RZG-136): the format and the parse in one.
 _LOG = LogFormat({"sha": "%H", "parents": "%P", "author": "%an", "date": "%aI",
@@ -442,6 +445,40 @@ class Repo:
         ``order``, as ``log`` reads them: what a HEAD move added (RZG-138)."""
         out = self.git("log", "-z", str(order), _LOG.arg, "--end-of-options",
                        f"{old}..{head}", "--")
+        reader = CommitReader()
+        return [Commit(**reader.fields(r), subject=display_text(r["subject"]))
+                for r in _LOG.records(out)]
+
+    def outgoing(self, branch: Branch | None, remote_tracking: bool,
+                 limit: int = OUTGOING_LIMIT) -> Outgoing:
+        """The commits a push of ``branch`` (the current one, from ``branches``) would
+        send, newest first, at most ``limit`` (spec §4.1, RZG-178). With an upstream,
+        those not in it, counted by its ``ahead`` (0: no git); with none, or one that's
+        gone, those on no remote-tracking branch. ``remote_tracking``: whether there is
+        any (from ``refs``); without one, none, so it never walks the whole history.
+        None (detached, no commit yet): none."""
+        if branch is None or branch.ahead == 0:
+            return Outgoing()
+
+        if branch.ahead is not None:
+            commits = self._log_list("-n", str(limit), "@{upstream}..HEAD")
+            return Outgoing(tuple(commits), branch.ahead)
+
+        if not remote_tracking:
+            return Outgoing()
+
+        commits = self._log_list("-n", str(limit + 1), "HEAD", "--not", "--remotes")
+
+        if len(commits) <= limit:
+            return Outgoing(tuple(commits), len(commits))
+
+        total = int(self.git("rev-list", "--count", "HEAD", "--not", "--remotes"))
+        return Outgoing(tuple(commits[:limit]), total)
+
+    def _log_list(self, *revs: str) -> list[Commit]:
+        """The commits ``revs`` list, in date order: git's options and revisions, fixed
+        text (``--not`` and ``--remotes`` too, so no ``--end-of-options``)."""
+        out = self.git("log", "-z", str(HistoryOrder.DATE), _LOG.arg, *revs, "--")
         reader = CommitReader()
         return [Commit(**reader.fields(r), subject=display_text(r["subject"]))
                 for r in _LOG.records(out)]

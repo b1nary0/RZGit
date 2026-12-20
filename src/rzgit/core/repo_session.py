@@ -53,6 +53,9 @@ forces arrive in its first job, whose ``job_applied`` names every part it loaded
 - REFS load with every job that loads BRANCHES or HISTORY, so whatever moves a ref
   reads them again. They don't come from ``git log``'s ``%D``: History runs no
   ``git log`` while HEAD hasn't moved, so a new tag would never show.
+- OUTGOING loads with every job that loads BRANCHES, from the current branch and the
+  refs as that job read them, so whatever moves HEAD or an upstream reads it again; it runs git only
+  while the branch is ahead or has no upstream (RZG-178).
 - LAST_COMMIT isn't in ``Refresh.ALL``: only Amend's ``refresh(LAST_COMMIT)``
   reads it, never the watcher.
 - Worktrees aren't a part: each window's WorktreeReader reads them (§4.4).
@@ -115,6 +118,7 @@ from rzgit.git.git_models import (
     FileStatus,
     HistoryOrder,
     LastCommit,
+    Outgoing,
     Ref,
     Stash,
 )
@@ -131,6 +135,7 @@ class RepoSession(QObject):
     head_changed = Signal(object)  # str | None  (None = detached, or no repo)
     head_sha_changed = Signal(object)  # str | None  (None before the first commit, or no repo)
     branches_changed = Signal(object)  # tuple[Branch, ...]
+    outgoing_changed = Signal(object)  # Outgoing: what a push would send (RZG-178)
     refs_changed = Signal(object)  # tuple[Ref, ...]: branches and tags (RZG-77)
     history_changed = Signal(object)  # tuple[Commit, ...]
     status_changed = Signal(object)  # tuple[FileStatus, ...]
@@ -201,6 +206,7 @@ class RepoSession(QObject):
         self._signals = {
             Refresh.HEAD: self.head_changed,
             Refresh.BRANCHES: self.branches_changed,
+            Refresh.OUTGOING: self.outgoing_changed,
             Refresh.REFS: self.refs_changed,
             Refresh.HISTORY: self.history_changed,
             Refresh.STATUS: self.status_changed,
@@ -295,6 +301,11 @@ class RepoSession(QObject):
     def workspace_files(self) -> tuple[str, ...]:
         """Tracked ``*.code-workspace`` files, relative to the root (RZG-96)."""
         return self._values[Refresh.WORKSPACE_FILES]  # type: ignore[return-value]
+
+    @property
+    def outgoing(self) -> Outgoing:
+        """The current branch's commits a push would send, newest first (RZG-178)."""
+        return self._values[Refresh.OUTGOING]  # type: ignore[return-value]
 
     @property
     def current_branch(self) -> Branch | None:
@@ -795,6 +806,9 @@ class RepoSession(QObject):
 
         if parts & (Refresh.BRANCHES | Refresh.HISTORY):
             parts |= Refresh.REFS  # whatever moves a branch or HEAD may move a ref (spec §4.1)
+
+        if Refresh.BRANCHES in parts:
+            parts |= Refresh.OUTGOING  # read from the branches it reads (RZG-178)
 
         viewers = tuple(self._viewers)  # their answers come back in this order
         targets = tuple(viewer.take(parts) for viewer in viewers)

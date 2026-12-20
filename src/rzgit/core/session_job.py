@@ -49,6 +49,7 @@ from rzgit.git.git_models import (
     FileDiff,
     FileStatus,
     HistoryOrder,
+    Outgoing,
     Ref,
     Stash,
 )
@@ -270,6 +271,8 @@ def _load(job: SessionJob) -> JobResult:
                 value = history
             elif part is Refresh.BRANCHES:
                 value = tuple(job.repo.branches(job.known_branches))
+            elif part is Refresh.OUTGOING:  # from what this job read before it (RZG-178)
+                value = _outgoing(job, dict(values))
             elif part is Refresh.COUNT:
                 head = head_sha()
 
@@ -379,6 +382,15 @@ def _error(exc: Exception, what: object) -> str:
 
     log.exception("Loading %s failed", what, exc_info=exc)
     return f"Unexpected error: {exc}"
+
+
+def _outgoing(job: SessionJob, read: dict[Refresh, object]) -> Outgoing:
+    """OUTGOING, from the current branch and the refs this job read (or the session's),
+    so it adds no git process to learn either (RZG-178)."""
+    branches: tuple[Branch, ...] = read.get(Refresh.BRANCHES, job.known_branches)  # type: ignore[assignment]
+    refs: tuple[Ref, ...] = read.get(Refresh.REFS, job.refs)  # type: ignore[assignment]
+    current = next((b for b in branches if b.is_current), None)
+    return job.repo.outgoing(current, any(r.name.startswith("refs/remotes/") for r in refs))
 
 
 def _load_part(repo: Repo, part: Refresh) -> object:

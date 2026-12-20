@@ -14,12 +14,13 @@ from rzgit.core.network_worker import (
 )
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import Selection
-from rzgit.git.git_models import Branch
+from rzgit.core.refresh import Refresh
+from rzgit.git.git_models import Branch, Outgoing
 from rzgit.git.repo import GitError, Repo
 from rzgit.ui.app_actions import AppActions, upstream_count
 from rzgit.ui.push_dialogs import PUSH, PushDialogs, default_remote
 from tests.support import (Clones, SignalRecorder, amend_yes, commit_file, fake_prompts, git,
-                           qt_app, wait_network)
+                           qt_app, wait_idle, wait_network)
 
 
 class PushArgsTests(Clones, unittest.TestCase):
@@ -108,6 +109,34 @@ class SessionPushTests(Clones, unittest.TestCase):
         self.assertEqual(self.origin(), self.head())
         self.assertEqual(self.rec.values("error_occurred"), [])
         self.assertEqual(self.current().ahead, 0)  # the branches reloaded
+
+    def test_outgoing_lists_what_a_push_sends_until_it_is_pushed(self):  # RZG-178
+        commit_file(self.path, "c.txt", "c", "ours")
+        self.open()
+        self.assertEqual([c.subject for c in self.session.outgoing.commits], ["ours"])
+        rec = SignalRecorder(self.session, "outgoing_changed")
+        commit_file(self.path, "d.txt", "d", "more")
+        self.session.refresh()
+        wait_idle(self.session)
+        self.assertEqual([c.subject for c in self.session.outgoing.commits], ["more", "ours"])
+        self.assertEqual(self.session.outgoing.total, 2)
+        self.session.push()
+        wait_network(self.session)
+        wait_idle(self.session)
+        self.assertEqual(self.session.outgoing, Outgoing())
+        self.assertEqual(len(rec.values("outgoing_changed")), 2)  # once per change
+
+    def test_outgoing_loads_only_with_the_branches(self):  # RZG-178
+        commit_file(self.path, "c.txt", "c", "ours")
+        self.open()
+
+        with mock.patch.object(Repo, "outgoing", wraps=self.session.repo.outgoing) as outgoing:
+            self.session.refresh(Refresh.STATUS)
+            wait_idle(self.session)
+            self.assertEqual(outgoing.call_count, 0)
+            self.session.refresh(Refresh.BRANCHES)
+            wait_idle(self.session)
+            self.assertEqual(outgoing.call_count, 1)
 
     def test_an_upstream_with_another_name_is_pushed_to_by_its_merge_ref(self):
         git(self.tmp / "origin.git", "branch", "trunk", "main")

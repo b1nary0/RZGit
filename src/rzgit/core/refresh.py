@@ -13,7 +13,7 @@ from enum import Flag, auto
 from types import MappingProxyType
 
 from rzgit.core.git_commands import CommandKind, GitCommand
-from rzgit.git.git_models import Remotes
+from rzgit.git.git_models import Outgoing, Remotes
 
 
 class Refresh(Flag):
@@ -28,7 +28,10 @@ class Refresh(Flag):
     STASHES = auto()
     REMOTES = auto()  # the remotes' names and remote.pushDefault (spec §4.1)
     WORKSPACE_FILES = auto()  # tracked *.code-workspace files (spec §4.1, RZG-96)
-    ALL = HEAD | BRANCHES | REFS | HISTORY | STATUS | STASHES | COUNT | REMOTES | WORKSPACE_FILES
+    OUTGOING = auto()  # the current branch's commits a push would send; with BRANCHES (RZG-178)
+    # (after REFS in PARTS: it reads whether any remote-tracking branch is there)
+    ALL = (HEAD | BRANCHES | REFS | HISTORY | STATUS | STASHES | COUNT | REMOTES | WORKSPACE_FILES
+           | OUTGOING)
     LAST_COMMIT = auto()  # HEAD's message, for amending: only when asked for, not in ALL
 
 
@@ -36,12 +39,13 @@ class Refresh(Flag):
 RESET = Refresh.ALL | Refresh.LAST_COMMIT
 
 # The order parts load and emit in (spec §4.1), and their value with no repo.
-PARTS = (Refresh.HEAD, Refresh.BRANCHES, Refresh.REFS, Refresh.HISTORY, Refresh.STATUS,
-         Refresh.STASHES, Refresh.COUNT, Refresh.REMOTES, Refresh.WORKSPACE_FILES,
+PARTS = (Refresh.HEAD, Refresh.BRANCHES, Refresh.REFS, Refresh.OUTGOING, Refresh.HISTORY,
+         Refresh.STATUS, Refresh.STASHES, Refresh.COUNT, Refresh.REMOTES, Refresh.WORKSPACE_FILES,
          Refresh.LAST_COMMIT)
 EMPTY: Mapping[Refresh, object] = MappingProxyType({
     Refresh.HEAD: (None, None),  # (branch, sha): two values, two signals (spec §4.1)
     Refresh.BRANCHES: (),
+    Refresh.OUTGOING: Outgoing(),
     Refresh.REFS: (),
     Refresh.HISTORY: (),
     Refresh.STATUS: (),
