@@ -35,6 +35,7 @@ _LAYOUT = "layout"
 _LAYOUT_PRESET = "layout_preset"
 _WINDOW_GEOMETRY = "window/geometry"
 _COMMIT_WINDOW_GEOMETRY = "commit_window/geometry"  # RZG-84
+_DIFF_WINDOW_GEOMETRY = "diff_window/geometry"  # RZG-183
 _SIDE_BY_SIDE_DIFF = "diff/side_by_side"
 _WHOLE_FILE_DIFF = "diff/whole_file"
 _HUNK_HEADERS = "diff/hunk_headers"
@@ -105,6 +106,16 @@ class AppSettings:
     @commit_window_geometry.setter
     def commit_window_geometry(self, geometry: QByteArray | None) -> None:
         self._set(_COMMIT_WINDOW_GEOMETRY, geometry)
+
+    @property
+    def diff_window_geometry(self) -> QByteArray | None:
+        """Where the last diff window closed (spec §8.1, RZG-183)."""
+        value = self._settings.value(_DIFF_WINDOW_GEOMETRY)
+        return value if isinstance(value, QByteArray) and not value.isEmpty() else None
+
+    @diff_window_geometry.setter
+    def diff_window_geometry(self, geometry: QByteArray | None) -> None:
+        self._set(_DIFF_WINDOW_GEOMETRY, geometry)
 
     @property
     def side_by_side_diff(self) -> bool:

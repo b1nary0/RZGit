@@ -41,7 +41,7 @@ holds it; a rule with no test says so.
         → app_actions → panels/ → layout/
         → (branch_dialogs, stash_dialogs, pull_dialogs, push_dialogs, new_worktree_dialog,
            worktree_dialogs, discard_dialogs, recent_repos_menu, window_status_bar)
-        → commit_window → main_window → app_windows
+        → commit_window → diff_window → main_window → app_windows
   ↑
  app.py composition root: makes the app-wide objects and AppWindows (§8.1).
 ```
@@ -568,8 +568,17 @@ is shown in at most one. Objects are composed at three levels:
    its parent's session, so they connect to the session only through bound methods of
    QObjects: Qt drops the connections of a receiver that is gone, never a lambda's.
 
+**Diff windows** (RZG-183) are child windows too: one file's diff alone, a Diff panel
+in a window of its own, opened by the Diff panel's Open in New Window (from a main
+window or a commit window, always owned by the main window). A diff window has its own
+viewer, actions and a selection pinned to its file (`Selection(pinned_file=…)`): the
+file moves between unstaged and staged with its changes and stays when it has none, so
+the window never follows the main window's selection. One per file and side, raised if
+open; it closes with its main window or when that window changes repository.
+
 A window's objects are its children, so closing it deletes them with it; the app ends
-when the last window closes. `test_app_windows.py`, `test_commit_window.py`.
+when the last window closes. `test_app_windows.py`, `test_commit_window.py`,
+`test_diff_window.py`.
 
 ### 8.2 Settings
 

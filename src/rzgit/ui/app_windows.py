@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPoint, QSize, Qt
-from PySide6.QtWidgets import QApplication, QStyle
+from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt
+from PySide6.QtWidgets import QApplication, QStyle, QWidget
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.column_prefs import ColumnPrefs
@@ -130,9 +130,14 @@ class AppWindows(QObject):
             bring_to_front(window)
             return window
 
+        placed = (from_window or self._anchor()) is not None  # beside another window
         window = self.new_window(from_window=from_window)
         window.session.open(repo)
         window.show()
+
+        if placed:  # its minimum can grow once shown, so its size too
+            keep_on_screen(window, window.screen().availableGeometry())
+
         return window
 
     def new_window(self, *, from_window: MainWindow | None = None) -> MainWindow:
@@ -229,14 +234,25 @@ def place_beside(window: MainWindow, anchor: MainWindow) -> None:
     """Half the width and height of the screen's available area (a quarter of a
     maximized window), or the window's minimum size if larger, down and right of
     ``anchor`` by a title bar's height, kept on the screen. Where windows can't be
-    placed (Wayland) only the size applies."""
+    placed (Wayland) only the size applies. Its minimum can grow once shown (panels
+    fill in): the one opening it keeps it on the screen again then."""
     screen = anchor.screen()
     area = screen.availableGeometry()
     # No smaller than its minimum, which applies once shown: keep that on the screen.
-    size = QSize(area.width() // 2, area.height() // 2).expandedTo(window.minimumSizeHint())
-    window.resize(size)
+    window.resize(QSize(area.width() // 2, area.height() // 2)
+                  .expandedTo(window.minimumSizeHint()))
     step = anchor.style().pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight)
-    pos = anchor.pos() + QPoint(step, step)
+    window.move(anchor.pos() + QPoint(step, step))
+    keep_on_screen(window, area)
+
+
+def keep_on_screen(window: QWidget, area: QRect) -> None:
+    """Move ``window`` up and left as far as needed to have it all in ``area``, and
+    down and right to have its top-left corner in it. Its size is the one it's about
+    to have: it grows to a larger minimum at the next layout."""
+    size, pos = window.size().expandedTo(window.minimumSizeHint()), window.pos()
     x = max(area.left(), min(pos.x(), area.right() + 1 - size.width()))
     y = max(area.top(), min(pos.y(), area.bottom() + 1 - size.height()))
-    window.move(x, y)
+
+    if (x, y) != (pos.x(), pos.y()):
+        window.move(x, y)

@@ -28,12 +28,14 @@ from PySide6.QtWidgets import (
 )
 
 from rzgit.core.app_settings import AppSettings
+from rzgit.core.selection import FileSelection
 from rzgit.git.git_models import Commit
 from rzgit.git.repo import GitError, Repo
 from rzgit.ui.app_actions import ViewToggles
 from rzgit.ui.branch_dialogs import BranchDialogs
 from rzgit.ui.bring_to_front import bring_to_front
 from rzgit.ui.commit_window import CommitWindow
+from rzgit.ui.diff_window import DiffWindow
 from rzgit.ui.discard_dialogs import DiscardDialogs
 from rzgit.ui.layout.layout_host import LayoutHost
 from rzgit.ui.layout.layout_menu import LayoutMenu
@@ -84,6 +86,7 @@ class MainWindow(QMainWindow):
         self.windows = windows
         self.layouts = layouts
         self._commit_windows: dict[str, CommitWindow] = {}  # by sha (spec §8.1, RZG-84)
+        self._diff_windows: dict[FileSelection, DiffWindow] = {}  # by file (RZG-183)
 
         self.setWindowTitle("RZGit")
         self.resize(1100, 700)
@@ -147,6 +150,7 @@ class MainWindow(QMainWindow):
         actions.open_worktree_requested.connect(self.open_in_window)
         actions.open_worktree_here_requested.connect(self.open_repo)
         actions.open_commit_requested.connect(self.open_commit_window)
+        actions.open_diff_requested.connect(self.open_diff_window)
         self.stash_dialogs = StashDialogs(self, self.session, actions, self.ctx.prompts)
         self.worktree_dialogs = WorktreeDialogs(
             self, self.session, actions, self.ctx.worktrees,
@@ -315,17 +319,51 @@ class MainWindow(QMainWindow):
 
             window = CommitWindow(commit, self.ctx, self.settings)
             self._commit_windows[commit.sha] = window
+            # Its Diff's Open in New Window opens a diff window of this one, with its
+            # toggles (RZG-183). The connection goes with its actions.
+            own = window.ctx.actions
+            own.open_diff_requested.connect(
+                lambda file, commit, own=own: self.open_diff_window(file, commit,
+                                                                    ViewToggles.of(own)))
             window.closed.connect(lambda sha=commit.sha: self._commit_windows.pop(sha, None))
 
         bring_to_front(window)
         return window
 
     def close_commit_windows(self) -> None:
-        """Close this window's commit windows: it closes, or its repository changes."""
-        for window in list(self._commit_windows.values()):
+        """Close this window's commit and diff windows: it closes, or its repository
+        changes."""
+        for window in [*self._commit_windows.values(), *self._diff_windows.values()]:
             window.close()
 
         self._commit_windows.clear()
+        self._diff_windows.clear()
+
+    @property
+    def diff_windows(self) -> tuple[DiffWindow, ...]:
+        """This window's open diff windows, in the order opened (RZG-183)."""
+        return tuple(self._diff_windows.values())
+
+    def open_diff_window(self, file: FileSelection, commit: Commit | None = None,
+                         toggles: ViewToggles | None = None) -> DiffWindow | None:
+        """Show ``file``'s diff alone in a diff window: the one already showing it,
+        raised, or a new one (spec §8.1, RZG-183); ``commit``: the commit (or stash) of
+        a commit's file; ``toggles``: its view toggles' start (default: this window's).
+        None with no repository."""
+        window = self._diff_windows.get(file) or next(
+            (w for w in self._diff_windows.values() if w.file == file), None)  # moved sides
+
+        if window is None:
+            if self.session.repo is None:
+                return None
+
+            window = DiffWindow(file, commit, self.ctx, self.settings,
+                                toggles or ViewToggles.of(self.ctx.actions))
+            self._diff_windows[file] = window
+            window.closed.connect(lambda key=file: self._diff_windows.pop(key, None))
+
+        bring_to_front(window)
+        return window
 
     def _on_repo_changed(self, repo: Repo | None) -> None:
         self.close_commit_windows()  # they showed the repository that was open

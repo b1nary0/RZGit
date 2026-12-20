@@ -28,6 +28,11 @@ rule is ``CommitPresence``, which a commit window's title uses too.
 **A pinned selection** (a commit window's, spec §8.1, RZG-170) has one commit for
 good: setting another, the history and the stashes never change it. Its files are
 selected as usual.
+
+**A pinned file** (a diff window's, spec §8.1, RZG-183) is the one file for good: the
+panels' ``select`` and ``clear`` don't change it. A status moves it to its other side
+(unstaged, staged) as it moves a selected file, and when the file has no row on either
+side it stays as it was, so the Diff says there are no changes.
 """
 
 from __future__ import annotations
@@ -122,16 +127,19 @@ class Selection(QObject):
     files_changed = Signal(object)  # tuple[FileSelection, ...]: every selected row
 
     def __init__(self, session: RepoSession, parent: QObject | None = None, *,
-                 pinned: Commit | None = None):
-        """``pinned``: the one commit this selection has, for good."""
+                 pinned: Commit | None = None, pinned_file: FileSelection | None = None):
+        """``pinned``: the one commit this selection has, for good. ``pinned_file``
+        (a diff window's, RZG-183): the one file, for good: it moves to its other side
+        with its changes, as a selected file does, and stays when it has none."""
         super().__init__(parent)
         self._commit: Commit | None = pinned
         self._pinned = pinned is not None
+        self._pinned_file = pinned_file is not None
         self._presence: CommitPresence | None = None  # the selected commit's, not a stash's
         self._session = session
         self._history: tuple[Commit, ...] = ()  # the last history_changed's
-        self._file: FileSelection | None = None
-        self._files: tuple[FileSelection, ...] = ()
+        self._file: FileSelection | None = pinned_file
+        self._files: tuple[FileSelection, ...] = (pinned_file,) if pinned_file else ()
         # Paths that Stage or Unstage is moving, and where to (see follow).
         self._follow: dict[str, FileSource] = {}
         session.repo_changed.connect(self._on_repo_changed)
@@ -203,7 +211,10 @@ class Selection(QObject):
 
     def select(self, files: Iterable[FileSelection], current: FileSelection | None) -> None:
         """The user selected ``files``, ``current`` among them: what file panels call.
-        Cancels any follow (the user chose)."""
+        Cancels any follow (the user chose). A pinned file stays."""
+        if self._pinned_file:
+            return
+
         self._follow.clear()
         self.files = tuple(files)
         self.file = current
@@ -214,6 +225,9 @@ class Selection(QObject):
         self._follow.update(dict.fromkeys(paths, source))
 
     def clear(self) -> None:
+        if self._pinned_file:
+            return  # its window closes instead (another repository)
+
         self._follow.clear()
         self.commit = None
         self.files = ()
@@ -276,6 +290,12 @@ class Selection(QObject):
 
             other = FileSelection(f.path, other_source(f.source))
             return other if shown(other) else None
+
+        if self._pinned_file:  # it moves with its changes, and stays with none
+            assert self._file is not None  # pinned
+            pinned = place(self._file) or self._file
+            self.files, self.file = (pinned,), pinned
+            return
 
         placed = {p for f in self._files if (p := place(f)) is not None}
         current = place(self._file) if self._file is not None else None

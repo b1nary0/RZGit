@@ -171,6 +171,9 @@ class AppActions(QObject):
     # History or Stashes asks to show a commit in a window of its own; MainWindow shows it
     # in a commit window (spec §8.1, RZG-84).
     open_commit_requested = Signal(object)  # Commit or Stash
+    # The Diff panel asks to show its file's diff alone; MainWindow shows it in a diff
+    # window (spec §8.1, RZG-183); a commit window passes it on to its main window.
+    open_diff_requested = Signal(object, object)  # FileSelection, its Commit (None: uncommitted)
     # A worktree operation; WorktreeDialogs asks if need be, then runs it (spec §8).
     worktree_requested = Signal(object, object)  # WorktreeOp, path or branch ("" for none)
     # Pull, when not cancelling one; PullDialogs asks about changes, then pulls (spec §8).
@@ -224,6 +227,11 @@ class AppActions(QObject):
             action.setToolTip(plain_tip(tip))
             action.setEnabled(False)
 
+        # The Diff panel's file alone in a window (spec §8.1, RZG-183): enabled with a
+        # file shown; a diff window hides its own.
+        self.open_diff_window = self._action("window-new", OPEN_WINDOW_TEXT)
+        self.open_diff_window.setToolTip(plain_tip("Show this diff alone in a window of its own"))
+        self.open_diff_window.triggered.connect(self._on_open_diff)
         self.file_tree = self._action("view-list-tree", "Show Files as &Tree")
         self.file_tree.setCheckable(True)
         self.file_tree.setChecked(True)
@@ -293,7 +301,8 @@ class AppActions(QObject):
         # The session's parts once per job (RZG-149); the rest as they happen.
         session.job_applied.connect(self._on_job_applied)
 
-        for signal in (session.repo_changed, selection.files_changed, session.network_changed):
+        for signal in (session.repo_changed, selection.files_changed, selection.file_changed,
+                       session.network_changed):
             signal.connect(self._update_enabled)
 
         self._update_enabled()
@@ -399,6 +408,12 @@ class AppActions(QObject):
         """Show ``commit`` (or a stash) in a commit window of its own (spec §8.1)."""
         self.open_commit_requested.emit(commit)
 
+    def _on_open_diff(self) -> None:
+        file = self._selection.file
+
+        if file is not None:
+            self.open_diff_requested.emit(file, self._selection.commit)
+
     def request_open_worktree_here(self, path: str) -> None:
         """Show the worktree at ``path`` in this window (spec §8)."""
         self.open_worktree_here_requested.emit(path)
@@ -438,6 +453,7 @@ class AppActions(QObject):
     def _update_enabled(self, *_args: object) -> None:
         session = self._session
         self.refresh.setEnabled(session.repo is not None)
+        self.open_diff_window.setEnabled(self._selection.file is not None)
         self.worktrees.setEnabled(session.repo is not None)
         self.new_worktree.setEnabled(session.repo is not None)
         network = session.network

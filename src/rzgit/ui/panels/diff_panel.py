@@ -19,6 +19,10 @@ shown at once only when it was read as the panel wants it now (same file,
 ``whole`` and ``context``); otherwise "Loading…" after 150 ms.
 
 **Find** is ``diff_find.DiffFind``'s; another file closes the bar unless Keep is on.
+
+**Open in New Window** (the bar's last button and the menu's last entry, RZG-183) shows
+the file's diff alone in a diff window (``actions.open_diff_window``); a diff window
+hides it.
 """
 
 from __future__ import annotations
@@ -302,7 +306,17 @@ class DiffPanel(Panel):
             toggle.setDefaultAction(action)
             bar.addWidget(toggle)
 
+        # The diff alone in a window (RZG-183); hidden with its action in a diff window.
+        self._open_window = _tool_button(self.ctx.theme.current.metrics)
+        self._open_window.setDefaultAction(actions.open_diff_window)
+        bar.addWidget(self._open_window)
+        # A tool button follows its action's enabled state, not whether it's shown.
+        actions.open_diff_window.changed.connect(self._sync_open_window)
+        self._sync_open_window()
         return bar
+
+    def _sync_open_window(self) -> None:
+        self._open_window.setVisible(self.ctx.actions.open_diff_window.isVisible())
 
     def _build_message(self) -> QWidget:
         page = QWidget()
@@ -843,6 +857,10 @@ class DiffPanel(Panel):
             symbol, line = symbol_line_at(view.rows, view.text_pos_at(pos))  # RZG-75
             menu.addAction(self.ctx.vscode.definition_action(
                 symbol, self._shown.path, line, menu))
+
+        if self.ctx.actions.open_diff_window.isVisible():  # not in a diff window (RZG-183)
+            menu.addSeparator()
+            menu.addAction(self.ctx.actions.open_diff_window)
 
         return menu
 

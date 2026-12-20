@@ -5,7 +5,8 @@ selections survive), makes missing ones through the registry and deletes the
 rest; frames and containers are rebuilt. Each area sets its surface on its
 frames and panels. Panes can't be dragged to nothing: with 1 px dividers a
 collapsed pane is hard to find. An empty Sidebar or Main pane keeps
-``EMPTY_AREA_MIN``, so it stays a drop target.
+``EMPTY_AREA_MIN``, so it stays a drop target; in a ``fixed`` layout, where nothing is
+dropped, it's left out (a diff window's lone Diff, RZG-183).
 
 **Collapsed panels:** in a split a collapsed panel's space goes to the pane
 before it and comes back from that pane at the size it had (so Staged Files
@@ -213,7 +214,8 @@ class LayoutHost(QWidget):
         areas = {a: self._current_tree(a) for a in Area}
         sizes = self._state.sizes
 
-        if self._body is not None and sum(now := self._body.sizes()) > 0:
+        if (self._body is not None and len(now := self._body.sizes()) == 2
+                and sum(now) > 0):  # a fixed layout may leave an empty area out
             first, second = now
             sizes = (first, second) if area_order(self._state.arrangement)[0] is Area.SIDEBAR \
                 else (second, first)
@@ -514,11 +516,18 @@ class LayoutHost(QWidget):
         order = area_order(state.arrangement)
 
         for area in order:
+            if self._fixed and state.tree(area) is None:
+                self._containers[area] = []
+                continue
+
             body.addWidget(pane(area))
 
         # No sizes: an even split, so an empty area keeps its space too.
         sizes = state.sizes or (1, 1)
-        body.setSizes(list(sizes if order[0] is Area.SIDEBAR else sizes[::-1]))
+
+        if body.count() == 2:
+            body.setSizes(list(sizes if order[0] is Area.SIDEBAR else sizes[::-1]))
+
         outer.addWidget(body)
         _fix_heights(outer)
         return outer

@@ -431,6 +431,16 @@ lines" row, and click that row to unfold it. Right-click for **Fold All Unchange
 **Unfold All**. The *Diff* settings say how long a stretch must be and whether files open
 folded.
 
+**A diff in its own window.** The **Open in New Window** button at the end of the bar,
+also at the bottom of the diff's right-click menu, shows the file's diff alone in a window
+of its own: a Diff panel and nothing else. It keeps showing that file whatever you select in
+the main window, and it stays up to date: when you stage the file it shows the staged
+changes, and when no changes are left it says so. Its Side by Side, Whole File and Hunk
+Headers start as the window you opened it from had them, then are its own; Context is the
+same in every Diff panel. Opening the same diff
+again brings its window to the front. A commit window's Diff has the button too. Diff
+windows close when their main window closes or opens another repository.
+
 **Syntax colours.** Code is coloured by its language, the way an editor colours it:
 keywords, strings, comments, numbers, the names of functions and classes where they're
 defined, and operators each have their own colour. The language comes from the file's name;

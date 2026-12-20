@@ -299,7 +299,9 @@ class CommitWindowTests(unittest.TestCase):
                          {"commit_files", "commit_details", "diff"})
         requests = request_signals(window.ctx.actions)
         self.assertIn("discard_lines_requested", requests)
-        self.assertEqual([name for name, connected in requests.items() if connected], [])
+        # Only Open in New Window, which its main window answers (RZG-183).
+        self.assertEqual([name for name, connected in requests.items() if connected],
+                         ["open_diff_requested"])
         last = LastCommit("a" * 40, "m", True)
         self.assertFalse(window.ctx.actions.confirm_amend(last, window))
         [box] = window.ctx.prompts.asked  # the main window's prompts

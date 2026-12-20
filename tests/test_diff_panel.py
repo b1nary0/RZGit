@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QToolButton
 
 from rzgit.core.diff_patch import all_lines, copy_patch, hunk_lines
 from rzgit.core.selection import FileSelection, FileSource
-from rzgit.ui.app_actions import HunkHeaders
+from rzgit.ui.app_actions import OPEN_WINDOW_TEXT, HunkHeaders
 from rzgit.ui.panels import diff_panel
 from rzgit.ui.panels.diff_panel import DiffPanel
 from rzgit.ui.panels.diff_view import DiffView, Place
@@ -384,7 +384,7 @@ class DiffPanelHunkTests(unittest.TestCase):
             ("Stage Hunk", True), ("Stage Selected Lines", True),
             ("Discard Hunk…", True), ("Discard Selected Lines…", True), ("Copy", False),
             *((text, True) for text in PATCH_ENTRIES),
-            (VSCODE, False), (DEFINITION, False)])
+            (VSCODE, False), (DEFINITION, False), (OPEN_WINDOW_TEXT, True)])
 
     def test_stage_the_clicked_line_only(self):
         self.select("a.txt")
@@ -417,7 +417,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         menu = self.menu(view, 4)
         self.assertEqual([t for t, _ in self.entries(menu)],
                          ["Unstage Hunk", "Unstage Selected Lines", "Copy", *PATCH_ENTRIES, VSCODE,
-                          DEFINITION])
+                          DEFINITION, OPEN_WINDOW_TEXT])
         self.trigger(menu, "Unstage Hunk")
         self.assertNotIn("FIVE", self.index("a.txt"))
         self.assertIn("NINETY", self.index("a.txt"))
@@ -428,7 +428,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         menu = self.menu(view, 1)
         self.assertEqual([t for t, _ in self.entries(menu)],
                          ["Stage Hunk", "Stage Selected Lines", "Copy", *PATCH_ENTRIES, VSCODE,
-                          DEFINITION])
+                          DEFINITION, OPEN_WINDOW_TEXT])
         self.trigger(menu, "Stage Selected Lines")
         self.assertEqual(self.index("new.txt"), "one\n")
 
@@ -466,7 +466,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         self.assertEqual(view.hunk_link, "")
         self.assertEqual(self.entries(self.menu(view, 1)),
                          [("Copy", False), *((text, True) for text in PATCH_ENTRIES),
-                          (VSCODE, False), (DEFINITION, False)])
+                          (VSCODE, False), (DEFINITION, False), (OPEN_WINDOW_TEXT, True)])
 
     def test_open_with_vs_code_opens_the_shown_file_at_the_line_under_the_pointer(self):
         self.select("a.txt")
@@ -474,8 +474,9 @@ class DiffPanelHunkTests(unittest.TestCase):
         view = self.panel.unified_view
         n = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.ADDED)
         menu = self.menu(view, n)
-        self.assertEqual(self.entries(menu)[-2], (VSCODE, True))
-        self.assertTrue(menu.actions()[-3].isSeparator())
+        # Then Go to Definition, and Open in New Window after a separator (RZG-183).
+        self.assertEqual(self.entries(menu)[-3], (VSCODE, True))
+        self.assertTrue(menu.actions()[-5].isSeparator())
         self.trigger(menu, VSCODE)
         self.assertEqual(asked, [(("a.txt",), view.rows[n].new_no)])
 
@@ -490,7 +491,7 @@ class DiffPanelHunkTests(unittest.TestCase):
         view = self.panel.unified_view
         n = next(n for n, r in enumerate(view.rows) if r.kind is RowKind.REMOVED)
         menu = self.menu(view, n)
-        self.assertEqual(self.entries(menu)[-1], (DEFINITION, True))
+        self.assertEqual(self.entries(menu)[-2], (DEFINITION, True))
         self.trigger(menu, DEFINITION)
         # A removed line: the next new line (new_line_at), as Open with VS Code does.
         self.assertEqual(asked, [("line", "a.txt", new_line_at(view.rows, n))])
