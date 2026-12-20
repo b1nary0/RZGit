@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
 import sys
 
 from PySide6.QtWidgets import QApplication
 
+import rzgit
 from rzgit import __version__
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.column_prefs import ColumnPrefs
@@ -14,6 +16,7 @@ from rzgit.core.preferences import Preferences
 from rzgit.core.quit_on_signal import QuitOnSignal
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.sort_prefs import SortPrefs
+from rzgit.core.update_check import UpdateCheck
 from rzgit.ui.app_icon import app_icon
 from rzgit.ui.app_windows import AppWindows
 from rzgit.ui.layout.saved_layouts import SavedLayouts
@@ -39,15 +42,19 @@ def main(argv: list[str] | None = None) -> int:
     theme = ThemeManager(app, prefs)
     drafts = CommitDrafts(drafts_folder())  # shared by every window (spec §8.1)
     prompts = Prompts()  # every box (spec §8)
+    # Whether this RZGit is the newest version (§11, RZG-182): here only, so screenshots
+    # and tests have none.
+    updates = UpdateCheck(__version__, Path(rzgit.__file__))
     windows = AppWindows(app, settings, theme, drafts, ColumnPrefs(settings),
                          SortPrefs(settings), prefs=prefs, recent=RecentRepos(settings),
                          saver=SaveDialog(FileSaver(settings), prompts),  # every save (§8.3)
                          layouts=SavedLayouts(settings),  # every window's (spec §6.3)
                          find=FindOptions(),  # every find bar's toggles (spec §5.4)
-                         prompts=prompts)
+                         prompts=prompts, updates=updates)
 
     window = windows.new_window()
     window.show()
+    updates.start()
 
     # Open a repo from the command line (its errors shown), else the last one used.
     args = [a for a in argv[1:] if not a.startswith("-")]
@@ -58,5 +65,6 @@ def main(argv: list[str] | None = None) -> int:
         window.open_last_repo()
 
     code = app.exec()
+    updates.shutdown()
     windows.shutdown()  # wait for a git command still running
     return code

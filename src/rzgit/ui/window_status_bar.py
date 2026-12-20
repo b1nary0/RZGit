@@ -3,7 +3,8 @@ commits loaded and counted and the changed files, once per job that changes them
 (RZG-149); "Saved <path>" for a while after a save from the window; and, beside
 the summary, "Loading…" while the session works and a network command's
 progress; and the app's version, "RZGit <version>", in the bottom-right corner
-(RZG-177)."""
+(RZG-177), with the badge saying whether it's the newest (``UpdateBadge``, RZG-182),
+when the app checks (``updates``)."""
 
 from __future__ import annotations
 
@@ -13,8 +14,11 @@ from PySide6.QtWidgets import QApplication, QLabel, QStatusBar, QWidget
 from rzgit.core.network_worker import NetworkCommand, NetworkKind
 from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
+from rzgit.core.update_check import UpdateCheck
 from rzgit.ui.display_text import count_phrase, head_label
 from rzgit.ui.save_dialog import SaveDialog
+from rzgit.ui.theme.theme_manager import ThemeManager
+from rzgit.ui.widgets.update_badge import UpdateBadge
 from rzgit.ui.widgets.plain_text import plain_label
 
 # What the summary shows: the branch, the commits loaded and counted, the changes.
@@ -34,8 +38,10 @@ def commit_summary(loaded: int, complete: bool, count: int | None) -> str:
 
 
 class WindowStatusBar(QStatusBar):
-    def __init__(self, session: RepoSession, saver: SaveDialog, window: QWidget):
-        """``saver``: the app's, whose saves from ``window`` are noticed here."""
+    def __init__(self, session: RepoSession, saver: SaveDialog, window: QWidget,
+                 theme: ThemeManager, updates: UpdateCheck | None = None):
+        """``saver``: the app's, whose saves from ``window`` are noticed here;
+        ``updates``: the app's check of its version, if it checks (RZG-182)."""
         super().__init__(window)
         self._session, self._window = session, window
         self.showMessage("No repository open")
@@ -54,6 +60,15 @@ class WindowStatusBar(QStatusBar):
         # Added last, so the corner is always its (RZG-177). The version app.py set.
         self.version_label = plain_label(f"RZGit {QApplication.applicationVersion()}")
         self.addPermanentWidget(self.version_label)
+        # Right of the version: whether it's the newest; hidden with no answer.
+        self.update_badge = UpdateBadge(theme.current)
+        self.addPermanentWidget(self.update_badge)
+        theme.theme_changed.connect(self.update_badge.set_theme)
+
+        if updates is not None:
+            self.update_badge.set_state(updates.state)
+            updates.changed.connect(self.update_badge.set_state)
+
         session.repo_changed.connect(self.update_summary)
         session.job_applied.connect(self._on_job_applied)
         session.busy_changed.connect(self.busy_label.setVisible)

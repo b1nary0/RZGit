@@ -183,7 +183,7 @@ QObject), `refresh.py`, `request_target.py`, `session_viewer.py`, `git_commands.
     parked between pages, never `--skip` per page. Only a running job touches it; it is
     closed on a move that reloads, an order change, another repository or shutdown.
 
-**Threads.** git never runs on the UI thread. Five objects each own one
+**Threads.** git never runs on the UI thread. Six objects each own one
 **`BackgroundWorker`** (`core/background_worker.py`, "Background workers"), and nothing
 else makes a thread (`test_architecture.py`, `WorkerRuleTests`):
 
@@ -194,6 +194,7 @@ else makes a thread (`test_architecture.py`, `WorkerRuleTests`):
 | `HistorySearch` ("History search") | History's filter over every commit | only reads |
 | `RepoWatcher` (§4.3) | listing folders, `check-ignore` | only reads |
 | `WorktreeReader` (§4.4) | listing worktrees and their state | only reads |
+| `UpdateCheck` (one for the app, RZG-182) | fetching `main` into RZGit's own checkout and reading its version | touches only RZGit's own checkout, never a repository a window shows (unless one is RZGit's checkout, where it writes only what a Fetch of `main` writes) |
 
 A job always ends, on the main thread, in its result or its failure; one that raises
 anything, a bug included, is logged and reported, so no owner is ever left busy. Results
@@ -677,6 +678,13 @@ Each convention says whether a test holds it.
 
   It is bumped from the base's version after rebasing, so lanes landing one after another
   don't count twice. No git tags yet. `test_version.py`.
+
+  The status bar says whether the running version is the newest (RZG-182): `UpdateCheck`
+  (`core/update_check.py`, made by `app.py` only, so screenshots and tests have none)
+  fetches `main` of RZGit's own checkout, the git work tree `rzgit` runs from, at start
+  and every 6 hours, never prompting, and compares `__version__` on `origin/main` with
+  the running one as numbers. A running version that is the same or newer gets a check;
+  an older one, an arrow; no answer (not a git checkout, no network), nothing.
 - **Type hints everywhere,** with `from __future__ import annotations`, and a hint says
   what the code does:
   - `None` ruled out by an invariant is narrowed where the value is used:

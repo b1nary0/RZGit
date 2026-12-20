@@ -397,6 +397,35 @@ class Repo:
         return start(self.root, args, env=network_env(args, self.fsmonitor),
                      merge_stderr=True, new_session=True, stop=stop)
 
+    def fetch_quietly(self, remote: str, branch: str, *, stop: StopHandle,
+                      timeout: float) -> None:
+        """``git fetch <remote> <branch>`` that never asks anything (RZG-182): no terminal,
+        no askpass, no prompt; an SSH agent or credential helper still answers. The
+        remote's tracking branch moves as a fetch of that branch moves it; FETCH_HEAD is
+        left alone. ``stop`` kills it, and so does ``timeout`` (s). Raises GitError."""
+        args = ("fetch", "--quiet", "--no-write-fetch-head", "--", remote, branch)
+        env = network_env(args, self.fsmonitor)
+        env["SSH_ASKPASS_REQUIRE"] = "never"
+        proc = start(self.root, args, env=env, merge_stderr=True, new_session=True, stop=stop)
+
+        try:
+            out, _ = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            stop.kill()
+            proc.communicate()
+            raise GitError(f"git fetch {remote} {branch} took over {timeout:g} s") from None
+
+        if stop.killed:
+            raise GitError(f"git fetch {remote} {branch} was stopped")
+        if proc.returncode != 0:
+            raise GitError(display_text(decode(out), MESSAGE_LIMIT).strip()
+                           or f"git fetch {remote} {branch} failed", proc.returncode)
+
+    def file_at(self, rev: str, path: str) -> str:
+        """File ``path``'s text at ``rev`` (``git show rev:path``). Raises GitError if
+        either is missing."""
+        return self.git("show", "--end-of-options", f"{rev}:{path}")
+
     def last_commit(self) -> LastCommit | None:
         """HEAD's commit: its full message and whether it's on a remote-tracking
         branch. None before the first commit."""

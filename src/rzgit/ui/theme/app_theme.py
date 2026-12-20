@@ -10,7 +10,7 @@ place or another theme would plausibly change it. A font kind's size of None mea
 
 The colour-blind variants replace only the tokens that tell kinds apart
 (statuses, graph lanes, diff added and removed, line buttons, Push's count,
-warning) with one blue-and-orange palette (Okabe–Ito). The minimum contrasts and
+warning, the version badge) with one blue-and-orange palette (Okabe–Ito). The minimum contrasts and
 ΔE distances each token must keep, under simulated colour vision too, are
 ``tests/test_app_theme.py``'s. The upstream counts are a blue and a violet, not
 the diff's green and red, which read as added and deleted.
@@ -107,6 +107,10 @@ class ThemeColors:
     # the counts on Pull and Push (spec §5.4, RZG-94): ≥ 4.5:1 on the bar, hover and pressed
     upstream_behind: str  # Pull's ↓n: commits to bring in
     upstream_ahead: str  # Push's ↑n: commits to send
+    # the status bar's version badge (RZG-182): a white glyph on a circle, ≥ 3:1
+    update_current: str  # the check: the newest version is running
+    update_available: str  # the arrow: a newer one is out
+    update_glyph: str
 
 
 @dataclass(frozen=True)
@@ -349,6 +353,9 @@ LIGHT_THEME = AppTheme(
         syntax_operator="#00555c",
         upstream_behind="#0a4a8a",  # dark blue: 4.5:1 even on a pressed button
         upstream_ahead="#58289a",  # violet
+        update_current="#2e8b47",  # green
+        update_available="#c45f00",  # orange
+        update_glyph="#ffffff",
     ),
     status=StatusColors(
         modified="#4a7fc1",
@@ -440,6 +447,9 @@ DARK_THEME = AppTheme(
         syntax_operator="#6fd6d6",
         upstream_behind="#8cc8ff",  # light blue
         upstream_ahead="#d8b4ff",  # light violet
+        update_current="#2e8b47",  # the light theme's: white needs a dark circle
+        update_available="#c45f00",
+        update_glyph="#ffffff",
     ),
     status=StatusColors(
         modified="#4ea7fc",
@@ -496,6 +506,8 @@ LIGHT_CB_THEME = _colour_blind_variant(
     diff_overview_added="#0072b2",
     diff_overview_removed="#b84c00",
     upstream_ahead="#7a3400",  # dark orange, beside behind's blue
+    update_current="#009e73",  # Okabe–Ito bluish green
+    update_available="#d55e00",  # Okabe–Ito vermillion (its orange is too light for white)
 )
 
 
@@ -526,6 +538,8 @@ DARK_CB_THEME = _colour_blind_variant(
     diff_overview_added="#56b4e9",
     diff_overview_removed="#e69f00",
     upstream_ahead="#f2b54a",  # orange
+    update_current="#009e73",  # as in the light variant: white needs a dark circle
+    update_available="#d55e00",
 )
 
 

@@ -42,6 +42,7 @@ from rzgit.core.repo_session import RepoSession
 from rzgit.core.session_viewer import SessionViewer
 from rzgit.core.selection import Selection
 from rzgit.core.sort_prefs import SortPrefs
+from rzgit.core.update_check import UpdateCheck
 from rzgit.core.worktree_reader import WorktreeReader
 from rzgit.ui.app_actions import AppActions
 from rzgit.core.find_query import FindOptions
@@ -74,6 +75,7 @@ class PanelContext:
     saver: SaveDialog  # saving files (§8.3)
     find: FindOptions  # the find bars' toggles (§5.4)
     prompts: Prompts  # every box a controller shows (§8)
+    updates: UpdateCheck | None = None  # the app's (RZG-182); app.py's only, so tests have none
 
 
 class Panel(QWidget):

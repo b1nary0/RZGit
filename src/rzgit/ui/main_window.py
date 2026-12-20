@@ -188,7 +188,8 @@ class MainWindow(QMainWindow):
 
         self.layout_host.apply(state)
         self.setCentralWidget(self.layout_host)
-        self.status_bar = WindowStatusBar(self.session, self.ctx.saver, self)
+        self.status_bar = WindowStatusBar(self.session, self.ctx.saver, self, self.ctx.theme,
+                                          self.ctx.updates)
         self.setStatusBar(self.status_bar)
 
     # ---- behaviour ----------------------------------------------------

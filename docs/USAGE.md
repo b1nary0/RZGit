@@ -61,6 +61,14 @@ instead. The window's title is the repository's name, and the status bar at the 
 shows its folder, the current branch, the number of commits and the number of changed
 files.
 
+Beside the version in its bottom-right corner, a small circle says whether this RZGit is
+the newest version: a white check on green if it is, a white arrow on orange if a newer
+one is out. Hover over it to see both versions and when RZGit last checked. RZGit checks
+when it starts and every 6 hours, by fetching `main` from its own checkout's `origin`. It
+never asks for a password: if the fetch needs one, or there's no network, or RZGit isn't
+run from a git checkout, the circle doesn't show. To update, pull RZGit's checkout and
+restart it.
+
 ### Repositories you trust
 
 A repository's own settings and hooks can run programs: a filter when RZGit reads a file,
@@ -97,7 +105,7 @@ pane** holds the larger panels. With the Standard layout, the panels are:
 | 6 | Staged Files | Files with staged changes. It only appears when something is staged. |
 | 7 | Commit | The message of the commit you are writing, at the bottom. It only appears when something is staged. |
 | 8 | History and Diff | The list of commits, and the changes in the selected file, as two tabs. |
-| 9 | The status bar | The folder, the branch, the number of commits and the number of changed files. The version of RZGit is in its bottom-right corner. |
+| 9 | The status bar | The folder, the branch, the number of commits and the number of changed files. The version of RZGit is in its bottom-right corner, with a green check if it's the newest version or an orange arrow if a newer one is out. |
 
 **Commit Details** and **Commit Files** are two more panels, which appear when you select
 a commit. They are described in [Commit Details and Commit Files](#commit-details-and-commit-files).

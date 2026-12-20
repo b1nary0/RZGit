@@ -266,12 +266,31 @@ class UpstreamCountTests(unittest.TestCase):
                                     variant.name)
 
 
+    def test_the_version_badge_s_glyph_reads_on_both_circles(self):  # RZG-182
+        for theme in ALL_THEMES:
+            c = theme.colors
+
+            for circle in ("update_current", "update_available"):
+                self.assertGreaterEqual(contrast(c.update_glyph, getattr(c, circle)), 3,
+                                        (theme.name, circle))
+
+    def test_the_version_badge_s_circles_differ(self):  # the shapes differ too
+        for theme in THEMES:
+            c = theme.colors
+            self.assertGreaterEqual(delta_e(c.update_current, c.update_available), 30, theme.name)
+
+        for _base, variant in VARIANTS:  # however the colours are seen
+            c = variant.colors
+            self.assertGreaterEqual(min_delta_e(c.update_current, c.update_available), 15,
+                                    variant.name)
+
+
 # The colour tokens a colour-blind variant changes (spec §7.1); every other is its base's.
 CB_COLOURS = {"warning", "diff_added_bg", "diff_added_word", "diff_added_selected_bg",
               "diff_removed_bg", "diff_removed_word", "diff_removed_selected_bg",
               "diff_line_button", "diff_line_button_hover", "diff_line_button_border",
               "diff_line_button_text", "upstream_ahead", "diff_overview_added",
-              "diff_overview_removed"}
+              "diff_overview_removed", "update_current", "update_available"}
 # Pairs that must stay apart however the colours are seen, and by how much (CIEDE2000).
 STATUS_PAIRS = (("added", "deleted", 30), ("modified", "renamed", 12),
                 ("modified", "conflict", 12), ("renamed", "conflict", 12))

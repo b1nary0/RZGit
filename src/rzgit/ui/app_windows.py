@@ -26,6 +26,7 @@ from rzgit.core.selection import Selection
 from rzgit.core.session_viewer import SessionViewer
 from rzgit.core.sort_prefs import SortPrefs
 from rzgit.core.trust_gate import TrustGate
+from rzgit.core.update_check import UpdateCheck
 from rzgit.core.worktree_reader import WorktreeReader
 from rzgit.git.repo import GitError, canonical_path
 from rzgit.ui.app_actions import AppActions
@@ -69,14 +70,16 @@ class AppWindows(QObject):
                  drafts: CommitDrafts, columns: ColumnPrefs, sorts: SortPrefs,
                  parent: QObject | None = None, *, prefs: Preferences,
                  recent: RecentRepos, saver: SaveDialog, layouts: SavedLayouts,
-                 find: FindOptions, prompts: Prompts):
+                 find: FindOptions, prompts: Prompts, updates: UpdateCheck | None = None):
         """``prefs``: the app's settings (§8.2); ``recent``: the repositories opened
         recently (§6.3); ``saver``: saving files (§8.3); ``layouts``: the saved layouts
-        (§6.3); ``find``: the find bars' toggles (§5.4); ``prompts``: every box (§8).
+        (§6.3); ``find``: the find bars' toggles (§5.4); ``prompts``: every box (§8);
+        ``updates``: whether RZGit is the newest version (§11, RZG-182), app.py's only.
         app.py makes one of each."""
         super().__init__(parent)
         self._prefs, self._recent, self._saver = prefs, recent, saver
         self._layouts, self._find, self._prompts = layouts, find, prompts
+        self._updates = updates
         self._settings_window: SettingsWindow | None = None
         self._app = app
         self._settings = settings
@@ -150,7 +153,7 @@ class AppWindows(QObject):
                            actions=actions, drafts=self._drafts, columns=self._columns,
                            sorts=self._sorts, vscode=vscode, worktrees=worktrees,
                            prefs=self._prefs, recent=self._recent, saver=self._saver,
-                           find=self._find, prompts=self._prompts)
+                           find=self._find, prompts=self._prompts, updates=self._updates)
         window = MainWindow(ctx, self._settings, self, restore_geometry=anchor is None,
                             layouts=self._layouts)
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
