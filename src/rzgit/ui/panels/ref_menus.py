@@ -11,7 +11,9 @@ nothing runs here.
 - A remote branch: its checkout entry (``add_checkout``, RZG-67) and Copy Name. The
   entry makes a local branch tracking it ("Switch to New Branch x"), or switches to
   the local branch that tracks it; it is disabled for the current branch, and for a
-  local branch of its name that tracks something else.
+  local branch of its name that tracks something else. Then Delete from <remote>…
+  (RZG-181), disabled for the remote's default branch and while a network command
+  runs, saying which.
 - A tag: Delete Tag… and Copy Name.
 - A stash: Open in New Window, Apply and Pop (disabled until the working tree is
   clean), and Drop….
@@ -35,6 +37,7 @@ from rzgit.ui.widgets.context_menu import menu_text
 
 CURRENT = " (current branch)"
 TAKEN = " (local branch exists)"
+NETWORK_BUSY = " (a network command is running)"
 NOT_CLEAN = " (commit or stash your changes first)"
 COPY_NAME = "Copy Name"
 
@@ -100,9 +103,20 @@ class RefMenus:
 
         if branch is not None:
             self.add_checkout(menu, branch)
+            self.add_delete_remote(menu, branch)
             menu.addSeparator()
 
         _add_copy(menu, name)
+
+    def add_delete_remote(self, menu: QMenu, branch: RemoteBranch) -> QAction:
+        """"Delete from origin…" for remote ``branch``, then why it's disabled, if it is."""
+        session = self.ctx.session
+        reason = (f" ({branch.remote}'s default branch)" if branch.is_default(session.refs)
+                  else NETWORK_BUSY if session.network is not None else "")
+        action = menu.addAction(f"Delete from {menu_text(branch.remote)}…{reason}")
+        action.setEnabled(not reason)
+        action.triggered.connect(lambda _=False: self.ctx.actions.request_delete_remote(branch))
+        return action
 
     def add_checkout(self, menu: QMenu, branch: RemoteBranch, text: str | None = None) -> QAction:
         """The entry that checks out remote ``branch``: ``text``, by default

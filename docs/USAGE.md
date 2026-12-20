@@ -244,7 +244,10 @@ remote branch, tag and stash they name, even those hidden behind "+N":
 
 - **A branch** has the commands of its menu in [Branches](#branches).
 - **A remote branch** has **Switch to New Branch**, which works as choosing it in
-  [the branch button](#the-controls-panel) does, and **Copy Name**.
+  [the branch button](#the-controls-panel) does, **Delete from origin…** and **Copy Name**.
+  Delete from origin… asks first, then deletes the branch on the remote, for everyone who
+  uses it. Local branches that track it stay. It's greyed out for the remote's default
+  branch, and while a fetch, pull or push is running.
 - **A tag** has **Delete Tag…**, which asks first, and **Copy Name**. Deleting a tag
   doesn't delete its commit, nor a copy of the tag on a remote.
 - **A stash** has the commands of its menu in [Stashes](#stashes).
@@ -613,8 +616,13 @@ RZGit asks before each of these commands, and the button that confirms names the
   and offers **Open in New Window** to show that worktree.
 - **New Branch…** asks for a name, and **Switch to it**, which is checked, switches to
   the new branch straight away.
-- **Delete…** asks again with **Delete Anyway** if the branch has commits that aren't merged
-  into the current branch, because those commits would be lost.
+- **Delete…** deletes the branch in this repository. If the branch tracks a branch on a
+  remote, the box also offers **Also delete origin/x on origin**, unticked. Tick it to
+  delete the remote copy too, once the local delete has worked. The remote's default branch
+  is never offered, and if the remote copy is already gone, the box says so. Delete asks
+  again with **Delete Anyway** if the branch has commits that aren't merged into the
+  current branch, and says whether those commits are still on the remote copy or would be
+  lost.
 - **Merge** and **Rebase** stop and change nothing if git reports a conflict. Rebase also
   warns that it rewrites the commits of the current branch.
 

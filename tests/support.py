@@ -372,6 +372,12 @@ def _fake_prompts_class():
             return self._take(parent, "confirm", title, text, info, False, yes=yes,
                               destructive=destructive)
 
+        def confirm_checked(self, parent, title, text, info="", *, yes, check,
+                            destructive=True):
+            """Script it as ``(clicked yes, ticked)``."""
+            return self._take(parent, "confirm_checked", title, text, info, (False, False),
+                              yes=yes, check=check, destructive=destructive)
+
         def tell(self, parent, title, text, info="", *, warn=False):
             self._record(parent, "tell", title, text, info, warn=warn)
 

@@ -81,6 +81,24 @@ class Prompts:
         """A box with ``buttons`` and Cancel: the label clicked, or None. Cancel is the
         default unless ``default`` names a button; ``warn``: a warning icon; the
         ``disabled`` buttons are shown greyed out (the text says why, RZG-180)."""
+        return self._ask(parent, title, text, info, buttons, default=default, warn=warn,
+                         disabled=disabled)[0]
+
+    def confirm_checked(self, parent: QWidget | None, title: str, text: str, info: str = "",
+                        *, yes: str, check: str, destructive: bool = True) -> tuple[bool, bool]:
+        """``confirm`` with a checkbox labelled ``check``, unticked at first: whether
+        ``yes`` was clicked, and whether the box was ticked then (RZG-181)."""
+        role = ButtonRole.DestructiveRole if destructive else ButtonRole.AcceptRole
+        clicked, checked = self._ask(parent, title, text, info, [(yes, role)], warn=True,
+                                     check=check)
+        return clicked == yes, checked
+
+    def _ask(self, parent: QWidget | None, title: str, text: str, info: str,
+             buttons: Sequence[tuple[str, ButtonRole]], *, default: str | None = None,
+             warn: bool = False, disabled: Collection[str] = (),
+             check: str = "") -> tuple[str | None, bool]:
+        """``ask``, and with ``check`` a checkbox under the text: the label clicked
+        (or None) and whether the checkbox was ticked."""
         icon = QMessageBox.Icon.Warning if warn else QMessageBox.Icon.Question
         box = MessageBox(icon, title, text, _Button.NoButton, parent)
 
@@ -95,9 +113,16 @@ class Prompts:
         cancel = box.addButton(_Button.Cancel)
         box.setDefaultButton(made.get(default or "", cancel))
         box.setEscapeButton(cancel)
+
+        tick = QCheckBox(check, box) if check else None  # the box owns it, not Python
+
+        if tick is not None:
+            box.setCheckBox(tick)
+
         box.exec()
         clicked = box.clickedButton()
-        return next((label for label, button in made.items() if button is clicked), None)
+        checked = tick is not None and tick.isChecked()
+        return next((label for label, button in made.items() if button is clicked), None), checked
 
     def confirm(self, parent: QWidget | None, title: str, text: str, info: str = "", *,
                 yes: str, destructive: bool = True) -> bool:

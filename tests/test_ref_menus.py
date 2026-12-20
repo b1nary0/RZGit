@@ -4,6 +4,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PySide6.QtWidgets import QApplication, QMenu
 
@@ -97,8 +98,8 @@ class HistoryRefMenuTests(unittest.TestCase):
         wait_idle(self.ctx.session)
         menu = self.panel.menu_for(self.second)
         self.assertEqual(entries(submenu(menu, "Remote branch origin/main")), [
-            ("Switch to New Branch main (local branch exists)", False), "---",
-            ("Copy Name", True)])
+            ("Switch to New Branch main (local branch exists)", False),
+            ("Delete from origin…", True), "---", ("Copy Name", True)])
         self.assertEqual(entries(submenu(menu, "Remote branch origin/feature"))[0],
                          ("Switch to feature", True))
         new = submenu(menu, "Remote branch origin/new")
@@ -109,6 +110,30 @@ class HistoryRefMenuTests(unittest.TestCase):
         trigger(new, "Switch to New Branch new")
         trigger(submenu(menu, "Remote branch origin/feature"), "Switch to feature")
         self.assertEqual((seen, switched), (["origin/new"], ["feature"]))
+
+    def test_a_remote_branch_is_deleted_from_its_remote_but_not_the_default(self):  # RZG-181
+        git(self.repo, "remote", "add", "origin", "https://example.invalid/x.git")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "update-ref", "refs/remotes/origin/old", "HEAD")
+        git(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        self.ctx.session.refresh()
+        wait_idle(self.ctx.session)
+        menu = self.panel.menu_for(self.second)
+        self.assertIn(("Delete from origin… (origin's default branch)", False),
+                      entries(submenu(menu, "Remote branch origin/main")))
+        old = submenu(menu, "Remote branch origin/old")
+        self.assertIn(("Delete from origin…", True), entries(old))
+        seen = []
+        self.ctx.actions.remote_delete_requested.connect(lambda b: seen.append(b.short))
+        trigger(old, "Delete from origin…")
+        self.assertEqual(seen, ["origin/old"])
+
+        with mock.patch.object(type(self.ctx.session), "network", new_callable=mock.PropertyMock,
+                               return_value=object()):
+            menu = self.panel.menu_for(self.second)
+
+        self.assertIn(("Delete from origin… (a network command is running)", False),
+                      entries(submenu(menu, "Remote branch origin/old")))
 
     def test_a_tag_is_deleted_or_its_name_copied(self):
         tag = submenu(self.menu, "Tag v1&&2")

@@ -190,7 +190,7 @@ else makes a thread (`test_architecture.py`, `WorkerRuleTests`):
 | Owner | Runs | Why it can't clash |
 |---|---|---|
 | `RepoSession` | every part, asked-for target and command, one job at a time, in order | one thread: commands on a repository clash on `index.lock`, and in-order jobs can't deliver results out of order |
-| `NetworkWorker` ("Network commands") | fetch, pull's fetch, push; cancellable | writes only remote-tracking refs, `FETCH_HEAD`, objects and upstream config, never the working tree or the index |
+| `NetworkWorker` ("Network commands") | fetch, pull's fetch, push, deleting a remote branch; cancellable | writes only remote-tracking refs, `FETCH_HEAD`, objects and upstream config, never the working tree or the index |
 | `HistorySearch` ("History search") | History's filter over every commit | only reads |
 | `RepoWatcher` (§4.3) | listing folders, `check-ignore` | only reads |
 | `WorktreeReader` (§4.4) | listing worktrees and their state | only reads |

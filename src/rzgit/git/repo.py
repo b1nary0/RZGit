@@ -373,14 +373,16 @@ class Repo:
 
     def refs(self) -> list[Ref]:
         """The branches, remote-tracking branches and tags, each with the commit it
-        points at (an annotated tag peeled), in git's order (spec §4.1, RZG-77)."""
-        out = self.git("for-each-ref", "--format=%(objectname)%00%(*objectname)%00%(refname)",
+        points at (an annotated tag peeled), in git's order (spec §4.1, RZG-77); a
+        symbolic one (``origin/HEAD``) with its target too (RZG-181)."""
+        out = self.git("for-each-ref",
+                       "--format=%(objectname)%00%(*objectname)%00%(symref)%00%(refname)",
                        "refs/heads", "refs/remotes", "refs/tags")
         refs = []
 
         for line in out.splitlines():
-            sha, peeled, name = line.split("\0", 2)
-            refs.append(Ref(name, peeled or sha))
+            sha, peeled, target, name = line.split("\0", 3)
+            refs.append(Ref(name, peeled or sha, target))
 
         return refs
 

@@ -119,6 +119,39 @@ class PromptsTests(unittest.TestCase):
         self.assertIs(self.seen["roles"]["Trust and Open"], ButtonRole.AcceptRole)
         self.assertEqual(self.seen["default"], "Cancel")
 
+    def test_confirm_checked_has_an_unticked_checkbox_and_answers_both(self):  # RZG-181
+        shown = {}
+
+        def tick_then(label):
+            def act(box):
+                shown.update(text=box.checkBox().text(), ticked=box.checkBox().isChecked())
+                self.look(box)
+                box.checkBox().setChecked(True)
+                click(box, label)
+
+            return act
+
+        answer_later(tick_then("Delete"))
+        self.assertEqual(self.prompts.confirm_checked(self.window, "T", "Delete x?",
+                                                      yes="Delete", check="Also there"),
+                         (True, True))
+        self.assertEqual(shown, {"text": "Also there", "ticked": False})
+        self.assertEqual((self.seen["default"], sorted(self.seen["labels"])),
+                         ("Cancel", ["Cancel", "Delete"]))
+        answer_later(tick_then("Cancel"))
+        self.assertEqual(self.prompts.confirm_checked(self.window, "T", "Delete x?",
+                                                      yes="Delete", check="Also there"),
+                         (False, True))
+        answer_later(lambda box: click(box, "Delete"))
+        self.assertEqual(self.prompts.confirm_checked(self.window, "T", "Delete x?",
+                                                      yes="Delete", check="Also there"),
+                         (True, False))
+
+    def test_a_box_without_check_has_no_checkbox(self):
+        answer_later(lambda box: self.seen.update(check=box.checkBox()))
+        self.prompts.confirm(self.window, "T", "Drop it?", yes="Drop")
+        self.assertIsNone(self.seen["check"])
+
     # ---- tell and error -------------------------------------------------------------
 
     def test_tell_has_only_ok_with_an_information_or_warning_icon(self):

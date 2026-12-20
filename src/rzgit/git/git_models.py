@@ -139,6 +139,7 @@ class Ref:
 
     name: str  # in full: "refs/heads/main", "refs/remotes/origin/main", "refs/tags/v1.0"
     sha: str  # the commit it points at; an annotated tag's, peeled
+    target: str = ""  # a symbolic ref's (origin/HEAD's "refs/remotes/origin/main", RZG-181)
 
 
 @dataclass(frozen=True)

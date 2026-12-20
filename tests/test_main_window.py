@@ -272,6 +272,9 @@ class MainWindowTests(unittest.TestCase):
         self.assertEqual(label.text(), "Pulling…")
         window.session.network_changed.emit(NetworkCommand(NetworkKind.PUSH, remote="origin"))
         self.assertEqual(label.text(), "Pushing…")
+        window.session.network_changed.emit(NetworkCommand(NetworkKind.DELETE, remote="origin",
+                                                           branch="old"))
+        self.assertEqual(label.text(), "Deleting old from origin…")  # RZG-181
         window.session.network_progress_changed.emit("Receiving objects:  50% (1/2)")
         self.assertEqual(label.text(), "Receiving objects:  50% (1/2)")
         window.session.network_changed.emit(None)

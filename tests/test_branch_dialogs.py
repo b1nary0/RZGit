@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QWidget
 from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.selection import Selection
-from rzgit.git.git_models import Branch, FileStatus, SwitchCheck
+from rzgit.git.git_models import Branch, FileStatus, Ref, SwitchCheck
 from rzgit.ui.app_actions import AppActions, BranchOp
 from rzgit.ui.branch_dialogs import BRING, FILES_LISTED, OPEN_WINDOW, STASH, BranchDialogs
 from tests.support import amend_yes, fake_prompts, qt_app
@@ -181,7 +181,7 @@ class BranchDialogsTests(unittest.TestCase):
 
     def test_deleting_a_merged_branch_asks_once(self):
         self.request(BranchOp.DELETE, "done", True)
-        self.session.delete_branch.assert_called_once_with("done")
+        self.session.delete_branch.assert_called_once_with("done", remote=None)
         [box] = self.asked
         # A confirm: Cancel is the default, Delete destructive.
         self.assertEqual((box.kind, box.options["yes"], box.options["destructive"]),
@@ -194,7 +194,99 @@ class BranchDialogsTests(unittest.TestCase):
         self.assertIn("lost", self.asked[1].info)
         self.assertEqual(self.asked[1].options["yes"], "Delete Anyway")
         self.request(BranchOp.DELETE, "wip", True, True)
-        self.session.delete_branch.assert_called_once_with("wip", force=True)
+        self.session.delete_branch.assert_called_once_with("wip", force=True, remote=None)
+
+    # ---- the remote copy (RZG-181) ------------------------------------------------
+
+    def tracked(self, name="feature", merged=True, ahead=0, default=""):
+        """A local branch ``name`` tracking origin/``name`` (``ahead``: None when gone);
+        ``default``: origin/HEAD's target branch."""
+        self.session.remotes = ("origin",)
+        self.session.branches = (Branch("main", True, True),
+                                 Branch(name, False, merged, upstream=f"origin/{name}",
+                                        ahead=ahead, behind=0, remote="origin"))
+        self.session.refs = (
+            (Ref("refs/remotes/origin/HEAD", "c", f"refs/remotes/origin/{default}"),)
+            if default else ())
+
+    def test_a_branch_with_an_upstream_offers_its_remote_copy_unticked(self):
+        self.tracked()
+        self.request(BranchOp.DELETE, "feature", (True, False))
+        [box] = self.asked
+        self.assertEqual((box.kind, box.text, box.options["yes"], box.options["check"]),
+                         ("confirm_checked", "Delete branch feature?", "Delete",
+                          "Also delete origin/feature on origin"))
+        self.session.delete_branch.assert_called_once_with("feature", remote=None)
+
+    def test_ticked_the_remote_copy_goes_too(self):
+        self.tracked()
+        self.request(BranchOp.DELETE, "feature", (True, True))
+        self.session.delete_branch.assert_called_once_with(
+            "feature", remote=RemoteBranch("origin", "feature"))
+
+    def test_ticked_then_cancelled_deletes_nothing(self):
+        self.tracked()
+        self.request(BranchOp.DELETE, "feature", (False, True))
+        self.session.delete_branch.assert_not_called()
+
+    def test_an_upstream_that_is_gone_is_named_and_not_offered(self):
+        self.tracked(ahead=None)
+        self.request(BranchOp.DELETE, "feature", True)
+        [box] = self.asked
+        self.assertEqual(box.kind, "confirm")
+        self.assertEqual(box.info, "Its upstream origin/feature is already gone from origin.")
+        self.session.delete_branch.assert_called_once_with("feature", remote=None)
+
+    def test_the_remotes_default_branch_is_never_offered(self):
+        self.tracked("trunk", default="trunk")
+        self.request(BranchOp.DELETE, "trunk", True)
+        [box] = self.asked
+        self.assertEqual(box.kind, "confirm")
+        self.assertEqual(box.info, "origin/trunk stays: it's origin's default branch.")
+
+    def test_a_branch_without_an_upstream_or_on_a_local_one_is_asked_as_before(self):
+        self.session.branches += (Branch("local", False, True, upstream="main", ahead=0,
+                                         remote="."),)
+        self.session.remotes = ("origin",)
+        self.request(BranchOp.DELETE, "local", True)
+        self.request(BranchOp.DELETE, "done", True)
+        self.assertEqual([(a.kind, a.info) for a in self.asked],
+                         [("confirm", ""), ("confirm", "")])
+
+    def test_unmerged_says_where_its_commits_are(self):
+        cases = [  # ahead, ticked, what the second box says
+            (0, False, "Its commits that aren't in main are still on origin/feature."),
+            (0, True, "Its commits that aren't in main will be lost, here and on origin."),
+            (2, False, "Its commits that aren't in main will be lost."),
+        ]
+
+        for ahead, ticked, said in cases:
+            with self.subTest(ahead=ahead, ticked=ticked):
+                self.prompts.asked.clear()
+                self.session.delete_branch.reset_mock()
+                self.tracked(merged=False, ahead=ahead)
+                self.request(BranchOp.DELETE, "feature", (True, ticked), True)
+                self.assertEqual(self.asked[1].info, f"{said} Delete it anyway?")
+                self.session.delete_branch.assert_called_once_with(
+                    "feature", force=True,
+                    remote=RemoteBranch("origin", "feature") if ticked else None)
+
+    def test_delete_from_the_remote_asks_first_and_names_the_branches_tracking_it(self):
+        self.tracked()
+        branch = RemoteBranch("origin", "feature")
+        self.prompts.answers = [False, True]
+        self.actions.request_delete_remote(branch)
+        self.session.delete_remote_branch.assert_not_called()
+        self.actions.request_delete_remote(branch)
+        self.session.delete_remote_branch.assert_called_once_with(branch)
+        box = self.asked[-1]
+        self.assertEqual((box.kind, box.title, box.text, box.options["yes"]),
+                         ("confirm", "Delete Remote Branch", "Delete feature from origin?",
+                          "Delete from origin"))
+        self.assertEqual(box.info, "It goes for everyone who uses origin. "
+                                   "feature tracks it and stays here.")
+        self.actions.request_delete_remote(RemoteBranch("origin", "other"))
+        self.assertEqual(self.asked[-1].info, "It goes for everyone who uses origin.")
 
     def test_cancelling_delete_deletes_nothing(self):
         self.request(BranchOp.DELETE, "done", False)

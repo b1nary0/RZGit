@@ -16,7 +16,11 @@ only. **Push** pushes the current branch, never forced and with no tags: to its
 upstream with an explicit refspec (``refs/heads/X:<branch.X.merge>``), so
 ``push.default`` and ``pushRemote`` don't change where it goes; or with ``-u`` to
 a chosen remote, which sets the upstream. A rejected push (fetch first,
-non-fast-forward) says "Pull first, then push" before git's output.
+non-fast-forward) says "Pull first, then push" before git's output. **Delete**
+(RZG-181) deletes one branch on a remote, ``git push --delete <remote>
+refs/heads/<branch>``: the full name, so a tag of that name is never hit; never forced,
+and git removes the remote-tracking branch with it. A remote that no longer has it
+says so before git's output, and so does any other refusal (a protected branch).
 
 **Progress:** a segment ending in ``\r`` is git's progress line, overwritten in
 place; the latest is sent at most every 100 ms. **Cancel** stops git through
@@ -70,6 +74,7 @@ class NetworkKind(StrEnum):
     FETCH = "fetch"
     PULL = "pull"  # its fetch: the upstream's remote; the session then integrates
     PUSH = "push"  # the current branch: to its upstream, or to a remote it then tracks
+    DELETE = "delete"  # one branch on a remote (RZG-181)
 
 
 _ARGS = MappingProxyType({
@@ -82,8 +87,9 @@ class NetworkCommand:
     """One network command; compared by identity, like ``GitCommand``."""
 
     kind: NetworkKind
-    remote: str = ""  # PULL's: the remote to fetch; PUSH's: the one to push to
-    branch: str = ""  # PULL's: the branch to pull into, once fetched; PUSH's: the one pushed
+    remote: str = ""  # PULL's: the remote to fetch; PUSH's: the one to push to; DELETE's
+    branch: str = ""  # PULL's: the branch to pull into; PUSH's: the one pushed; DELETE's,
+    #                   by its name on the remote
     stash: bool = False  # PULL's: stash the changes while integrating
     track: bool = False  # PUSH's: push to remote/branch and make it the upstream (-u)
 
@@ -92,6 +98,9 @@ class NetworkCommand:
         worker thread). Raises GitError."""
         if self.kind is NetworkKind.PULL:
             return ("fetch", "--prune", "--progress", "--", self.remote)
+        if self.kind is NetworkKind.DELETE:
+            return ("push", "--progress", "--delete", "--", self.remote,
+                    f"refs/heads/{self.branch}")
 
         if self.kind is NetworkKind.PUSH:
             source = f"refs/heads/{self.branch}"
@@ -203,6 +212,8 @@ def _run(repo: Repo, command: NetworkCommand, stop: StopHandle,
     if command.kind is NetworkKind.PUSH and push_rejected(lines):
         error = (f"{command.remote} has commits that {command.branch} doesn't. "
                  f"Pull first, then push.\n\n{error}")
+    elif command.kind is NetworkKind.DELETE:
+        error = f"{delete_refused(command, lines)}\n\n{error}"
 
     return NetworkResult(command, ok=False, error=error)
 
@@ -211,6 +222,15 @@ def push_rejected(lines: list[str]) -> bool:
     """Whether git's push output says the remote has commits the branch doesn't."""
     return any("[rejected]" in line and ("(fetch first)" in line or "(non-fast-forward)" in line)
                for line in lines)
+
+
+def delete_refused(command: NetworkCommand, lines: list[str]) -> str:
+    """The first line of a failed delete's error: why, where git says."""
+    if any("remote ref does not exist" in line for line in lines):
+        return (f"{command.remote} no longer has {command.branch}. "
+                "Fetch to update RZGit's list.")
+
+    return f"{command.remote} didn't delete {command.branch}."
 
 
 # What a remote's output may cost (spec §4.1, "Errors"): only its last lines are kept,

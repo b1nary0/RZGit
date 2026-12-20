@@ -12,6 +12,13 @@ whether git would carry them (``check_switch``, a dry run), then asks: when git 
 Bring Changes is the default and the box says so; when it can't, the box lists the
 files in the way, Bring Changes is disabled and Stash and Switch is the default.
 Stash and Switch stashes every change, new files too, and leaves the stash for later.
+
+**Deleting** (RZG-181): a branch whose upstream is on a remote and still there gets a
+checkbox, unticked, to delete that copy too (not its remote's default branch); the
+session deletes it once the local delete has succeeded. An upstream that's gone is
+named as gone. An unmerged branch's second box says where its commits are: still on
+the upstream that's kept, or lost here and on the remote. **Delete from <remote>…**
+asks first and names the local branches that track it, which stay.
 """
 
 from __future__ import annotations
@@ -24,7 +31,7 @@ from PySide6.QtWidgets import QWidget
 from rzgit.core.git_commands import GitCommand, stash_message
 from rzgit.core.remote_branch import RemoteBranch
 from rzgit.core.repo_session import RepoSession
-from rzgit.git.git_models import SwitchCheck
+from rzgit.git.git_models import Branch, SwitchCheck
 from rzgit.ui.app_actions import AppActions, BranchOp
 from rzgit.ui.display_text import count_phrase
 from rzgit.ui.widgets.message_box import ButtonRole, Prompts
@@ -53,6 +60,7 @@ class BranchDialogs(QObject):
         actions.branch_requested.connect(self.handle)
         actions.tag_delete_requested.connect(self.delete_tag)
         actions.remote_checkout_requested.connect(self.check_out_remote)
+        actions.remote_delete_requested.connect(self.delete_remote)
 
     def handle(self, op: BranchOp, name: str) -> None:
         {
@@ -167,21 +175,73 @@ class BranchDialogs(QObject):
             self._session.rename_branch(name, answer[0])
 
     def delete(self, name: str) -> None:
-        if not self._prompts.confirm(self._window, "Delete Branch", f"Delete branch {name}?",
-                                     yes="Delete"):
+        branch = next((b for b in self._session.branches if b.name == name), None)
+        upstream, info = self._remote_copy(branch)
+        text = f"Delete branch {name}?"
+
+        if upstream is not None:
+            yes, too = self._prompts.confirm_checked(
+                self._window, "Delete Branch", text, info, yes="Delete",
+                check=f"Also delete {upstream.short} on {upstream.remote}")
+        else:
+            yes, too = self._prompts.confirm(self._window, "Delete Branch", text, info,
+                                             yes="Delete"), False
+
+        if not yes:
             return
 
-        branch = next((b for b in self._session.branches if b.name == name), None)
+        remote = upstream if too else None
 
         if branch is not None and branch.merged:
-            self._session.delete_branch(name)
+            self._session.delete_branch(name, remote=remote)
             return
 
+        current = self._current()
+
+        if remote is not None:
+            where = f"will be lost, here and on {remote.remote}"
+        elif upstream is not None and branch is not None and branch.ahead == 0:
+            where = f"are still on {upstream.short}"
+        else:
+            where = "will be lost"
+
         if self._prompts.confirm(self._window, "Delete Branch",
-                                 f"{name} isn't merged into {self._current()}.",
-                                 f"Its commits that aren't in {self._current()} will be lost. "
+                                 f"{name} isn't merged into {current}.",
+                                 f"Its commits that aren't in {current} {where}. "
                                  "Delete it anyway?", yes="Delete Anyway"):
-            self._session.delete_branch(name, force=True)
+            self._session.delete_branch(name, force=True, remote=remote)
+
+    def _remote_copy(self, branch: Branch | None) -> tuple[RemoteBranch | None, str]:
+        """The copy of ``branch`` its Delete box offers to delete: its upstream on a
+        remote, if it's still there and isn't the remote's default branch; and what
+        the box says about it otherwise."""
+        if branch is None or not branch.upstream or branch.remote in (None, "."):
+            return None, ""
+        if branch.ahead is None:
+            return None, f"Its upstream {branch.upstream} is already gone from {branch.remote}."
+
+        upstream = RemoteBranch.of(branch.upstream, self._session.remotes)
+
+        if upstream is None:
+            return None, ""
+        if upstream.is_default(self._session.refs):
+            return None, (f"{upstream.short} stays: it's {upstream.remote}'s default branch.")
+
+        return upstream, ""
+
+    def delete_remote(self, branch: RemoteBranch) -> None:
+        tracking = [b.name for b in self._session.branches if b.upstream == branch.short]
+        info = f"It goes for everyone who uses {branch.remote}."
+
+        if tracking:
+            names = ", ".join(tracking)
+            verbs = "tracks it and stays" if len(tracking) == 1 else "track it and stay"
+            info += f" {names} {verbs} here."
+
+        if self._prompts.confirm(self._window, "Delete Remote Branch",
+                                 f"Delete {branch.name} from {branch.remote}?", info,
+                                 yes=f"Delete from {branch.remote}"):
+            self._session.delete_remote_branch(branch)
 
     def delete_tag(self, name: str) -> None:
         if self._prompts.confirm(self._window, "Delete Tag", f"Delete tag {name}?",

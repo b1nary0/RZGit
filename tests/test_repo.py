@@ -895,6 +895,8 @@ class RepoRefsTests(unittest.TestCase):
             "refs/tags/light": first,
         })
         self.assertNotEqual(self.sha("annotated"), first)  # a tag object of its own
+        targets = {r.name: r.target for r in self.repo.refs() if r.target}
+        self.assertEqual(targets, {"refs/remotes/origin/HEAD": "refs/remotes/origin/main"})
 
     def test_a_stash_is_not_a_ref_here(self):
         commit_file(self.path, "a.txt", "1", "one")

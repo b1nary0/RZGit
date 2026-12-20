@@ -219,6 +219,8 @@ class RepoSession(QObject):
         # Network commands (spec §4.1): their own worker, so loads go on meanwhile.
         self._network = NetworkWorker(self)
         self._network_generation = 0  # the repo generation the running one is for
+        # A local delete whose remote copy goes too once it succeeds (RZG-181).
+        self._then_delete: dict[GitCommand, RemoteBranch] = {}
         self._network.started.connect(self.network_changed)
         self._network.progress_changed.connect(lambda _command, line: self.network_progress_changed.emit(line))
         self._network.finished.connect(self._on_network_done)
@@ -397,6 +399,7 @@ class RepoSession(QObject):
         self._repo = repo
         self._generation += 1
         self._network.cancel()  # it was for the repository that was open
+        self._then_delete.clear()  # ... and so were these
         self._search.stop()
         self._close_history_reader()  # it was for the repository that was open
         self._pending = Refresh(0)
@@ -714,10 +717,30 @@ class RepoSession(QObject):
     def rename_branch(self, old: str, new: str) -> GitCommand | None:
         return self._command(GitCommand(CommandKind.RENAME_BRANCH, branch=old, new_name=new))
 
-    def delete_branch(self, name: str, force: bool = False) -> GitCommand | None:
-        """Delete ``name``; git refuses an unmerged one unless ``force``.
-        Callers confirm first."""
-        return self._command(GitCommand(CommandKind.DELETE_BRANCH, branch=name, force=force))
+    def delete_branch(self, name: str, force: bool = False,
+                      remote: RemoteBranch | None = None) -> GitCommand | None:
+        """Delete ``name``; git refuses an unmerged one unless ``force``. With
+        ``remote``, its copy there goes too, once the local delete has succeeded
+        (``delete_remote_branch``; RZG-181). Callers confirm first."""
+        command = self._command(GitCommand(CommandKind.DELETE_BRANCH, branch=name, force=force))
+
+        if command is not None and remote is not None:
+            self._then_delete[command] = remote
+
+        return command
+
+    def delete_remote_branch(self, branch: RemoteBranch) -> NetworkCommand | None:
+        """Delete ``branch`` on its remote in the background, never forced
+        (RZG-181). None with no repository, a remote that isn't configured, or while
+        a network command runs. Callers confirm first."""
+        if (self._repo is None or self._network.running is not None
+                or branch.remote not in self.remotes):
+            return None
+
+        command = NetworkCommand(NetworkKind.DELETE, remote=branch.remote, branch=branch.name)
+        self._network_generation = self._generation
+        self._network.start(self._repo, command)
+        return command
 
     def merge(self, name: str) -> GitCommand | None:
         """Merge ``name`` into the current branch; a conflict aborts it."""
@@ -907,7 +930,14 @@ class RepoSession(QObject):
                 self.switch_checked.emit(command, check)
 
             for i, command in enumerate(result.commands):
-                self.command_finished.emit(command, i < result.commands_ok)
+                ok = i < result.commands_ok
+                self.command_finished.emit(command, ok)
+                remote = self._then_delete.pop(command, None)
+
+                if ok and remote is not None and self.delete_remote_branch(remote) is None:
+                    self.error_occurred.emit(
+                        f"{remote.short} wasn't deleted: another network command was "
+                        "running. Delete it from its label in History.")
 
         if result.generation != self._generation:
             self._history_reader.close()  # read for the repository open before

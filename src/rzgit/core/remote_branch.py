@@ -8,6 +8,9 @@ Plain Python, no Qt.
 - ``RemoteBranch.checkout``: what choosing it does, given the local branches. A
   local branch of its name is never moved: it is switched to if it tracks this
   remote branch, else the remote branch can't be checked out.
+- ``RemoteBranch.is_default``: whether it's its remote's default branch, the one
+  ``<remote>/HEAD`` points at (RZG-181: it can't be deleted from RZGit). A clone with
+  no ``<remote>/HEAD`` has none.
 """
 
 from __future__ import annotations
@@ -66,6 +69,11 @@ class RemoteBranch:
             return Checkout.TAKEN
 
         return Checkout.CURRENT if local.is_current else Checkout.LOCAL
+
+    def is_default(self, refs: Iterable[Ref]) -> bool:
+        """Whether ``<remote>/HEAD`` in ``refs`` points at it."""
+        head = f"{REMOTES}{self.remote}/HEAD"
+        return any(ref.name == head and ref.target == self.ref for ref in refs)
 
 
 def remote_branches(refs: Iterable[Ref], remotes: Iterable[str]) -> tuple[RemoteBranch, ...]:

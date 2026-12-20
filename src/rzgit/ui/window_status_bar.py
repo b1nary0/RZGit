@@ -89,6 +89,11 @@ class WindowStatusBar(QStatusBar):
 
     def _on_network_changed(self, command: NetworkCommand | None) -> None:
         kind = command.kind if command is not None else NetworkKind.FETCH  # hidden then
-        self.network_label.setText({NetworkKind.PULL: "Pulling…",
-                                    NetworkKind.PUSH: "Pushing…"}.get(kind, "Fetching…"))
+
+        if command is not None and kind is NetworkKind.DELETE:
+            self.network_label.setText(f"Deleting {command.branch} from {command.remote}…")
+        else:
+            self.network_label.setText({NetworkKind.PULL: "Pulling…",
+                                        NetworkKind.PUSH: "Pushing…"}.get(kind, "Fetching…"))
+
         self.network_label.setVisible(command is not None)

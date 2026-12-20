@@ -157,6 +157,9 @@ class AppActions(QObject):
     branch_requested = Signal(object, object)  # BranchOp, branch name
     # The branch button and History ask to check out a remote branch; BranchDialogs asks.
     remote_checkout_requested = Signal(object)  # RemoteBranch
+    # History asks to delete a remote branch on its remote; BranchDialogs asks, then
+    # deletes it (RZG-181).
+    remote_delete_requested = Signal(object)  # RemoteBranch
     # History asks to delete a tag; BranchDialogs asks, then deletes it.
     tag_delete_requested = Signal(object)  # the tag's name
     # The Stash panel asks for a stash operation; StashDialogs asks if need be, then runs it.
@@ -374,6 +377,11 @@ class AppActions(QObject):
         """Ask for a local branch tracking remote ``branch``, switched to, once
         confirmed (spec §8, RZG-67)."""
         self.remote_checkout_requested.emit(branch)
+
+    def request_delete_remote(self, branch: RemoteBranch) -> None:
+        """Ask for remote ``branch`` to be deleted on its remote, once confirmed
+        (spec §8, RZG-181)."""
+        self.remote_delete_requested.emit(branch)
 
     def request_delete_tag(self, name: str) -> None:
         """Ask for tag ``name`` to be deleted, once confirmed (spec §8)."""
