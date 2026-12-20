@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplicat
                                QScrollBar, QTabWidget, QToolButton, QWidget)
 
 from outline_shape import outline_path, overlap_groups
+from rzgit import __version__
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.column_prefs import ColumnPrefs
 from rzgit.core.commit_drafts import CommitDrafts
@@ -138,6 +139,7 @@ class App:
         self.qt = QApplication.instance() or QApplication([])
         self.qt.setApplicationName("RZGit")
         self.qt.setOrganizationName("RZGit")
+        self.qt.setApplicationVersion(__version__)  # the status bar shows it, as app.py
         QIcon.setThemeName(ICON_THEME)  # offscreen has no desktop to ask for one
         self.settings = settings = AppSettings(_SCRATCH / "settings.ini")
         self.prefs = Preferences(settings)
@@ -425,7 +427,7 @@ def shot_overview(app: App) -> None:
         p.badge(number, pane(app.panel(panel_id)), "header")
 
     p.badge(8, tabs(app, "history"), "right")
-    p.badge(9, app.window.statusBar(), "inside-right")
+    p.badge(9, app.window.status_bar.version_label, "left")  # the corner is the version's
     save(p.render(dim=False), "overview")
 
 

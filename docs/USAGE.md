@@ -97,7 +97,7 @@ pane** holds the larger panels. With the Standard layout, the panels are:
 | 6 | Staged Files | Files with staged changes. It only appears when something is staged. |
 | 7 | Commit | The message of the commit you are writing, at the bottom. It only appears when something is staged. |
 | 8 | History and Diff | The list of commits, and the changes in the selected file, as two tabs. |
-| 9 | The status bar | The folder, the branch, the number of commits and the number of changed files. |
+| 9 | The status bar | The folder, the branch, the number of commits and the number of changed files. The version of RZGit is in its bottom-right corner. |
 
 **Commit Details** and **Commit Files** are two more panels, which appear when you select
 a commit. They are described in [Commit Details and Commit Files](#commit-details-and-commit-files).

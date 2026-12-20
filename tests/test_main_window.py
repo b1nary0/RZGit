@@ -277,6 +277,23 @@ class MainWindowTests(unittest.TestCase):
         window.session.network_changed.emit(None)
         self.assertFalse(label.isVisibleTo(window))
 
+    def test_the_status_bar_shows_the_version_in_the_bottom_right_corner(self):
+        old = self.app.applicationVersion()
+        self.addCleanup(self.app.setApplicationVersion, old)
+        self.app.setApplicationVersion("9.8.7")  # as app.py sets it
+        window = self.start()
+        bar = window.status_bar
+        self.assertEqual(bar.version_label.text(), "RZGit 9.8.7")
+        # Still in the corner while "Loading…" and a network command show beside it.
+        bar.busy_label.setVisible(True)
+        window.session.network_changed.emit(NetworkCommand(NetworkKind.FETCH))
+        self.app.processEvents()
+        shown = [w for w in (bar.busy_label, bar.network_label, bar.version_label)
+                 if w.isVisible()]
+        self.assertEqual(len(shown), 3)
+        self.assertEqual(max(shown, key=lambda w: w.geometry().right()), bar.version_label)
+        self.assertGreater(bar.version_label.geometry().right(), bar.width() - 40)
+
     def test_view_menu_has_layout_panels_and_reset(self):
         window = self.start()
         view = next(a.menu() for a in window.menuBar().actions() if a.text() == "&View")

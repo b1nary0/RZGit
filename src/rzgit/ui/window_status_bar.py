@@ -2,12 +2,13 @@
 commits loaded and counted and the changed files, once per job that changes them
 (RZG-149); "Saved <path>" for a while after a save from the window; and, beside
 the summary, "Loading…" while the session works and a network command's
-progress."""
+progress; and the app's version, "RZGit 0.1.0", in the bottom-right corner
+(RZG-177)."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QLabel, QStatusBar, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QStatusBar, QWidget
 
 from rzgit.core.network_worker import NetworkCommand, NetworkKind
 from rzgit.core.refresh import Refresh
@@ -50,6 +51,9 @@ class WindowStatusBar(QStatusBar):
         self.network_label = plain_label()  # a remote's text (spec §8)
         self.network_label.setVisible(False)
         self.addPermanentWidget(self.network_label)
+        # Added last, so the corner is always its (RZG-177). The version app.py set.
+        self.version_label = plain_label(f"RZGit {QApplication.applicationVersion()}")
+        self.addPermanentWidget(self.version_label)
         session.repo_changed.connect(self.update_summary)
         session.job_applied.connect(self._on_job_applied)
         session.busy_changed.connect(self.busy_label.setVisible)
