@@ -3,8 +3,10 @@ view, beside its scroll bar, that maps every row shown (after folds, hunk header
 included) onto its height; a diff that fits on screen keeps its rows' own height,
 level with the text. A removed row is marked on its left half and an added row on
 its right half, in unified and side by side alike, so a row's kind never
-shows by colour alone. The rows on screen are outlined, while there are more; a
-click scrolls there, and a drag scrolls with it.
+shows by colour alone. A double-clicked word's occurrences (RZG-184) are thin ticks
+across the whole width, over those, at the middle of their rows: a row's own mark
+still shows around its tick. The rows on screen are outlined, while there are
+more; a click scrolls there, and a drag scrolls with it.
 
 Its rows are its sources' rows: the view's own in unified, both sides' in side by
 side (on the right view, whose scroll bar serves both; the left one's bar has no
@@ -62,6 +64,8 @@ class DiffOverview(QWidget):
         self._count = 0
         self._bg = self._outline = QColor()  # the view's set_theme sets them
         self._marks = (QColor(), QColor())
+        self._occurrence_rows: tuple[int, ...] = ()  # in order
+        self._occurrence_mark = QColor()
         bar = view.verticalScrollBar()
         bar.valueChanged.connect(self._on_scrolled)
         bar.rangeChanged.connect(self._on_scrolled)
@@ -72,6 +76,7 @@ class DiffOverview(QWidget):
         self._bg = QColor(c.diff_overview_bg)
         self._marks = (QColor(c.diff_overview_removed), QColor(c.diff_overview_added))
         self._outline = QColor(c.diff_overview_view)
+        self._occurrence_mark = QColor(c.diff_overview_occurrence)
         self.setFixedWidth(theme.metrics.diff_overview_width)
         self.update()
 
@@ -87,6 +92,19 @@ class DiffOverview(QWidget):
 
         self.setVisible(bool(self._sources))
         self._on_rows_changed()
+
+    def set_occurrence_rows(self, rows: Sequence[int]) -> None:
+        """Mark the rows holding a double-clicked word's occurrences, as the sources'
+        rows number them (a fold row for those folded under it); none: no marks."""
+        rows = tuple(sorted(set(rows)))
+
+        if rows != self._occurrence_rows:
+            self._occurrence_rows = rows
+            self.update()
+
+    @property
+    def occurrence_rows(self) -> tuple[int, ...]:
+        return self._occurrence_rows
 
     @property
     def sources(self) -> tuple[DiffView, ...]:
@@ -169,6 +187,30 @@ class DiffOverview(QWidget):
 
         return rects
 
+    def occurrence_rects(self) -> list[QRect]:
+        """The occurrences' ticks, ``MIN_MARK`` high across the whole width at the
+        middle of their rows; those that meet merged."""
+        offset, scale = self._mapping()
+        rects: list[QRect] = []
+        top = bottom = -1
+
+        for row in self._occurrence_rows:  # in order
+            y0 = int(offset + (row + 0.5) * scale) - MIN_MARK // 2
+            y1 = y0 + MIN_MARK
+
+            if y0 > bottom:
+                if bottom > top:
+                    rects.append(QRect(0, top, self.width(), bottom - top))
+
+                top = y0
+
+            bottom = y1
+
+        if bottom > top:
+            rects.append(QRect(0, top, self.width(), bottom - top))
+
+        return rects
+
     def view_rect(self) -> QRect:
         """The outline of the rows on screen."""
         bar = self._view.verticalScrollBar()
@@ -184,6 +226,9 @@ class DiffOverview(QWidget):
 
         for rect, added in self.mark_rects():
             painter.fillRect(rect, self._marks[added])
+
+        for rect in self.occurrence_rects():
+            painter.fillRect(rect, self._occurrence_mark)
 
         if self._view.verticalScrollBar().maximum() > 0:  # all on screen: nothing to outline
             painter.setPen(QPen(self._outline, 1))

@@ -84,6 +84,9 @@ class ThemeColors:
     diff_removed_selected_bg: str
     diff_find_match: str  # every Find match (RZG-74), under the text
     diff_find_current: str  # the outline of the current Find match
+    # A double-clicked word's other occurrences (RZG-184), under the text and Find's
+    # matches: subtler than those, and the same for every vision.
+    diff_occurrence: str
     diff_filler_bg: str
     diff_gutter_text: str
     diff_hunk_bg: str  # the "@@ -1,4 +1,5 @@" row
@@ -96,6 +99,7 @@ class ThemeColors:
     diff_overview_added: str  # its marks: each at least 4.5:1 on its background
     diff_overview_removed: str
     diff_overview_view: str  # the outline of the rows on screen
+    diff_overview_occurrence: str  # a word's occurrences, across the bar (RZG-184)
     # Code coloured by its language (RZG-108): 4.5:1 on every line background, 3:1 on
     # the changed words' highlights.
     syntax_keyword: str
@@ -333,6 +337,7 @@ LIGHT_THEME = AppTheme(
         diff_removed_selected_bg="#ecaeae",
         diff_find_match="#b98cf5",
         diff_find_current="#3b1478",
+        diff_occurrence="#c4c4d0",
         diff_filler_bg="#f0f0f0",
         diff_gutter_text="#9a9a9a",
         diff_hunk_bg="#e8eef6",
@@ -345,6 +350,7 @@ LIGHT_THEME = AppTheme(
         diff_overview_added="#187a34",
         diff_overview_removed="#c0362c",
         diff_overview_view="#767676",
+        diff_overview_occurrence="#4d4d58",
         syntax_keyword="#752192",
         syntax_string="#125725",
         syntax_comment="#4b4b4b",
@@ -427,6 +433,7 @@ DARK_THEME = AppTheme(
         diff_removed_selected_bg="#552f35",
         diff_find_match="#6e4e9c",
         diff_find_current="#eadcff",
+        diff_occurrence="#5c5d6b",
         diff_filler_bg="#27282e",
         diff_gutter_text="#757783",
         diff_hunk_bg="#2f3447",
@@ -439,6 +446,7 @@ DARK_THEME = AppTheme(
         diff_overview_added="#3fb950",
         diff_overview_removed="#f2645a",
         diff_overview_view="#8b8d98",
+        diff_overview_occurrence="#d8d8e0",
         syntax_keyword="#cca0ff",
         syntax_string="#8fd19e",
         syntax_comment="#b0b5bd",

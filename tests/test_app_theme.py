@@ -187,6 +187,20 @@ class DiffOverviewColourTests(unittest.TestCase):
             self.assertGreaterEqual(min_delta_e(c.diff_overview_added, c.diff_overview_removed),
                                     20, variant.name)
 
+    def test_occurrence_marks_show_on_the_bar_and_apart_from_the_others(self):
+        """RZG-184: full-width marks over the change marks, under every vision."""
+        for theme in ALL_THEMES:
+            c = theme.colors
+
+            with self.subTest(theme.name):
+                self.assertGreaterEqual(contrast(c.diff_overview_occurrence, c.diff_overview_bg),
+                                        4.5)
+
+                for name in ("diff_overview_added", "diff_overview_removed",
+                             "diff_overview_view"):
+                    self.assertGreaterEqual(
+                        min_delta_e(c.diff_overview_occurrence, getattr(c, name)), 10, name)
+
 
 SYNTAX = ("syntax_keyword", "syntax_string", "syntax_comment", "syntax_number", "syntax_name",
           "syntax_operator")
@@ -598,6 +612,23 @@ class FindMatchColourTests(unittest.TestCase):
                 for name in ("row_alt_bg", "content_hover", "content_selection"):
                     self.assertGreaterEqual(min_delta_e(c.diff_find_match, getattr(c, name)), 6,
                                             name)
+
+    def test_a_words_occurrences_read_stand_apart_and_are_subtler(self):
+        """RZG-184: under the text and Find's matches, on every diff background."""
+        for theme in ALL_THEMES:
+            c = theme.colors
+
+            with self.subTest(theme.name):
+                self.assertGreaterEqual(contrast(c.text, c.diff_occurrence), 4.5)
+
+                for name in ("diff_find_match", *self.BACKGROUNDS):
+                    self.assertGreaterEqual(min_delta_e(c.diff_occurrence, getattr(c, name)), 6,
+                                            name)
+
+                self.assertLess(delta_e(c.diff_occurrence, c.content_bg),
+                                delta_e(c.diff_find_match, c.content_bg))
+                # Find's current match is outlined over them too.
+                self.assertGreaterEqual(contrast(c.diff_find_current, c.diff_occurrence), 3)
 
     def test_the_current_matchs_outline_shows_on_everything_under_it(self):
         for theme in ALL_THEMES:

@@ -19,6 +19,8 @@ shown at once only when it was read as the panel wants it now (same file,
 ``whole`` and ``context``); otherwise "Loading…" after 150 ms.
 
 **Find** is ``diff_find.DiffFind``'s; another file closes the bar unless Keep is on.
+A double-clicked word's other occurrences are ``diff_occurrences.DiffOccurrences``'
+(RZG-184).
 
 **Open in New Window** (the bar's last button and the menu's last entry, RZG-183) shows
 the file's diff alone in a diff window (``actions.open_diff_window``); a diff window
@@ -73,6 +75,7 @@ from rzgit.ui.panels.diff_rows import (
 from rzgit.ui.panels.diff_view import TAB_WIDTH, DiffView, Numbers, Place
 from rzgit.ui.panels.syntax_colours import lexer_for
 from rzgit.ui.panels.diff_find import DiffFind
+from rzgit.ui.panels.diff_occurrences import DiffOccurrences
 from rzgit.ui.widgets.find_bar import FindBar
 from rzgit.ui.widgets.flat_button import set_flat
 from rzgit.ui.panels.panel import Panel
@@ -196,6 +199,7 @@ class DiffPanel(Panel):
         self.find_bar.hide()
         self.diff_find = DiffFind(self.find_bar, lambda: self.shown_views, self._built_views,
                                   self._unfold)
+        self.diff_occurrences = DiffOccurrences(lambda: self.shown_views, self._built_views)
         layout.addWidget(self.find_bar)
         context = Qt.ShortcutContext.WidgetWithChildrenShortcut
 
@@ -380,6 +384,7 @@ class DiffPanel(Panel):
         view.set_tab_width(self.ctx.prefs.value(TAB_SPACES))
         view.hunk_clicked.connect(self._on_hunk_link)
         view.selectionChanged.connect(self.diff_find.sync_current)
+        self.diff_occurrences.connect(view)
         view.lines_clicked.connect(self._apply)
         view.fold_clicked.connect(self._toggle_fold)
         view.customContextMenuRequested.connect(
@@ -663,6 +668,7 @@ class DiffPanel(Panel):
         self._stack.setCurrentWidget(page)
         self._steps.start()
         self.diff_find.rows_changed()
+        self.diff_occurrences.rows_changed()
 
     def _syntax_lexer(self) -> Lexer | None:
         """The shown file's lexer, while Colour code by its language is on; None for
@@ -922,6 +928,7 @@ class DiffPanel(Panel):
         self._stack.setCurrentWidget(self._message_page)
         self._steps.start()
         self.diff_find.search()  # nothing to find in a message
+        self.diff_occurrences.clear()
 
 
     # ---- find (spec §5.4, RZG-74): diff_find.py ------------------------------

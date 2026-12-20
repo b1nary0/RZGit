@@ -431,6 +431,14 @@ lines" row, and click that row to unfold it. Right-click for **Fold All Unchange
 **Unfold All**. The *Diff* settings say how long a stretch must be and whether files open
 folded.
 
+**A word's other occurrences.** Double-click a word in the diff to see where else it
+appears: every other occurrence of it in the diff shown is filled in grey, on both sides of
+a side-by-side diff, and marked across the overview strip beside the scroll bar, so one far
+down is easy to find. Only whole words count, with the same capitals: double-clicking
+`count` doesn't light up `counter` or `Count`. Occurrences in folded lines are marked on the
+strip at their fold. The highlights stay while the word stays selected and go with the next
+click, another selection or another file. Find's matches show over them.
+
 **A diff in its own window.** The **Open in New Window** button at the end of the bar,
 also at the bottom of the diff's right-click menu, shows the file's diff alone in a window
 of its own: a Diff panel and nothing else. It keeps showing that file whatever you select in

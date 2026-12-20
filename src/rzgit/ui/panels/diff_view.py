@@ -5,8 +5,8 @@ so a long diff costs little until it's scrolled to. New rows that share their
 start and end with the shown ones (a fold, an unfold, a file saved again) only
 replace the blocks between (RZG-163). Row backgrounds are
 painted for the visible rows only, under the text, from each row's kind,
-and so are the changed words of a paired removed and added line, and Find's
-matches.
+and so are the changed words of a paired removed and added line, a double-clicked
+word's other occurrences (RZG-184) and, over those, Find's matches.
 Hunk headers can show a link at the right edge. The text is selectable, with a
 caret, and copies as code only (``copy_text``); the gutter selects whole changed
 lines (a LineSelection), for staging. Only one of the two is there at a time.
@@ -87,6 +87,7 @@ class DiffView(QPlainTextEdit):
     lines_clicked = Signal(object)  # frozenset of (hunk, line): a gutter button was clicked
     fold_clicked = Signal(object)  # the FoldKey of a fold row or fold mark that was clicked
     rows_changed = Signal()  # set_rows showed new rows (the overview bar reads them)
+    word_double_clicked = Signal()  # a double-click selected a word (RZG-184)
 
     def __init__(self, numbers: Numbers, parent: QWidget | None = None):
         super().__init__(parent)
@@ -104,6 +105,8 @@ class DiffView(QPlainTextEdit):
         self._partners: Mapping[int, str] = {}  # paired row → its partner's text
         self._spans: dict[int, Spans] = {}  # changed words per row, worked out when painted
         self._find_spans: Mapping[int, Spans] = {}  # Find's matches per row (RZG-74)
+        self._occurrence_spans: Mapping[int, Spans] = {}  # a word's occurrences (RZG-184)
+        self._occurrence_bg = QColor()
         self._find_bg = QColor()
         self._find_current: tuple[int, int, int] | None = None  # (row, start, end)
         self._find_outline = QColor()
@@ -175,6 +178,7 @@ class DiffView(QPlainTextEdit):
         self._has_folds = any(r.kind is RowKind.FOLD for r in rows)
         self._spans = {}
         self._find_spans = {}  # for the old rows: the panel finds them again
+        self._occurrence_spans = {}
         self._find_current = None
 
         if start == 0 and old_end == len(old):  # nothing kept: all new text
@@ -285,6 +289,17 @@ class DiffView(QPlainTextEdit):
     @property
     def find_spans(self) -> Mapping[int, Spans]:
         return self._find_spans
+
+    def set_occurrence_spans(self, spans: Mapping[int, Spans]) -> None:
+        """Fill a double-clicked word's occurrences (RZG-184): each row's character
+        ranges, by row number. Find's matches are painted over them."""
+        if spans or self._occurrence_spans:
+            self._occurrence_spans = spans
+            self.viewport().update()
+
+    @property
+    def occurrence_spans(self) -> Mapping[int, Spans]:
+        return self._occurrence_spans
 
     def set_find_current(self, match: tuple[int, int, int] | None) -> None:
         """Outline the current Find match, ``(row, start, end)``; None for none."""
@@ -593,6 +608,7 @@ class DiffView(QPlainTextEdit):
         else:
             self.selection.clear()
             super().mouseDoubleClickEvent(event)  # a word
+            self.word_double_clicked.emit()
 
     def viewportEvent(self, event: QEvent) -> bool:
         if event.type() is QEvent.Type.Leave:
@@ -730,6 +746,7 @@ class DiffView(QPlainTextEdit):
         self._base = QColor(c.content_bg)
         self._text_selection_bg = QColor(c.text_selection)
         self._find_bg = QColor(c.diff_find_match)
+        self._occurrence_bg = QColor(c.diff_occurrence)
         self._find_outline = QColor(c.diff_find_current)
         self._selected_bg = {RowKind.ADDED: QColor(c.diff_added_selected_bg),
                              RowKind.REMOVED: QColor(c.diff_removed_selected_bg)}
@@ -760,6 +777,12 @@ class DiffView(QPlainTextEdit):
 
             if n in self._partners:
                 self._paint_words(painter, n, row, top, height)
+
+            occurrences = self._occurrence_spans.get(n)
+
+            if occurrences:
+                for rect in self.span_rects(n, occurrences, top, height):
+                    painter.fillRect(rect, self._occurrence_bg)
 
             found = self._find_spans.get(n)
 
