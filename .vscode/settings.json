@@ -18,7 +18,7 @@
 	"files.trimTrailingWhitespace": true,
 	"files.insertFinalNewline": true,
 	"[python]": {
-		"editor.rulers": [88],
+		"editor.rulers": [186],
 		"editor.tabSize": 4
 	}
 }
