@@ -76,7 +76,9 @@ holds them until then; the watcher uses it to tell the app's own changes.
 
 **Network commands** run on the NetworkWorker: Fetch and Push refresh BRANCHES
 when they end, ok or not (the upstream counts); Pull's fetch, when it ends ok,
-queues the PULL command here (a local upstream skips the fetch).
+queues the PULL command here (a local upstream skips the fetch). One that ends ok, not
+cancelled, sends ``network_succeeded`` first, even for a repository closed meanwhile:
+the remote answered, so its credentials work now (the app's update check, RZG-185).
 """
 
 from __future__ import annotations
@@ -150,6 +152,7 @@ class RepoSession(QObject):
     # Network commands, on a worker of their own (spec §4.1).
     network_changed = Signal(object)  # NetworkCommand | None: the one running
     network_progress_changed = Signal(str)  # its latest progress line
+    network_succeeded = Signal(object)  # NetworkCommand: it ended ok (RZG-185)
     pull_diverged = Signal(object, object)  # GitCommand (the PULL), PullDiverged
     switch_checked = Signal(object, object)  # GitCommand (the CHECK_SWITCH), SwitchCheck (RZG-180)
     history_matches_changed = Signal(object)  # HistoryMatches: History's filter, as it's found (RZG-88)
@@ -512,6 +515,9 @@ class RepoSession(QObject):
 
     def _on_network_done(self, result: NetworkResult) -> None:
         self.network_changed.emit(None)
+
+        if result.ok and not result.cancelled:
+            self.network_succeeded.emit(result.command)
 
         if self._network_generation != self._generation or self._repo is None:
             return  # for a repository closed meanwhile

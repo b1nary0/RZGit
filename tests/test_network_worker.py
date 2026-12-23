@@ -237,6 +237,22 @@ class FetchTests(unittest.TestCase):
         self.session.cancel_network()
         wait_network(self.session)
 
+    def test_only_a_command_that_ends_ok_says_it_succeeded(self):  # RZG-185
+        self.open()
+        succeeded = SignalRecorder(self.session, "network_succeeded")
+        command = self.session.fetch()
+        wait_network(self.session)
+        self.assertEqual(succeeded.values("network_succeeded"), [command])
+        git(self.path, "remote", "set-url", "origin", str(self.tmp / "nowhere"))
+        self.session.fetch()
+        wait_network(self.session)
+        self.assertEqual(len(self.rec.values("error_occurred")), 1)
+        self.fake_ssh("exec sleep 30")
+        self.session.fetch()
+        self.session.cancel_network()
+        wait_network(self.session)
+        self.assertEqual(succeeded.values("network_succeeded"), [command])  # neither
+
     def test_opening_a_repository_cancels_the_fetch(self):
         self.fake_ssh("exec sleep 30")
         self.open()

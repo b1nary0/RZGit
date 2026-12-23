@@ -60,7 +60,7 @@ class WindowStatusBar(QStatusBar):
         # Added last, so the corner is always its (RZG-177). The version app.py set.
         self.version_label = plain_label(f"RZGit {QApplication.applicationVersion()}")
         self.addPermanentWidget(self.version_label)
-        # Right of the version: whether it's the newest; hidden with no answer.
+        # Right of the version: whether it's the newest; hidden with no check.
         self.update_badge = UpdateBadge(theme.current)
         self.addPermanentWidget(self.update_badge)
         theme.theme_changed.connect(self.update_badge.set_theme)
@@ -68,6 +68,7 @@ class WindowStatusBar(QStatusBar):
         if updates is not None:
             self.update_badge.set_state(updates.state)
             updates.changed.connect(self.update_badge.set_state)
+            self.update_badge.clicked.connect(updates.check)  # RZG-185
 
         session.repo_changed.connect(self.update_summary)
         session.job_applied.connect(self._on_job_applied)

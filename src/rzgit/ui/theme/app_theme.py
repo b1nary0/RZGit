@@ -114,6 +114,7 @@ class ThemeColors:
     # the status bar's version badge (RZG-182): a white glyph on a circle, ≥ 3:1
     update_current: str  # the check: the newest version is running
     update_available: str  # the arrow: a newer one is out
+    update_unknown: str  # the "?": no answer, yet or from the last check (RZG-185)
     update_glyph: str
 
 
@@ -361,6 +362,7 @@ LIGHT_THEME = AppTheme(
         upstream_ahead="#58289a",  # violet
         update_current="#2e8b47",  # green
         update_available="#c45f00",  # orange
+        update_unknown="#6e7781",  # grey: no answer
         update_glyph="#ffffff",
     ),
     status=StatusColors(
@@ -457,6 +459,7 @@ DARK_THEME = AppTheme(
         upstream_ahead="#d8b4ff",  # light violet
         update_current="#2e8b47",  # the light theme's: white needs a dark circle
         update_available="#c45f00",
+        update_unknown="#6e7781",  # the light theme's: white needs a dark circle
         update_glyph="#ffffff",
     ),
     status=StatusColors(

@@ -454,7 +454,8 @@ def make_app_windows(settings: AppSettings, theme, **objects):
     """AppWindows as app.py makes it: every app-wide object on ``settings``, the
     drafts in a scratch folder, and a ``fake_prompts()``. ``objects`` replaces any of
     them by its keyword (``drafts``, ``columns``, ``sorts``, ``prefs``, ``recent``,
-    ``saver``, ``layouts``, ``find``, ``prompts``), for a test that holds its own."""
+    ``saver``, ``layouts``, ``find``, ``prompts``, ``updates``: none unless given), for a
+    test that holds its own."""
     from rzgit.core.column_prefs import ColumnPrefs
     from rzgit.core.commit_drafts import CommitDrafts
     from rzgit.core.file_saver import FileSaver
@@ -472,13 +473,14 @@ def make_app_windows(settings: AppSettings, theme, **objects):
             "prefs": lambda: Preferences(settings), "recent": lambda: RecentRepos(settings),
             "saver": lambda: SaveDialog(FileSaver(settings), prompts),
             "layouts": lambda: SavedLayouts(settings), "find": FindOptions,
-            "prompts": lambda: prompts}
+            "prompts": lambda: prompts, "updates": lambda: None}
     unknown = set(objects) - set(made)
     assert not unknown, f"not an AppWindows object: {unknown}"
     o = {name: objects[name] if name in objects else make() for name, make in made.items()}
     return AppWindows(qt_app(), settings, theme, o["drafts"], o["columns"], o["sorts"],
                       prefs=o["prefs"], recent=o["recent"], saver=o["saver"],
-                      layouts=o["layouts"], find=o["find"], prompts=o["prompts"])
+                      layouts=o["layouts"], find=o["find"], prompts=o["prompts"],
+                      updates=o["updates"])
 
 
 class FakeWindows:

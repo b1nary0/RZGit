@@ -280,11 +280,11 @@ class UpstreamCountTests(unittest.TestCase):
                                     variant.name)
 
 
-    def test_the_version_badge_s_glyph_reads_on_both_circles(self):  # RZG-182
+    def test_the_version_badge_s_glyph_reads_on_every_circle(self):  # RZG-182, RZG-185
         for theme in ALL_THEMES:
             c = theme.colors
 
-            for circle in ("update_current", "update_available"):
+            for circle in ("update_current", "update_available", "update_unknown"):
                 self.assertGreaterEqual(contrast(c.update_glyph, getattr(c, circle)), 3,
                                         (theme.name, circle))
 
@@ -297,6 +297,13 @@ class UpstreamCountTests(unittest.TestCase):
             c = variant.colors
             self.assertGreaterEqual(min_delta_e(c.update_current, c.update_available), 15,
                                     variant.name)
+
+    def test_the_question_mark_s_grey_is_neither_answer_s_colour(self):  # RZG-185
+        for theme in ALL_THEMES:
+            c = theme.colors
+
+            for answer in (c.update_current, c.update_available):
+                self.assertGreaterEqual(delta_e(c.update_unknown, answer), 20, theme.name)
 
 
 # The colour tokens a colour-blind variant changes (spec §7.1); every other is its base's.

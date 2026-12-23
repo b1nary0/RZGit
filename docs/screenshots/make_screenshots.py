@@ -30,6 +30,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"  # before Qt picks a platform
@@ -62,6 +63,7 @@ from rzgit.core.preferences import Preferences
 from rzgit.core.recent_repos import RecentRepos
 from rzgit.core.selection import FileSelection, FileSource
 from rzgit.core.sort_prefs import SortPrefs
+from rzgit.core.update_check import Status, UpdateState
 from rzgit.ui.app_windows import AppWindows
 from rzgit.ui.layout.saved_layouts import SavedLayouts
 from rzgit.ui.layout.panel_frame import PanelFrame
@@ -83,6 +85,8 @@ BADGE_SIZE = 24
 MARGIN = 12  # around a part of the window shown alone
 ICON_THEME = "breeze"  # the light Breeze icons, as on a KDE desktop
 ICON_THEME_DARK = "breeze-dark"  # and the dark ones, in the Dark theme
+NEWEST = UpdateState(status=Status.NEWEST, running=__version__, latest=__version__,
+                     checked=datetime(2026, 1, 1, 12, 0))  # the version badge's (RZG-185)
 
 
 # ---- the repository -------------------------------------------------------------
@@ -152,12 +156,19 @@ class App:
                                   saver=SaveDialog(FileSaver(settings), prompts),
                                   layouts=SavedLayouts(settings), find=FindOptions(),
                                   prompts=prompts)
-        self.window: MainWindow = self.windows.new_window()
+        self.window: MainWindow = self.new_window()
         self.window.resize(WINDOW_SIZE)
         self.window.show()
         self.window.session.open(repo)
         self.settle()
         self.repo = repo
+
+    def new_window(self) -> MainWindow:
+        """A main window whose version badge shows a fixed "newest" (RZG-185): the
+        guide's pictures show the check, with no update check of their own."""
+        window = self.windows.new_window()
+        window.status_bar.update_badge.set_state(NEWEST)
+        return window
 
     def settle(self, rounds: int = 3) -> None:
         """Let git commands finish and the window lay itself out."""
@@ -643,7 +654,7 @@ def shot_readme(app: App) -> None:
     """The README's pictures: a window of its own at README_SIZE, plain (no dimming or
     badges), once in Light and once in Dark, with a neutral path in the status bar."""
     main_window = app.window
-    app.window = app.windows.new_window()
+    app.window = app.new_window()
     app.window.resize(README_SIZE)
     app.window.show()
     app.window.session.open(app.repo)

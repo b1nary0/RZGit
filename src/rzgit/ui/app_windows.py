@@ -171,6 +171,9 @@ class AppWindows(QObject):
         if anchor is not None:
             place_beside(window, anchor)
 
+        if self._updates is not None:  # the agent may only now hold the key (RZG-185)
+            session.network_succeeded.connect(self._updates.check)
+
         record = _Window(window=window, session=session, watcher=watcher, worktrees=worktrees,
                          selection=selection, actions=actions)
         self._open.append(record)

@@ -15,6 +15,7 @@ from rzgit.core.column_prefs import ColumnPrefs
 from rzgit.core.commit_drafts import CommitDrafts
 from rzgit.core.preferences import Preferences
 from rzgit.core.recent_repos import RecentRepos
+from rzgit.core.update_check import UpdateCheck
 from rzgit.ui import app_windows
 from rzgit.ui.app_actions import WorktreeOp
 from rzgit.ui.layout.layout_format import to_dict
@@ -442,6 +443,23 @@ class AppWindowsTests(unittest.TestCase):
                          [actions.open_repo, actions.open_repo_new_window, actions.refresh])
 
     # ---- closing and quitting -----------------------------------------------
+
+    def test_a_network_command_that_succeeds_in_any_window_checks_for_updates(self):  # RZG-185
+        updates = UpdateCheck("0.4.0", self.tmp / "nowhere" / "__init__.py")  # never started
+        self.addCleanup(updates.shutdown)
+        updates.check = mock.Mock()  # before the windows connect to it
+        windows = make_app_windows(self.settings, self.theme, prefs=self.prefs,
+                                   prompts=self.prompts, updates=updates)
+        self.addCleanup(windows.shutdown)
+        one = windows.open(self.one)
+        two = windows.open(self.two)
+        self.addCleanup(two.close)
+        self.addCleanup(one.close)
+        two.session.network_succeeded.emit(None)
+        self.assertEqual(updates.check.call_count, 1)
+        one.session.network_succeeded.emit(None)
+        self.assertEqual(updates.check.call_count, 2)
+        self.assertFalse(self.windows.windows())  # this test's own windows only
 
     def test_closing_a_window_closes_only_it_and_stops_its_work(self):
         a, b = self.open(self.one), self.open(self.two)

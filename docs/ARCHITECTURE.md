@@ -690,10 +690,13 @@ Each convention says whether a test holds it.
 
   The status bar says whether the running version is the newest (RZG-182): `UpdateCheck`
   (`core/update_check.py`, made by `app.py` only, so screenshots and tests have none)
-  fetches `main` of RZGit's own checkout, the git work tree `rzgit` runs from, at start
-  and every 6 hours, never prompting, and compares `__version__` on `origin/main` with
-  the running one as numbers. A running version that is the same or newer gets a check;
-  an older one, an arrow; no answer (not a git checkout, no network), nothing.
+  fetches `main` of RZGit's own checkout, the git work tree `rzgit` runs from, never
+  prompting, and compares `__version__` on `origin/main` with the running one as numbers.
+  It checks at start, an hour after each check, when the badge is clicked, and when a
+  fetch, pull or push succeeds in any window (RZG-185: the SSH agent may only now hold
+  the key). A running version that is the same or newer gets a check; an older one, an
+  arrow; no answer yet, or a failed check, a grey "?" whose tooltip says why. An installed
+  copy (not a git checkout) can never answer, so it shows nothing.
 - **Type hints everywhere,** with `from __future__ import annotations`, and a hint says
   what the code does:
   - `None` ruled out by an invariant is narrowed where the value is used:
