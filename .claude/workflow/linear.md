@@ -45,10 +45,18 @@ Follow the Core Workflow description; in short:
 3. **Build:** set the issue **In Progress**, and its **parent epic In Progress** too. If a design decision changes, update its rule in `docs/ARCHITECTURE.md` first. Then the code and tests. Behaviour goes in the module docstrings, the tests and `docs/USAGE.md`, not in the rulebook.
 4. **Verify:** the `verify` skill, with `.claude/workflow/verify.md`.
 5. **Report:** set it **In Review**. Add `**Result (date, uncommitted):**` before the Notes: what was done, any changes from the decisions, and the test, mutation-check and timing results.
-6. **Commit** only on the user's yes:
-   - bump the version by the issue's type (ARCHITECTURE §11, "The version"), from the base's version
+6. **Commit** only on the user's word ("commit"). Work in its own worktree (a lane, the small-items lane, a coordinator
+   small issue) commits on its own branch and doesn't land:
    - one commit `RZG-N: <title without the prefix>`, ending with the Co-Authored-By line
-   - set the issue **Done**, and replace "uncommitted" with the hash
+   - the issue stays **In Review**, and "uncommitted" becomes `committed <hash> on <branch>, not landed`
+   - changes asked for before landing are amended into the same commit
+   - a session committing straight onto the base has nothing to land: it bumps the version first and goes on to step
+     7's Linear steps at once
+7. **Land** only when told ("land"); "commit" never lands:
+   - rebase onto the base, rerun the checks, then bump the version by the issue's type (ARCHITECTURE §11, "The
+     version"), from the base's version, amended into the commit
+   - fast-forward the base (`merge --ff-only`)
+   - set the issue **Done**, and change the Result note to the hash on the base
    - then **archive** (the linear skill)
    - push only when the user asks
 

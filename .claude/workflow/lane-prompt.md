@@ -33,15 +33,18 @@ Then:
 3. **Build:** set the issue In Progress, and its parent epic too, if any. If a design decision changes, update its rule in docs/ARCHITECTURE.md first. Then the code and tests. Behaviour goes in the module docstrings, the tests and docs/USAGE.md, not in the rulebook.
 4. **Verify:** follow the `verify` skill (/home/JPOD/dev/RZGit/.claude/skills/verify/SKILL.md) with this repository's /home/JPOD/dev/RZGit/.claude/workflow/verify.md. Read both when you get to this step: they're always the current ones.
 5. **Report:** set the issue In Review and add a "**Result (date, uncommitted):**" note.
-6. **Commit** only when the user says yes. Then:
+6. **Commit** only when the user says "commit" (or yes to committing). "commit" never lands: it only makes the commit on your branch.
+   - One commit titled `{{LANE}}: <issue title without the [Feature]/[Architecture] prefix>`, ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Check `git log -1`.
+   - **A bundle** (several small related issues that the coordinator groups, written `[a+b]`): one review, one plan, one verify and one landing for all of them, with one commit per issue, in order, each titled for its own issue.
+   - Keep the issue In Review, and change the Result note to `**Result (date, committed <hash> on {{LANE}}, not landed):**`. Then wait for "land".
+   - Changes asked for after the commit go into the same commit (`git commit --amend`; in a bundle, into that issue's commit). Update the hash in the note.
+7. **Land** only when the user says "land". Then:
    - Check the main checkout is still on `{{BASE}}` (`git -C /home/JPOD/dev/RZGit branch --show-current`). If it isn't, stop and ask the user.
    - `git rebase {{BASE}}`, resolving conflicts if it moved (other lanes land on it too). Rerun the tests once (verify.md, stage 2: the rerun before landing).
-   - Bump the version after the rebase, from `{{BASE}}`'s, by the issue's type (docs/ARCHITECTURE.md §11, "The version").
-   - One commit titled `{{LANE}}: <issue title without the [Feature]/[Architecture] prefix>`, ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-   - **A bundle** (several small related issues that the coordinator groups, written `[a+b]`): one review, one plan, one verify and one landing for all of them, with one commit per issue, in order, each titled for its own issue. Land them together with one `merge --ff-only`. Then set each issue Done with its own hash.
-   - Land it: `git -C /home/JPOD/dev/RZGit merge --ff-only {{LANE}}`. If that fails because `{{BASE}}` moved, rebase again, rerun the suite and retry.
+   - Bump the version after the rebase, from `{{BASE}}`'s, by the issue's type (docs/ARCHITECTURE.md §11, "The version"), and amend it into the commit (a bundle: into its last commit).
+   - Land it: `git -C /home/JPOD/dev/RZGit merge --ff-only {{LANE}}` (a bundle: all its commits in one merge). If that fails because `{{BASE}}` moved, rebase again, rerun the suite and retry.
    - Never force anything, never merge non-fast-forward, never commit in the main checkout, never push.
-   - Set the issue Done, and replace "uncommitted" with the hash now on `{{BASE}}`. Then run the archive sweep: `python3 /home/JPOD/dev/RZGit/.claude/skills/linear/archive_closed.py --team RZG`.
+   - Set the issue Done (a bundle: each issue, with its own hash), and change the Result note to the hash now on `{{BASE}}`. Then run the archive sweep: `python3 /home/JPOD/dev/RZGit/.claude/skills/linear/archive_closed.py --team RZG`.
    - Tell the user the lane has landed, so the coordinator can start any lane waiting for it.
    - Last, mark the lane free: `python3 /home/JPOD/dev/RZGit/.claude/skills/lanes/lane_hook.py "$LANE_DIR" "$LANE_NAME" done`. Its tab turns green. (If `LANE_DIR` is unset, you were started without the hooks: skip it.)
 

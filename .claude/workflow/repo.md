@@ -38,4 +38,6 @@ Issues that edit these overlap and must rebase carefully:
 
 - Python from the shared venv, with the lane's own src first: `PYTHONPATH=src /home/JPOD/dev/RZGit/.venv/bin/python …`. The editable install points at the main checkout.
 - The test repository comes from the local settings (`local_settings.py get test-repo`); if it isn't set, ask the user. Anything that writes to a repository uses a scratch clone of it, never the test repository itself. Timings are noisy while other lanes run.
+- "commit" makes the commit on the lane's branch and stops; only "land" rebases, bumps the version and fast-forwards
+  the base (steps 6 and 7).
 - The user's standing rules: short replies; no `rm -rf` on variable paths; the Linear section is "Notes"; an epic goes In Progress with its child; no images in Linear; never print the Linear API key; no hard-coded colours outside `ui/theme`; layering git/ → core/ → ui/.
