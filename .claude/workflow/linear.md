@@ -44,7 +44,7 @@ Follow the Core Workflow description; in short:
 2. **Plan:** a short plan. Wait for "start".
 3. **Build:** set the issue **In Progress**, and its **parent epic In Progress** too. If a design decision changes, update its rule in `docs/ARCHITECTURE.md` first. Then the code and tests. Behaviour goes in the module docstrings, the tests and `docs/USAGE.md`, not in the rulebook.
 4. **Verify:** the `verify` skill, with `.claude/workflow/verify.md`.
-5. **Report:** set it **In Review**. Add `**Result (date, uncommitted):**` before the Notes: what was done, any changes from the decisions, and the test, mutation-check and timing results.
+5. **Report:** set it **In Review**. Add `**Result (date, uncommitted):**` before the Notes: what was done, any changes from the decisions, and the test, mutation-check and timing results. If the change isn't small (repo.md), or touches anything under "Where input comes in" in `.claude/workflow/audit.md`, offer the `audit` skill in one line; don't run it unasked.
 6. **Commit** only on the user's word ("commit"). Work in its own worktree (a lane, the small-items lane, a coordinator
    small issue) commits on its own branch and doesn't land:
    - one commit `RZG-N: <title without the prefix>`, ending with the Co-Authored-By line

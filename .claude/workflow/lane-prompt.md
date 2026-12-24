@@ -32,7 +32,7 @@ Then:
 2. **Plan:** a short plan that names the verify tier (verify.md, "Tiers"). Wait for the user to say "start".
 3. **Build:** set the issue In Progress, and its parent epic too, if any. If a design decision changes, update its rule in docs/ARCHITECTURE.md first. Then the code and tests. Behaviour goes in the module docstrings, the tests and docs/USAGE.md, not in the rulebook.
 4. **Verify:** follow the `verify` skill (/home/JPOD/dev/RZGit/.claude/skills/verify/SKILL.md) with this repository's /home/JPOD/dev/RZGit/.claude/workflow/verify.md. Read both when you get to this step: they're always the current ones.
-5. **Report:** set the issue In Review and add a "**Result (date, uncommitted):**" note.
+5. **Report:** set the issue In Review and add a "**Result (date, uncommitted):**" note. If the change isn't small (repo.md), or touches anything under "Where input comes in" in `.claude/workflow/audit.md`, offer the `audit` skill in one line; don't run it unasked.
 6. **Commit** only when the user says "commit" (or yes to committing). "commit" never lands: it only makes the commit on your branch.
    - One commit titled `{{LANE}}: <issue title without the [Feature]/[Architecture] prefix>`, ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Check `git log -1`.
    - **A bundle** (several small related issues that the coordinator groups, written `[a+b]`): one review, one plan, one verify and one landing for all of them, with one commit per issue, in order, each titled for its own issue.
