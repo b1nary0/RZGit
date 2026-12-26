@@ -65,7 +65,7 @@ Expect it to fail (exit code 1). Run every test run made while a file is mutated
 
 ## 6. Other platforms
 
-none: RZGit targets Linux only (macOS is RZG-81, outside lanes).
+Windows: a change to a module with a `sys.platform` branch, or to processes, watchers, paths or packaging, needs the suite run there too (`.venv\Scripts\python -m unittest discover -s tests -t .`). A lane can't: say so in the Result note. Tests of one platform skip on the other. macOS is RZG-81, outside lanes.
 
 ## 7. Report
 

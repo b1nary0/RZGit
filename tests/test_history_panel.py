@@ -1386,7 +1386,7 @@ class HistoryGraphFitTests(unittest.TestCase):
         self.assertEqual(self.width(), self.needed())
 
     def test_a_larger_list_font_refits(self):
-        self.branch("feature", self.root)  # short: under the label limit at both sizes
+        self.branch("feature-1", self.root)  # short: under the label limit at both sizes
         self.open_panel()
         before = self.width()
         theme = self.ctx.theme.current

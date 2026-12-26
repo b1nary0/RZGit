@@ -138,6 +138,8 @@ class SessionDeleteRemoteTests(Clones, unittest.TestCase):
 
     def test_with_a_network_command_running_the_remote_copy_stays_and_it_says_so(self):
         self.share()
+        # Slow enough to be running still, however long the local delete takes.
+        git(self.path, "config", "remote.origin.uploadpack", "sleep 3; git-upload-pack")
         self.open()
         self.session.delete_branch("feature", remote=RemoteBranch("origin", "feature"))
         self.assertIsNotNone(self.session.fetch())  # running when the local delete ends

@@ -312,6 +312,7 @@ class DiffPanel(Panel):
 
         # The diff alone in a window (RZG-183); hidden with its action in a diff window.
         self._open_window = _tool_button(self.ctx.theme.current.metrics)
+        self._open_window.setParent(self)  # before it is shown, or it flashes as a window
         self._open_window.setDefaultAction(actions.open_diff_window)
         bar.addWidget(self._open_window)
         # A tool button follows its action's enabled state, not whether it's shown.

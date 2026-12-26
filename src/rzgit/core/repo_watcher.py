@@ -4,9 +4,10 @@ RepoWatcher watches the git dir, its refs and the working tree's folders git
 doesn't ignore, and turns what changed into one ``session.refresh(parts)``
 per burst. Changes the app's own commands make are left to them. QtCore only.
 
-**Why inotify, not QFileSystemWatcher:** on a folder that misses files changed in
+**Why a watcher of our own** (``folder_watcher``: inotify on Linux, ReadDirectoryChangesW
+on Windows), **not QFileSystemWatcher:** on a folder that misses files changed in
 place (VS Code saves that way) and doesn't say which file changed, so ignored
-files couldn't be told apart. Without inotify nothing is watched, and only the
+files couldn't be told apart. Without one (macOS) nothing is watched, and only the
 focus refresh works.
 
 **What is watched:** the git dir and common dir (a linked worktree works), every
@@ -57,10 +58,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-import errno
 import logging
 import os
 from pathlib import Path
+import sys
 import time
 from types import MappingProxyType
 from typing import TypeVar
@@ -69,7 +70,7 @@ from PySide6.QtCore import QObject, QTimer
 
 from rzgit.core.background_worker import BackgroundWorker
 from rzgit.core.git_commands import CommandKind, GitCommand
-from rzgit.core.inotify_watcher import InotifyEvent, InotifyWatcher
+from rzgit.core.folder_watcher import FolderEvent, make_folder_watcher
 from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.repo import GitError, Repo
@@ -200,7 +201,11 @@ def _parent(rel: str) -> str:
 
 def watch_cap() -> int:
     """The folders a watcher may watch: half of ``max_user_watches``, at most
-    ``MAX_FOLDERS`` (the module's docstring); ``_UNKNOWN_CAP`` if it can't be read."""
+    ``MAX_FOLDERS`` (the module's docstring); ``_UNKNOWN_CAP`` if it can't be read.
+    Windows has no such limit."""
+    if sys.platform == "win32":
+        return MAX_FOLDERS
+
     try:
         watches = int(Path(WATCHES_FILE).read_text(encoding="ascii"))
     except (OSError, ValueError):
@@ -218,9 +223,9 @@ class RepoWatcher(QObject):
         self._delay_ms = delay_ms
         self._max_delay_ms = max_delay_ms
         self._max_folders = max_folders
-        self._inotify = InotifyWatcher(self)
-        self._inotify.events_read.connect(self._on_events)
-        self._inotify.overflowed.connect(self._on_overflow)
+        self._folder_watcher = make_folder_watcher(self)
+        self._folder_watcher.events_read.connect(self._on_events)
+        self._folder_watcher.overflowed.connect(self._on_overflow)
         self._repo: Repo | None = None
         self._root = ""
         self._refs = ""
@@ -290,14 +295,14 @@ class RepoWatcher(QObject):
         self._flush_waiting = False
         self._timer.stop()
         self._poll.stop()
-        self._inotify.close()
+        self._folder_watcher.close()
         self._worker.shutdown()
 
     # ---- the watch set ---------------------------------------------------------
 
     def _on_repo_changed(self, repo: Repo | None) -> None:
         self._worker.drop()  # the old repository's tasks deliver nothing
-        self._inotify.clear()
+        self._folder_watcher.clear()
         self._repo = repo
         self._git_folders.clear()
         self._worktree.clear()
@@ -313,7 +318,7 @@ class RepoWatcher(QObject):
         self._timer.stop()
         self._set_polling(False)
 
-        if repo is None or not self._inotify.available:
+        if repo is None or not self._folder_watcher.available:
             return
 
         self._root = str(repo.root)
@@ -324,20 +329,20 @@ class RepoWatcher(QObject):
         self._refs = os.path.join(ws.common_dir, "refs")
 
         for folder in self._git_folders - set(ws.git_folders):
-            self._inotify.remove(folder)
+            self._folder_watcher.remove(folder)
 
-        self._git_folders = {f for f in ws.git_folders if self._inotify.add(f)}
+        self._git_folders = {f for f in ws.git_folders if self._folder_watcher.add(f)}
         self._known = set(ws.known)
         self._forget_ignored()  # built afresh: a .gitignore may have changed
         wanted = set(ws.worktree or ())
 
         for rel in [r for r in self._worktree if r not in wanted]:
-            self._inotify.remove(self._abs(rel))
+            self._folder_watcher.remove(self._abs(rel))
             self._worktree.discard(rel)
 
         # After an overflow inotify asks the kernel again (RZG-169): a folder deleted
         # meanwhile may still be in the index, so wanted, but isn't watched.
-        for rel in [r for r in self._worktree if not self._inotify.add(self._abs(r))]:
+        for rel in [r for r in self._worktree if not self._folder_watcher.add(self._abs(r))]:
             self._worktree.discard(rel)
 
         if ws.worktree is None:
@@ -356,9 +361,9 @@ class RepoWatcher(QObject):
             self._over_cap()
             return False
 
-        if self._inotify.add(self._abs(rel)):
+        if self._folder_watcher.add(self._abs(rel)):
             self._worktree.add(rel)
-        elif self._inotify.last_error == errno.ENOSPC:  # out of inotify watches
+        elif self._folder_watcher.out_of_watches:
             self._over_cap()
             return False
 
@@ -366,11 +371,11 @@ class RepoWatcher(QObject):
 
     def _unwatch_tree(self, rel: str) -> None:
         for folder in self._worktree.discard_tree(rel):  # in its own size (RZG-133)
-            self._inotify.remove(self._abs(folder))
+            self._folder_watcher.remove(self._abs(folder))
 
     def _over_cap(self) -> None:
         for rel in self._worktree:
-            self._inotify.remove(self._abs(rel))
+            self._folder_watcher.remove(self._abs(rel))
 
         self._worktree.clear()
         self._set_polling(True)
@@ -387,13 +392,13 @@ class RepoWatcher(QObject):
             self._poll.stop()
 
     def _abs(self, rel: str) -> str:
-        return os.path.join(self._root, rel) if rel else self._root
+        return os.path.join(self._root, rel.replace("/", os.sep)) if rel else self._root
 
     def _rel(self, folder: str) -> str | None:
         if folder == self._root:
             return ""
-        if folder.startswith(self._root + "/"):
-            return folder[len(self._root) + 1:]
+        if folder.startswith(self._root + os.sep):
+            return folder[len(self._root) + 1:].replace(os.sep, "/")
 
         return None
 
@@ -402,12 +407,12 @@ class RepoWatcher(QObject):
     def _on_command_finished(self, _command: GitCommand, _ok: bool) -> None:
         # Its changes are in the kernel's queue by now: read them while the
         # command still counts as in flight, so they are dropped as its own.
-        self._inotify.read_now()
+        self._folder_watcher.read_now()
 
     def _on_network_changed(self, command: object) -> None:
         if command is None:
             # Its ref changes waiting in the kernel are its own too: read them first.
-            self._inotify.read_now()
+            self._folder_watcher.read_now()
 
         self._network = command is not None
 
@@ -416,7 +421,7 @@ class RepoWatcher(QObject):
         self._parts |= Refresh.ALL
         self._schedule()
 
-    def _on_events(self, events: tuple[InotifyEvent, ...]) -> None:
+    def _on_events(self, events: tuple[FolderEvent, ...]) -> None:
         if self._repo is None:
             return
 
@@ -437,17 +442,17 @@ class RepoWatcher(QObject):
         if changed:
             self._schedule()
 
-    def _on_git_event(self, event: InotifyEvent, own: bool) -> bool:
+    def _on_git_event(self, event: FolderEvent, own: bool) -> bool:
         name, folder = event.name, event.folder
         recount = False
 
-        if folder == self._refs or folder.startswith(self._refs + "/"):
+        if folder == self._refs or folder.startswith(self._refs + os.sep):
             path = os.path.join(folder, name)
 
             if event.is_dir and event.appeared:
                 self._watch_refs(path)
 
-            namespace = path[len(self._refs) + 1:].partition("/")[0]
+            namespace = path[len(self._refs) + 1:].partition(os.sep)[0]
 
             if self._network and namespace in _NETWORK_REFS:
                 return False
@@ -478,10 +483,10 @@ class RepoWatcher(QObject):
 
     def _watch_refs(self, path: str) -> None:
         for folder, _dirs, _files in os.walk(path):
-            if self._inotify.add(folder):
+            if self._folder_watcher.add(folder):
                 self._git_folders.add(folder)
 
-    def _on_worktree_event(self, event: InotifyEvent, own_paths: set[str], own_tree: bool) -> bool:
+    def _on_worktree_event(self, event: FolderEvent, own_paths: set[str], own_tree: bool) -> bool:
         """``own_tree``: a command that writes anywhere in the working tree is running:
         the change asks for no STATUS, but a new name or folder is still checked."""
         base = self._rel(event.folder)

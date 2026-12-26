@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import os
+import sys
 from pathlib import Path
 from types import MappingProxyType
 
@@ -165,19 +166,28 @@ def _file_risks(top: Path, config: Path) -> list[Risk]:
 
 
 def _hook_risks(top: Path, hooks: Path) -> list[Risk]:
-    """Each program in the hooks folder ``hooks``: an executable file not ending .sample."""
+    """Each program in the hooks folder ``hooks``: an executable file not ending .sample.
+    Windows marks no file executable: there, one git would run by its name, a hook's name
+    alone or with .exe."""
     return [Risk(f"hook {entry.name} ({_shown(top, entry)})") for entry in _children(hooks)
             if not entry.name.endswith(".sample") and entry.is_file()
-            and os.access(entry, os.X_OK)]
+            and _runs(entry)]
+
+
+def _runs(hook: Path) -> bool:
+    if sys.platform == "win32":
+        return hook.suffix.lower() in ("", ".exe")
+
+    return os.access(hook, os.X_OK)
 
 
 def _shown(top: Path, path: Path) -> str:
     """``path`` as the prompt shows it: relative to the worktree ``top`` if inside it,
     as git shows ``.git/config`` (a relative ``path`` is already)."""
     try:
-        return str(path.relative_to(top))
+        return path.relative_to(top).as_posix()
     except ValueError:
-        return str(path)
+        return path.as_posix() if not path.is_absolute() else str(path)
 
 
 def _worktree_risks(common: Path) -> list[Risk]:
@@ -193,6 +203,10 @@ def _worktree_risks(common: Path) -> list[Risk]:
 
     for worktree in worktrees:
         folder = Path(worktree.path)
+
+        if folder.name.lower() == ".git":  # a record written with "\\", which git doesn't cut off
+            folder = folder.parent
+
         dot_git = folder / ".git"
 
         if worktree.missing:

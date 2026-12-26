@@ -42,7 +42,7 @@ class CommitDraftsTests(unittest.TestCase):
         files = self.files()
         self.assertEqual(len(files), 2)
         self.assertEqual({json.loads(f.read_text())["root"] for f in files},
-                         {"/repos/one", "/repos/two"})
+                         {str(Path("/repos/one").resolve()), str(Path("/repos/two").resolve())})
         self.assertEqual([f.suffix for f in files], [".json", ".json"])  # no temp file left
 
     def test_two_instances_never_overwrite_each_others_drafts(self):

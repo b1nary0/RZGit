@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -17,8 +18,8 @@ from rzgit.ui.vscode import NO_SYMBOL, VSCode
 from rzgit.ui.vscode_definition import DefinitionRequest, VSCodeDefinition
 from rzgit.ui.vscode_extension_installer import VSCodeExtensionInstaller
 from rzgit.ui.vscode_launcher import NO_COMMAND, NO_REPO, VSCODE_COMMAND
-from tests.support import (FAKE_CODE, commit_file, fake_prompts, make_repo, memory_settings, pump,
-                           qt_app, wait_idle, wait_until)
+from tests.support import (FAKE_CODE, commit_file, fake_prompts, make_repo, memory_settings,
+                           not_on_windows, pump, qt_app, wait_idle, wait_until)
 
 
 SOURCE = "import os\n\n\ndef helper():\n    return 1\n\n\nvalue = helper()\n"
@@ -34,7 +35,13 @@ class FakeExtension:
         self.server = QLocalServer()
 
     def listen(self) -> None:
-        assert self.server.listen(str(self.path)), self.server.errorString()
+        name = str(self.path)
+
+        if sys.platform == "win32":  # a pipe, which the file names
+            name = f"\\\\.\\pipe\\rzgit-vscode-{uuid.uuid4().hex}"
+            self.path.write_text(name)
+
+        assert self.server.listen(name), self.server.errorString()
         self.server.newConnection.connect(self._on_connection)
 
     def _on_connection(self) -> None:
@@ -69,7 +76,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         tmp = Path(self._tmp.name)
         self.path = make_repo(tmp / "repo")
         commit_file(self.path, "a.py", SOURCE, "first")
-        self.env = {"XDG_RUNTIME_DIR": str(tmp / "run")}
+        self.env = {"XDG_RUNTIME_DIR": str(tmp / "run"), "LOCALAPPDATA": str(tmp / "run")}
         self.session = RepoSession()
         self.window = QWidget()
         self.addCleanup(self.window.deleteLater)
@@ -173,6 +180,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.wait_exchanged()
         self.assertEqual(self.started[-1][-1], f"{self.file}:8:9")
 
+    @not_on_windows("it has no such modes")
     def test_a_socket_folder_other_users_can_open_isnt_used(self):
         # Another user could listen there and answer ok, so --goto never ran (RZG-126).
         self.open_repo()
@@ -236,7 +244,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.open_repo()
         script = Path(self._tmp.name) / "fake_code.py"
         script.write_text(FAKE_CODE)
-        self.prefs.set(VSCODE_COMMAND, f"{sys.executable} {script}")
+        self.prefs.set(VSCODE_COMMAND, f"'{sys.executable}' '{script}'")
         definition = VSCodeDefinition(self.launcher, self.env)
 
         for listed, expected in (("ms-python.python\nRZGit.rzgit-vscode", True),

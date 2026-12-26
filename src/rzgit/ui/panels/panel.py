@@ -206,7 +206,11 @@ class Panel(QWidget):
 
         if view is not None and not view.isHidden():  # all but the viewport stays as it is
             empty = one_row(view, self.ctx.theme.current.metrics)
-            return self.height() - view.viewport().height() + rows_height(view, limit, empty)
+            bar = view.horizontalScrollBar()
+            # Shown, with nothing to scroll: Qt is about to hide it, and it needs no room.
+            stale = bar.height() if bar.isVisible() and bar.maximum() == bar.minimum() else 0
+            chrome = self.height() - view.viewport().height() - stale
+            return chrome + rows_height(view, limit, empty)
 
         if placeholder is not None and not placeholder.isHidden():
             width = placeholder.width()

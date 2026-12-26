@@ -15,12 +15,14 @@
 **[How to use RZGit](docs/USAGE.md)**: every feature, with pictures and a table of the
 keyboard shortcuts.
 
-A Qt (PySide6) git client for Linux. It drives the `git` command-line tool,
+A Qt (PySide6) git client for Linux and Windows. It drives the `git` command-line tool,
 so your existing config, credential helpers, SSH keys and hooks just work.
 
 ## Setup
 
 RZGit needs git 2.31 or later.
+
+### Linux
 
 PySide6 comes from the system (`dnf install python3-pyside6`). The virtualenv
 shares it via `--system-site-packages` and installs this project in editable
@@ -34,6 +36,20 @@ python3 -m venv --system-site-packages .venv
 (`editable_mode=compat` keeps Pylance able to resolve the `src/` imports.) It also
 installs Pygments, at the version `pyproject.toml` pins, which colours code in the Diff
 panel.
+
+### Windows
+
+With [Git for Windows](https://git-scm.com/download/win) and Python 3.11 or later, in
+PowerShell:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -e . --config-settings editable_mode=compat
+```
+
+Below, write `.venv\Scripts\` for `.venv/bin/`.
+
+### Development
 
 For development, also install mypy and ruff, which the tests run (the `dev` extra's
 pins):
@@ -50,7 +66,19 @@ pins):
 
 With no path, it reopens the last repository you used.
 
-### App launcher entry
+### Start menu (Windows)
+
+To add RZGit to the Start menu, with its icon:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\windows\install-shortcut.ps1
+```
+
+It installs for your user only and starts this checkout's `.venv\Scripts\rzgitw.exe`, which
+is `rzgit` without a console window. Run it again after moving the checkout or updating the
+icons. To remove it, add `-Uninstall`.
+
+### App launcher entry (Linux)
 
 To list RZGit in your desktop's launcher and menus, with its icon:
 

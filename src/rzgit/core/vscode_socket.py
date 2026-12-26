@@ -1,4 +1,4 @@
-"""Talking to the RZGit VS Code extension (spec §8, RZG-75).
+r"""Talking to the RZGit VS Code extension (spec §8, RZG-75).
 
 Each VS Code window's extension listens on a Unix socket named after its
 workspace (``VSCodeTarget.target``). The extension's ``socketPath`` computes the
@@ -15,6 +15,12 @@ reply is at most ``MAX_REPLY`` bytes. RZGit sends
 ``{"cmd": "definition", "symbol", "file", "line", "col"}`` (``col`` in UTF-16
 units, 1-based); the extension accepts nothing else, and no file outside its
 workspace folders.
+
+**On Windows** Node and Qt use named pipes, whose names any user can see or take first. So the
+extension makes a pipe with a random name and writes that name in the file ``socket_path``
+gives, under ``%LOCALAPPDATA%\rzgit``, which other users can't open: only what this user
+started can say where to connect (``server_name``). The target is hashed in lower case, since
+VS Code and git write a drive's letter differently.
 """
 
 from __future__ import annotations
@@ -22,7 +28,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
+import sys
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -30,11 +38,18 @@ from pathlib import Path
 
 EXTENSION_ID = "rzgit.rzgit-vscode"  # publisher.name, in assets/vscode/package.json
 MAX_REPLY = 64 * 1024  # a longer reply isn't one
+_PIPE = re.compile(r"\\\\\.\\pipe\\rzgit-vscode-[0-9a-f]{32}")  # what the extension names its pipe
 
 
 def socket_folder(env: Mapping[str, str] | None = None) -> Path:
-    """``$XDG_RUNTIME_DIR/rzgit``, else ``<tmp>/rzgit-<uid>``."""
+    """``$XDG_RUNTIME_DIR/rzgit``, else ``<tmp>/rzgit-<uid>``; on Windows
+    ``%LOCALAPPDATA%\\rzgit``."""
     env = os.environ if env is None else env
+
+    if sys.platform == "win32":
+        local = env.get("LOCALAPPDATA")
+        return (Path(local) if local else Path.home() / "AppData" / "Local") / "rzgit"
+
     runtime = env.get("XDG_RUNTIME_DIR")
 
     if runtime:
@@ -55,6 +70,11 @@ def unsafe_folder(folder: Path) -> str | None:
 
     if not stat.S_ISDIR(info.st_mode):
         return f"{folder} isn't a folder"
+
+    if sys.platform == "win32":  # it's in the user's own folder, closed to others
+        junction = info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        return f"{folder} isn't a folder" if junction else None
+
     if info.st_uid != os.getuid():
         return f"{folder} belongs to another user"
     if stat.S_IMODE(info.st_mode) != 0o700:
@@ -65,9 +85,25 @@ def unsafe_folder(folder: Path) -> str | None:
 
 def socket_path(target: Path | str, env: Mapping[str, str] | None = None) -> Path:
     """The socket of the VS Code window whose workspace is ``target``."""
-    raw = str(target).encode("utf-8", "surrogateescape")  # a folder name that isn't UTF-8
+    text = str(target).lower() if sys.platform == "win32" else str(target)
+    raw = text.encode("utf-8", "surrogateescape")  # a folder name that isn't UTF-8
     digest = hashlib.sha256(raw).hexdigest()[:16]
-    return socket_folder(env) / f"vscode-{digest}.sock"
+    return socket_folder(env) / f"vscode-{digest}.{'pipe' if sys.platform == 'win32' else 'sock'}"
+
+
+def server_name(path: Path) -> str | None:
+    """What to connect to for ``socket_path``'s ``path``: itself, or on Windows the pipe
+    it names (None if no window wrote one)."""
+    if sys.platform != "win32":
+        return str(path)
+
+    try:
+        with open(path, encoding="ascii") as file:
+            name = file.read(100).strip()
+    except (OSError, ValueError):
+        return None
+
+    return name if _PIPE.fullmatch(name) else None
 
 
 def definition_request(symbol: str, file: Path | str | None = None,

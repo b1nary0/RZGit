@@ -8,7 +8,7 @@ from PySide6.QtCore import QLocale
 from rzgit.git.git_models import short_sha
 from rzgit.ui.display_text import (ISO, ISO_SECONDS, LOCALE, ahead_text, behind_text, count_phrase,
                                    format_date, full_date, head_label)
-from tests.support import qt_app
+from tests.support import not_on_windows, qt_app
 
 # 14:05:09 where it was made (UTC-5) is 00:35:09 the next day in India (UTC+5:30).
 WHEN = datetime(2026, 11, 17, 14, 5, 9, tzinfo=timezone(timedelta(hours=-5)))
@@ -42,6 +42,7 @@ class HeadLabelTests(unittest.TestCase):
         self.assertEqual(short_sha("0123456789abcdef"), "01234567")
 
 
+@not_on_windows("a process can't change its time zone there")
 class DateTests(unittest.TestCase):
     def in_zone(self, zone: str) -> None:
         saved = os.environ.get("TZ")

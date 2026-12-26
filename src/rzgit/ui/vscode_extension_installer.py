@@ -20,6 +20,7 @@ from PySide6.QtCore import QObject, QProcess, Signal
 from PySide6.QtWidgets import QWidget
 
 from rzgit.core.vsix_builder import build_vsix
+from rzgit.git.program_path import find_program
 from rzgit.ui.settings_window import PageButton, SettingsWindow, declare_page_button
 from rzgit.ui.vscode_launcher import NO_COMMAND, VSCODE_COMMAND, find_vscode
 from rzgit.ui.widgets.message_box import Prompts
@@ -73,7 +74,7 @@ class VSCodeExtensionInstaller(QObject):
             code == 0 and status == QProcess.ExitStatus.NormalExit))
         process.errorOccurred.connect(self._on_error)
         command = self._command
-        process.start(command[0], [*command[1:], "--install-extension", str(vsix), "--force"])
+        process.start(find_program(command[0]) or command[0], [*command[1:], "--install-extension", str(vsix), "--force"])
         return True
 
     def _on_error(self, error: QProcess.ProcessError) -> None:

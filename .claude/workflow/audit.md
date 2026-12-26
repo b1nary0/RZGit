@@ -39,11 +39,12 @@ The user's own git config, environment and settings are trusted.
 | A repository's config, on reads | command-scope overrides beat every key that would run a program on `status`, `log` or `diff` | `git/git_env.py` | `test_git_env` |
 | Config, hooks and filters, on writes and network commands | an allowlist of harmless keys; anything else asks the user first | `git/repo_trust.py`, `core/trust_gate.py` | `test_repo_trust`, `test_trust_gate` |
 | A repository another user owns | asked for separately, then passed as `safe.directory` | `core/trust_gate.py` | `test_trust_gate` |
+| Programs to start | found on the PATH only, never in the current folder; a Windows batch file gets each argument quoted, or doesn't start | `git/program_path.py`, `ui/detached_launcher.py` | `test_program_path`, `test_detached_launcher` |
 | Paths and ref names, as arguments | after `--` or `--end-of-options`; paths with `--literal-pathspecs` | `git/repo.py`, `core/network_worker.py` | `test_repo`, `test_branch_names` |
 | Text from a repository, on screen | always plain text, never HTML; boxes go through `Prompts` | `ui/widgets/plain_text.py`, `message_box.py` | `test_plain_text_rule` |
 | Long or endless output | capped in length, and read as a stream | `git/`, `core/network_worker.py` | `test_output_decoding`, `test_network_worker` |
-| The VS Code socket | the user's own `0700` folder, not a link; replies are capped | `core/vscode_socket.py`, `assets/vscode/extension.js` | `test_vscode_socket`, `test_vscode_extension` |
-| The settings files | private to the user (`0600`, in a `0700` folder); bad values are dropped | `core/app_settings.py` | `test_app_settings` |
+| The VS Code socket | the user's own `0700` folder, not a link; on Windows a pipe with a random name, written in the user's own `%LOCALAPPDATA%`; replies are capped | `core/vscode_socket.py`, `assets/vscode/extension.js` | `test_vscode_socket`, `test_vscode_extension` |
+| The settings files | private to the user (`0600`, in a `0700` folder; on Windows in `%APPDATA%`); bad values are dropped | `core/app_settings.py` | `test_app_settings` |
 
 ### Questions for each change
 
@@ -82,5 +83,5 @@ Also often run: a refresh after each change the watcher sees, a row being painte
 - `tests/test_architecture.py` lists the allowed ones, each with its reason (`MODULE_STATE` and the others). They aren't findings, but a reason that's no longer true is.
 - `tests/mypy_baseline.txt` holds the known mypy errors. It only shrinks.
 - **Trust is asked once,** before a repository's first load (§4.1), so later changes to its config aren't asked about again. That's by design. A way for someone else to make such a change would be a finding.
-- RZGit runs on Linux only.
+- RZGit runs on Linux and Windows. On Windows a stopped git is killed, so it may leave a lock file (§4.1).
 - Search Linear (the `linear` skill), closed issues included, before reporting something as new. RZG-109 to RZG-168 came from an earlier full review.

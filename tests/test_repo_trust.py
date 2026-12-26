@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -122,9 +123,19 @@ class InspectTest(unittest.TestCase):
         git(self.path, "worktree", "add", "-q", "-b", "side", str(self.tmp / "linked"))
         other = make_repo(self.tmp / "other")
         gitdir = self.path / ".git" / "worktrees" / "linked" / "gitdir"
-        gitdir.write_text(f"{other / '.git'}\n")
+        gitdir.write_text(f"{(other / '.git').as_posix()}\n")
         self.assertEqual(self.risks(),
                          [f"a worktree record leads to another repository ({other})"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_a_record_with_backslashes_leading_to_another_repository_is_listed(self):
+        """Git doesn't take "\\.git" off it, but would run there all the same."""
+        git(self.path, "worktree", "add", "-q", "-b", "side", str(self.tmp / "linked"))
+        other = make_repo(self.tmp / "other")
+        gitdir = self.path / ".git" / "worktrees" / "linked" / "gitdir"
+        gitdir.write_text(f"{other}\\.git\n")
+        self.assertEqual(len(self.risks()), 1)
+        self.assertIn("a worktree record leads to another repository", self.risks()[0])
 
     def test_a_worktree_whose_git_file_names_another_git_dir_is_listed(self):
         linked = self.tmp / "linked"

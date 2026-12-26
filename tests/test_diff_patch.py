@@ -8,7 +8,7 @@ from rzgit.core.diff_patch import all_lines, build_patch, can_patch, copy_patch,
 from rzgit.core.diff_request import WHOLE_CONTEXT, split_hunks
 from rzgit.git.git_models import DiffSource, LineKind
 from rzgit.git.repo import GitError, Repo
-from tests.support import git, make_repo
+from tests.support import git, make_repo, not_on_windows
 
 
 def lines_of(n: int, prefix: str = "line") -> str:
@@ -432,6 +432,7 @@ class CopyPatchTests(PatchCase):
                 self.git_apply(patch)
                 self.assertEqual((self.path / name).read_bytes(), expected)
 
+    @not_on_windows("no file is marked executable there")
     def test_an_added_file_is_created_with_its_mode(self):
         self.write("tool.sh", "#!/bin/sh\necho a\necho b\n")
         (self.path / "tool.sh").chmod(0o755)

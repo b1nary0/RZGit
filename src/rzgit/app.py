@@ -26,8 +26,18 @@ from rzgit.ui.theme.theme_manager import ThemeManager
 from rzgit.ui.widgets.message_box import Prompts
 
 
+def _name_the_process() -> None:
+    """On Windows, the taskbar groups the windows as RZGit's, under its icon, not Python's.
+    The Start menu shortcut has the same name (packaging/windows)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RZGit.RZGit")
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
+    _name_the_process()
     app = QApplication(argv)
     GcOnMainThread.install(app)  # never collect on the git worker (spec §4.1)
     QuitOnSignal.install(app)  # SIGTERM, SIGHUP: as Quit, so the drafts are written

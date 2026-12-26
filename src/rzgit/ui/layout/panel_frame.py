@@ -26,7 +26,9 @@ class PanelFrame(QWidget):
         set_surface(self, surface)
         set_surface(panel, surface)
 
-        self.header = SectionHeader(panel.header)
+        # With its parent: without one, showing it would flash it as a window of its own, and
+        # the ⋯ button's layout would fix a window's least height, more than the header's.
+        self.header = SectionHeader(panel.header, self)
         self.header.setVisible(panel.show_header)
         panel.header_changed.connect(self.header.set_title)
 

@@ -5,13 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "rzgit"
 dynamic = ["version"]  # rzgit.__version__ is the one place it's written (ARCHITECTURE §11)
-description = "A Qt-based git client for Linux"
+description = "A Qt-based git client for Linux and Windows"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["PySide6>=6.6", "Pygments==2.21.0"]
 
 [project.scripts]
 rzgit = "rzgit.app:main"
+
+[project.gui-scripts]
+rzgitw = "rzgit.app:main"  # on Windows, without a console window
 
 [tool.setuptools.dynamic]
 version = { attr = "rzgit.__version__" }

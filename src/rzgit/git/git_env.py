@@ -25,6 +25,7 @@ from __future__ import annotations
 import functools
 import os
 import re
+import sys
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -123,7 +124,8 @@ def command_env(args: Sequence[str] = (), fsmonitor: str | None = "false") -> di
         overrides.append(("core.hooksPath", os.devnull))
 
     # Folders of other users the user trusted (RZG-122): git honours this scope for it.
-    overrides += [("safe.directory", folder) for folder in _safe_directories]
+    # It compares them with "/", on Windows too.
+    overrides += [("safe.directory", Path(folder).as_posix()) for folder in _safe_directories]
 
     try:
         count = int(env.get("GIT_CONFIG_COUNT") or 0)
@@ -141,10 +143,14 @@ def command_env(args: Sequence[str] = (), fsmonitor: str | None = "false") -> di
 
 def network_env(args: Sequence[str] = (), fsmonitor: str = "false") -> dict[str, str]:
     """The environment of a git command that talks to a remote (spec §4.1): a
-    desktop askpass, if one is set, answers ssh's prompts even without DISPLAY."""
+    desktop askpass, if one is set, answers ssh's prompts even without DISPLAY. On Windows
+    git has a hidden console, where a prompt would wait for ever: ssh may only use an
+    askpass, and fails without one."""
     env = command_env(args, fsmonitor)
 
-    if env.get("SSH_ASKPASS") and "SSH_ASKPASS_REQUIRE" not in env:
+    if sys.platform == "win32":
+        env.setdefault("SSH_ASKPASS_REQUIRE", "force")
+    elif env.get("SSH_ASKPASS") and "SSH_ASKPASS_REQUIRE" not in env:
         env["SSH_ASKPASS_REQUIRE"] = "prefer"
 
     return env

@@ -1,7 +1,8 @@
 import unittest
 
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QAction, QColor
-from PySide6.QtWidgets import QLabel, QListWidget, QVBoxLayout
+from PySide6.QtWidgets import QLabel, QListWidget, QVBoxLayout, QWidget
 
 from rzgit.ui.layout.panel_frame import PanelFrame
 from rzgit.ui.panels.panel import Panel
@@ -42,6 +43,41 @@ class PanelFrameTests(unittest.TestCase):
 
     def setUp(self):
         self.panel = FilesLikePanel(make_panel_context(self))
+
+    def test_its_parts_never_show_as_windows(self):
+        """A part shown before it has a parent flashes on the screen (seen on Windows)."""
+        shown = []
+
+        class Shows(QObject):
+            def eventFilter(self, watched, event):
+                if event.type() == QEvent.Type.Show and isinstance(watched, QWidget) and watched.isWindow():
+                    shown.append(type(watched).__name__)
+
+                return False
+
+        spy = Shows()
+        qt_app().installEventFilter(spy)
+        self.addCleanup(qt_app().removeEventFilter, spy)
+        frame = PanelFrame(FilesLikePanel(make_panel_context(self)), Surface.SIDEBAR)
+        self.addCleanup(frame.deleteLater)
+        self.assertEqual(shown, [])
+
+    def test_the_menu_button_makes_no_header_higher(self):
+        """The button is higher than the header's text with some fonts, Windows' too."""
+        ctx = make_panel_context(self)
+        heights = []
+
+        for actions in ((), (QAction("Refresh"),)):
+            panel = ListLikePanel(ctx)
+            panel.set_header_actions(actions)
+            frame = PanelFrame(panel, Surface.SIDEBAR)
+            frame.resize(300, 200)
+            frame.show()
+            self.addCleanup(frame.close)
+            qt_app().processEvents()
+            heights.append(frame.header.height())
+
+        self.assertEqual(heights[0], heights[1])
 
     def test_header_shows_title_and_panel_sits_below_it(self):
         frame = PanelFrame(self.panel, Surface.SIDEBAR)

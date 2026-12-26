@@ -19,6 +19,7 @@ the diff's green and red, which read as added and deleted.
 from __future__ import annotations
 
 import dataclasses
+import sys
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
@@ -183,7 +184,8 @@ class ThemeFonts:
     only to override that kind."""
 
     default_point_size: float = 10
-    mono_family: str = "monospace"
+    # Windows has no "monospace" alias; Consolas is part of it.
+    mono_family: str = "Consolas" if sys.platform == "win32" else "monospace"
     ui_point_size: float | None = None
     menu_point_size: float | None = None
     status_bar_point_size: float | None = None

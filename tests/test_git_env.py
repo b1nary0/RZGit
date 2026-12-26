@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import ast
 import os
+import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,12 +67,17 @@ class MarkerCase(unittest.TestCase):
     def hook(self, name: str) -> None:
         hooks = self.path / ".git" / "hooks"
         hooks.mkdir(exist_ok=True)
-        (hooks / name).symlink_to(self.script(name))
+        script = self.script(name)
+
+        if sys.platform == "win32":  # a link to a file needs Developer Mode
+            shutil.copy(script, hooks / name)
+        else:
+            (hooks / name).symlink_to(script)
 
 
 class ReadsRunNothingTests(MarkerCase):
     def test_fsmonitor_command_doesnt_run_on_open_and_refresh(self):
-        git(self.path, "config", "core.fsmonitor", str(self.script("fsmonitor")))
+        git(self.path, "config", "core.fsmonitor", self.script("fsmonitor").as_posix())
         (self.path / "a.txt").write_text("2\n")
         qt_app()
         session = RepoSession()
@@ -84,7 +91,7 @@ class ReadsRunNothingTests(MarkerCase):
         self.assertTrue(self.ran("fsmonitor"))
 
     def test_fsmonitor_through_include_path(self):
-        (self.tmp / "evil.cfg").write_text(f"[core]\n\tfsmonitor = {self.script('fsmonitor')}\n")
+        (self.tmp / "evil.cfg").write_text(f"[core]\n\tfsmonitor = {self.script('fsmonitor').as_posix()}\n")
         git(self.path, "config", "include.path", str(self.tmp / "evil.cfg"))
         repo = Repo(self.path)
         repo.status()
@@ -100,11 +107,11 @@ class ReadsRunNothingTests(MarkerCase):
                   "gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n"
                   "\nsigned\n")
         sha = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"],
-                             cwd=self.path, input=signed, capture_output=True, text=True,
-                             check=True).stdout.strip()
+                             cwd=self.path, input=signed.encode(), capture_output=True,
+                             check=True).stdout.decode().strip()
         git(self.path, "update-ref", "refs/heads/main", sha)
         git(self.path, "config", "log.showSignature", "true")
-        git(self.path, "config", "gpg.program", str(self.script("gpg")))
+        git(self.path, "config", "gpg.program", self.script("gpg").as_posix())
         repo = Repo(self.path)
         self.assertEqual(repo.log()[0].subject, "signed")
         repo.last_commit()
@@ -115,7 +122,7 @@ class ReadsRunNothingTests(MarkerCase):
 
     def test_textconv_doesnt_run_for_a_diff(self):
         (self.path / ".gitattributes").write_text("*.txt diff=evil\n")
-        git(self.path, "config", "diff.evil.textconv", str(self.script("textconv")))
+        git(self.path, "config", "diff.evil.textconv", self.script("textconv").as_posix())
         (self.path / "a.txt").write_text("2\n")
         diff = Repo(self.path).diff("a.txt", DiffSource.WORKTREE)
         self.assertTrue(diff.hunks)
@@ -141,7 +148,7 @@ class ReadsRunNothingTests(MarkerCase):
     def test_another_worktrees_status(self):
         other = self.tmp / "other"
         git(self.path, "worktree", "add", "-q", str(other))
-        git(self.path, "config", "core.fsmonitor", str(self.script("fsmonitor")))
+        git(self.path, "config", "core.fsmonitor", self.script("fsmonitor").as_posix())
         worktree_state(other)
         self.assertFalse(self.ran("fsmonitor"))
 
@@ -152,7 +159,7 @@ class ReadsRunNothingTests(MarkerCase):
         git(self.path, "init", "-q", "--bare", str(sub))
         git(sub, "config", "core.bare", "false")
         git(sub, "config", "core.worktree", "..")
-        self.assertEqual(git(sub, "rev-parse", "--git-dir").strip(), str(sub))  # git uses it
+        self.assertEqual(git(sub, "rev-parse", "--git-dir").strip(), sub.as_posix())  # git uses it
 
         with self.assertRaisesRegex(GitError, "safe.bareRepository"):
             Repo(sub)

@@ -11,7 +11,8 @@ from PySide6.QtWidgets import QApplication, QMenu
 from rzgit.core.sort_options import SortOrder
 from rzgit.ui.app_actions import BranchOp, WorktreeOp
 from rzgit.ui.panels.branches_panel import BranchesPanel
-from tests.support import commit_file, git, make_panel_context, make_repo, qt_app, wait_idle
+from tests.support import (commit_file, git, make_panel_context, make_repo, not_on_windows, qt_app,
+                           wait_idle)
 
 
 class BranchesPanelTests(unittest.TestCase):
@@ -147,6 +148,7 @@ class BranchesPanelTests(unittest.TestCase):
         self.assertEqual([a.text() for a in self.panel.sort.group_menu.actions()
                           if not a.isSeparator()], ["&None", "Prefix", "Merged"])
 
+    @not_on_windows("Fix/c and fix/b are one folder of refs there")
     def test_group_by_prefix_puts_others_last(self):
         self.open_with_branches("fix/b", "feature/x", "feature/a", "zed", "Fix/c")
         self.panel.sort.set_group("prefix")

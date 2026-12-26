@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Collection, Generator, Sequence
 from datetime import datetime
@@ -405,7 +406,13 @@ class Repo:
         left alone. ``stop`` kills it, and so does ``timeout`` (s). Raises GitError."""
         args = ("fetch", "--quiet", "--no-write-fetch-head", "--", remote, branch)
         env = network_env(args, self.fsmonitor)
-        env["SSH_ASKPASS_REQUIRE"] = "never"
+        env["GCM_INTERACTIVE"] = "never"  # Git Credential Manager (Git for Windows') asks in a window
+
+        if sys.platform == "win32":  # "never" would ask on the hidden console: name none there is
+            env["SSH_ASKPASS"], env["SSH_ASKPASS_REQUIRE"] = "rzgit-never-asks", "force"
+        else:
+            env["SSH_ASKPASS_REQUIRE"] = "never"
+
         proc = start(self.root, args, env=env, merge_stderr=True, new_session=True, stop=stop)
 
         try:

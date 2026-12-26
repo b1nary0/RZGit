@@ -1,20 +1,24 @@
 import dataclasses
 import os
-import shutil
+import pkgutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from rzgit.git import repo as repo_module
+from rzgit.git.git_env import network_env
+from rzgit.git.git_runner import StopHandle
 from rzgit.git.git_models import (Commit, DiffLine, DiffSource, FileStatus, HistoryOrder,
                                         LineKind, Ref)
 from rzgit.git.git_models import Outgoing, Remotes, Worktree, WorktreeState
 from rzgit.git.diff_parser import parse_diff
 from rzgit.git.repo import (GitError, Repo, canonical_path, list_worktrees, parse_worktree_status,
                             parse_worktrees, run_git, run_git_bytes, worktree_state)
-from tests.support import add_hook, clone_repo, commit_file, git, make_branched_repo, make_repo
+from tests.support import (POPEN, add_hook, clone_repo, commit_file, git, make_branched_repo,
+                           make_repo, remove_tree)
 
 
 class CanonicalPathTests(unittest.TestCase):
@@ -183,7 +187,7 @@ class RepoTests(unittest.TestCase):
     def test_deleted_folder_raises_git_error(self):
         commit_file(self.path, "a.txt", "1", "first")
         repo = Repo(self.path)
-        shutil.rmtree(self.path)
+        remove_tree(self.path)
 
         # Every call fails with GitError, never an OSError and never a
         # silent "detached"/"no commits" answer.
@@ -599,15 +603,15 @@ class RunGitTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(remove_tree, self.tmp)
         self.calls = []
-        real = subprocess.Popen
+        real = pkgutil.resolve_name(POPEN)
 
         def spy(*args, **kwargs):
             self.calls.append(kwargs)
             return real(*args, **kwargs)
 
-        patcher = mock.patch("rzgit.git.git_runner.subprocess.Popen", side_effect=spy)
+        patcher = mock.patch(POPEN, side_effect=spy)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -662,10 +666,22 @@ class StartEnvTests(unittest.TestCase):
             proc.communicate()
 
         (kwargs,) = self.starts
-        self.assertEqual(kwargs["env"]["SSH_ASKPASS_REQUIRE"], "prefer")  # network_env's
+        self.assertEqual(kwargs["env"]["SSH_ASKPASS_REQUIRE"], network_env()["SSH_ASKPASS_REQUIRE"])
         self.assertEqual(self.overrides(kwargs["env"])["safe.bareRepository"], "explicit")
         self.assertTrue(kwargs["merge_stderr"])
         self.assertTrue(kwargs["new_session"])
+
+    def test_a_quiet_fetch_never_asks(self):
+        with mock.patch.dict(os.environ, {"SSH_ASKPASS": "/usr/bin/ksshaskpass"}), \
+                self.assertRaises(GitError):
+            self.repo.fetch_quietly("nowhere", "main", stop=StopHandle(), timeout=30)
+
+        env = self.starts[0]["env"]
+        self.assertEqual(env["GCM_INTERACTIVE"], "never")
+        # ssh asks on a terminal without one: on Windows it is sent to an askpass that isn't.
+        self.assertEqual((env["SSH_ASKPASS"], env["SSH_ASKPASS_REQUIRE"]),
+                         ("rzgit-never-asks", "force") if sys.platform == "win32"
+                         else ("/usr/bin/ksshaskpass", "never"))
 
 
 class RepoCommandTests(unittest.TestCase):
@@ -1038,7 +1054,7 @@ class WorktreeCommandTests(unittest.TestCase):
 
     def test_remove_a_missing_worktree_drops_its_record(self):
         self.repo.worktree_add(self.tmp / "side", "side")
-        shutil.rmtree(self.tmp / "side")
+        remove_tree(self.tmp / "side")
         self.repo.worktree_remove(self.tmp / "side")
         self.assertEqual(set(self.listed()), {str(self.main)})
 
@@ -1046,8 +1062,8 @@ class WorktreeCommandTests(unittest.TestCase):
         self.repo.worktree_add(self.tmp / "side", "side")
         self.repo.worktree_add(self.tmp / "kept", "kept", "main")
         git(self.main, "worktree", "lock", str(self.tmp / "kept"))
-        shutil.rmtree(self.tmp / "side")
-        shutil.rmtree(self.tmp / "kept")
+        remove_tree(self.tmp / "side")
+        remove_tree(self.tmp / "kept")
         self.repo.worktree_prune()
         self.assertEqual(set(self.listed()), {str(self.main), str(self.tmp / "kept")})
 

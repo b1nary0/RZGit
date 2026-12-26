@@ -70,7 +70,7 @@ def package_imports(root: Path = SRC) -> dict[str, set[str]]:
             parts.pop()
 
         module = ".".join(parts)
-        result[module] = module_imports(path.read_text(), module, is_package)
+        result[module] = module_imports(path.read_text(encoding="utf-8"), module, is_package)
 
     return result
 
@@ -332,7 +332,7 @@ class ColourRuleTests(unittest.TestCase):
             str(path.relative_to(SRC)): colours
             for path in sorted(SRC.rglob("*.py"))
             if theme not in path.parents
-            and (colours := hard_coded_colours(path.read_text()))
+            and (colours := hard_coded_colours(path.read_text(encoding="utf-8")))
         }
         self.assertEqual(offenders, {})
 
@@ -374,7 +374,7 @@ class MenuRuleTests(unittest.TestCase):
         offenders = {
             str(path.relative_to(SRC)): calls
             for path in sorted(SRC.rglob("*.py"))
-            if path != SHOW_MENU and (calls := menus_shown(path.read_text()))
+            if path != SHOW_MENU and (calls := menus_shown(path.read_text(encoding="utf-8")))
         }
         self.assertEqual(offenders, {})
 
@@ -406,7 +406,7 @@ def private_reads(source: str) -> list[str]:
 
 class PublicReadsRuleTests(unittest.TestCase):
     def test_the_screenshot_script_uses_only_public_reads(self):
-        self.assertEqual(private_reads(SCREENSHOTS.read_text()), [])
+        self.assertEqual(private_reads(SCREENSHOTS.read_text(encoding="utf-8")), [])
 
     def test_the_rule_fires(self):
         self.assertEqual(private_reads("tree = files._list._tree"),
@@ -441,7 +441,7 @@ class WorkerRuleTests(unittest.TestCase):
         offenders = {
             str(path.relative_to(SRC)): made
             for path in sorted(SRC.rglob("*.py"))
-            if path != BACKGROUND_WORKER and (made := threads_made(path.read_text()))
+            if path != BACKGROUND_WORKER and (made := threads_made(path.read_text(encoding="utf-8")))
         }
         self.assertEqual(offenders, {})
 
@@ -497,7 +497,7 @@ class GitRunnerRuleTests(unittest.TestCase):
         offenders = {
             str(path.relative_to(SRC)): signalled
             for path in sorted(SRC.rglob("*.py"))
-            if path != GIT_RUNNER and (signalled := processes_signalled(path.read_text()))
+            if path != GIT_RUNNER and (signalled := processes_signalled(path.read_text(encoding="utf-8")))
         }
         self.assertEqual(offenders, {})
 
@@ -510,7 +510,7 @@ class GitRunnerRuleTests(unittest.TestCase):
         offenders = {
             str(path.relative_to(SRC)): started
             for path in sorted(SRC.rglob("*.py"))
-            if path != GIT_RUNNER and (started := processes_started(path.read_text()))
+            if path != GIT_RUNNER and (started := processes_started(path.read_text(encoding="utf-8")))
         }
         self.assertEqual(offenders, {})
 
@@ -579,7 +579,7 @@ class SignalNameTests(unittest.TestCase):
         offenders = {
             str(path.relative_to(SRC)): bad
             for path in sorted(SRC.rglob("*.py"))
-            if (bad := badly_named_signals(path.read_text()))
+            if (bad := badly_named_signals(path.read_text(encoding="utf-8")))
         }
         self.assertEqual(offenders, {})
 
@@ -648,9 +648,9 @@ def module_state(source: str) -> list[str]:
 class ModuleStateTests(unittest.TestCase):
     def test_module_state_is_only_the_allowed(self):
         found = {
-            f"{path.relative_to(SRC)}:{line.split(': ')[1]}"
+            f"{path.relative_to(SRC).as_posix()}:{line.split(': ')[1]}"
             for path in sorted(SRC.rglob("*.py"))
-            for line in module_state(path.read_text())
+            for line in module_state(path.read_text(encoding="utf-8"))
         }
         self.assertEqual(found, set(MODULE_STATE))
 
@@ -725,9 +725,9 @@ def optional_collaborators(source: str) -> list[str]:
 class RequiredCollaboratorTests(unittest.TestCase):
     def test_the_app_s_objects_are_required(self):
         found = {
-            f"{path.relative_to(SRC)}:{item}"
+            f"{path.relative_to(SRC).as_posix()}:{item}"
             for path in sorted(SRC.rglob("*.py"))
-            for item in optional_collaborators(path.read_text())
+            for item in optional_collaborators(path.read_text(encoding="utf-8"))
         }
         self.assertEqual(found, set(OPTIONAL_COLLABORATORS))
 
@@ -765,8 +765,8 @@ def names_used(source: str, names: set[str]) -> list[str]:
 
 
 def _users(names: set[str]) -> set[str]:
-    return {str(path.relative_to(SRC)) for path in sorted(SRC.rglob("*.py"))
-            if names_used(path.read_text(), names)}
+    return {path.relative_to(SRC).as_posix() for path in sorted(SRC.rglob("*.py"))
+            if names_used(path.read_text(encoding="utf-8"), names)}
 
 
 class OwnerRuleTests(unittest.TestCase):
@@ -814,7 +814,7 @@ class PackageTests(unittest.TestCase):
         offenders = {
             str(path.relative_to(SRC)): bad
             for path in sorted(SRC.rglob("__init__.py"))
-            if (bad := package_init_problems(path.read_text(), top=path.parent == SRC))
+            if (bad := package_init_problems(path.read_text(encoding="utf-8"), top=path.parent == SRC))
         }
         self.assertEqual(offenders, {})
 
@@ -855,8 +855,8 @@ def registered_panels(source: str) -> set[str]:
 
 class RegistryTests(unittest.TestCase):
     def test_every_panel_is_registered(self):
-        defined = set().union(*(panel_classes(p.read_text()) for p in PANELS.glob("*.py")))
-        registered = registered_panels((PANELS / "panel_registry.py").read_text())
+        defined = set().union(*(panel_classes(p.read_text(encoding="utf-8")) for p in PANELS.glob("*.py")))
+        registered = registered_panels((PANELS / "panel_registry.py").read_text(encoding="utf-8"))
         self.assertEqual(defined, registered)
         self.assertGreater(len(defined), 10)  # the walk found them
 
@@ -879,13 +879,13 @@ def missing_sections(text: str, doc: str) -> list[str]:
 
 class CitationTests(unittest.TestCase):
     def test_every_cited_section_exists(self):
-        doc = DOC.read_text()
+        doc = DOC.read_text(encoding="utf-8")
         offenders = {
             str(path.relative_to(ROOT)): missing
             for root in (SRC, ROOT / "tests", ROOT / "docs")
             for path in sorted(root.rglob("*"))
             if path.suffix in (".py", ".md") and path != DOC
-            and (missing := missing_sections(path.read_text(), doc))
+            and (missing := missing_sections(path.read_text(encoding="utf-8"), doc))
         }
         self.assertEqual(offenders, {})
         self.assertIn("4.1", _HEADING.findall(doc))  # the headings are read

@@ -7,7 +7,7 @@ from unittest import mock
 
 from rzgit.core.app_settings import AppSettings
 from rzgit.core.file_saver import FileSaver
-from tests.support import SignalRecorder, memory_settings
+from tests.support import SignalRecorder, memory_settings, not_on_windows
 
 
 class FileSaverTests(unittest.TestCase):
@@ -30,6 +30,7 @@ class FileSaverTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"\x00\xff")
         self.assertEqual(self.leftovers(self.dir), [])
 
+    @not_on_windows("it has no such modes")
     def test_an_existing_file_keeps_its_permissions_a_new_one_gets_the_usual(self):
         old = self.dir / "old.txt"
         old.write_text("x")

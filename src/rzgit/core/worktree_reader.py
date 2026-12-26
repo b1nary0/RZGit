@@ -35,7 +35,7 @@ changes their staged files), and only the upstream counts of the others, from on
 **Not live:** unstaged edits change no git dir, and neither does a folder deleted
 outside git; both show on the next activation. After a worktree command,
 WorktreeDialogs calls ``refresh()``, so this window's list follows even without
-inotify. A job that raises reports it as the listing's error and still ends.
+a folder watcher. A job that raises reports it as the listing's error and still ends.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from rzgit.core.background_worker import BackgroundWorker, error_text
-from rzgit.core.inotify_watcher import InotifyEvent, InotifyWatcher
+from rzgit.core.folder_watcher import FolderEvent, make_folder_watcher
 from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import Branch, FileStatus, Worktree, WorktreeState
@@ -135,9 +135,9 @@ class WorktreeReader(QObject):
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._flush)
-        self._inotify = InotifyWatcher(self)
-        self._inotify.events_read.connect(self._on_events)
-        self._inotify.overflowed.connect(self.refresh)
+        self._folder_watcher = make_folder_watcher(self)
+        self._folder_watcher.events_read.connect(self._on_events)
+        self._folder_watcher.overflowed.connect(self.refresh)
         session.repo_changed.connect(self._on_repo_changed)
         session.job_applied.connect(self._on_job_applied)
         self._set_repo(session.repo)
@@ -167,7 +167,7 @@ class WorktreeReader(QObject):
 
     @property
     def watched(self) -> set[str]:
-        return self._inotify.folders
+        return self._folder_watcher.folders
 
     # ---- requests ------------------------------------------------------------
 
@@ -204,7 +204,7 @@ class WorktreeReader(QObject):
         self._users = 0
         self._pending = False
         self._timer.stop()
-        self._inotify.close()
+        self._folder_watcher.close()
         self._worker.shutdown()
 
     def _on_repo_changed(self, repo: Repo | None) -> None:
@@ -228,7 +228,7 @@ class WorktreeReader(QObject):
         self._pending, self._pending_paths, self._pending_upstreams = False, set(), False
         self._timer.stop()
         self._changed, self._changed_upstreams = set(), False
-        self._inotify.clear()
+        self._folder_watcher.clear()
         self._worktrees, self._states, self._admin, self._error = (), {}, {}, None
         self._tracked = None
 
@@ -332,13 +332,13 @@ class WorktreeReader(QObject):
     def _watch(self, folders: tuple[str, ...]) -> None:
         wanted = set(folders)
 
-        for folder in self._inotify.folders - wanted:
-            self._inotify.remove(folder)
+        for folder in self._folder_watcher.folders - wanted:
+            self._folder_watcher.remove(folder)
 
         for folder in wanted:
-            self._inotify.add(folder)
+            self._folder_watcher.add(folder)
 
-    def affected(self, event: InotifyEvent) -> tuple[set[str] | None, bool]:
+    def affected(self, event: FolderEvent) -> tuple[set[str] | None, bool]:
         """What ``event`` may change: the worktrees whose status to read (a set of
         paths, or ALL), and whether the others' upstream counts may have changed."""
         folder, name = event.folder, event.name
@@ -375,7 +375,7 @@ class WorktreeReader(QObject):
                  and ref in (f"refs/heads/{w.branch}", *_folders_above(f"refs/heads/{w.branch}"))}
         return on_it, True
 
-    def _on_events(self, events: tuple[InotifyEvent, ...]) -> None:
+    def _on_events(self, events: tuple[FolderEvent, ...]) -> None:
         for event in events:
             paths, upstreams = self.affected(event)
             self._changed_upstreams |= upstreams

@@ -1,5 +1,4 @@
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -19,7 +18,7 @@ from rzgit.git.git_models import Commit, DiffSource, FileStatus, HistoryOrder, R
 from rzgit.git import repo as repo_module
 from rzgit.git.repo import GitError, Repo, list_worktrees
 from tests.support import (SignalRecorder, commit_file, git, make_branched_repo, make_repo, qt_app,
-                           wait_idle)
+                           remove_tree, wait_idle)
 
 DATA_SIGNALS = ("head_changed", "head_sha_changed", "branches_changed", "refs_changed",
                 "history_changed", "status_changed",
@@ -253,7 +252,7 @@ class RepoSessionTests(unittest.TestCase):
     def test_refresh_error_reports_once_and_keeps_values(self):
         self.open_and_clear()
         before = (self.session.head, self.session.branches, self.session.history)
-        shutil.rmtree(self.path)
+        remove_tree(self.path)
         self.session.refresh()
         wait_idle(self.session)
         self.assertEqual(self.rec.names(), ["error_occurred"])
@@ -2003,7 +2002,7 @@ class RepoSessionWorktreeTests(unittest.TestCase):
         wait_idle(self.session)
         self.assertEqual(self.finished.args(), [(refused, False), (forced, True)])
         self.assertFalse((self.tmp / "a").exists())
-        shutil.rmtree(self.tmp / "b")
+        remove_tree(self.tmp / "b")
         pruned = self.session.prune_worktrees()
         wait_idle(self.session)
         self.assertEqual(self.finished.args()[-1], (pruned, True))

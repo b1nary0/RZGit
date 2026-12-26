@@ -4,7 +4,7 @@ terminal, and starting it in a worktree's folder. It runs no git."""
 from __future__ import annotations
 
 import os
-import shutil
+import sys
 from collections.abc import Callable, Mapping
 
 from PySide6.QtCore import QObject
@@ -13,10 +13,15 @@ from PySide6.QtWidgets import (
 )
 
 from rzgit.core.preferences import Preferences, Setting, declare
+from rzgit.git.program_path import find_program
 from rzgit.ui.detached_launcher import DetachedLauncher, found_command
 from rzgit.ui.widgets.message_box import Prompts
 
-TERMINALS = ("konsole", "gnome-terminal", "xfce4-terminal", "x-terminal-emulator")
+if sys.platform == "win32":  # Windows Terminal, PowerShell 7, Windows PowerShell, cmd
+    TERMINALS = ("wt", "pwsh", "powershell", "cmd")
+else:
+    TERMINALS = ("konsole", "gnome-terminal", "xfce4-terminal", "x-terminal-emulator")
+
 
 # The Tools page of the Settings window (spec §8.2).
 TERMINAL_COMMAND = declare(Setting(
@@ -26,7 +31,7 @@ TERMINAL_COMMAND = declare(Setting(
 
 
 def find_terminal(env: Mapping[str, str] | None = None,
-                  which: Callable[[str], str | None] = shutil.which,
+                  which: Callable[[str], str | None] = find_program,
                   command: str = "") -> list[str] | None:
     """The command line of a terminal to start: ``command`` (the setting), else
     ``$TERMINAL``, each split as a shell would and used if its program is found;
@@ -43,6 +48,17 @@ def find_terminal(env: Mapping[str, str] | None = None,
 
     return None
 
+
+def windows_argv(argv: list[str]) -> list[str]:
+    """How Windows starts the terminal ``argv`` in the folder it is started in. Windows
+    Terminal on its own opens its profile's folder; a console program gets its window from
+    ``start`` (RZGit has no console to give it)."""
+    if os.path.basename(argv[0]).lower() in ("wt", "wt.exe"):
+        return [*argv, "-d", "."] if len(argv) == 1 else argv
+
+    # Its whole path: "start" would look in the folder first, which may be a repository.
+    program = find_program(argv[0]) or argv[0]
+    return ["cmd.exe", "/d", "/c", "start", "", program, *argv[1:]]
 
 
 class TerminalLauncher(DetachedLauncher):
@@ -65,6 +81,6 @@ class TerminalLauncher(DetachedLauncher):
                                "or install one of " + ", ".join(TERMINALS) + ".", warn=True)
             return
 
-        if not self.start_detached(argv, path):
+        if not self.start_detached(windows_argv(argv) if sys.platform == "win32" else argv, path):
             self._prompts.tell(parent, "Open Terminal", f"Couldn't start {argv[0]} in {path}.",
                                warn=True)

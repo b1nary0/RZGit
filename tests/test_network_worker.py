@@ -2,6 +2,8 @@
 
 import os
 import stat
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -19,13 +21,17 @@ from rzgit.core.network_worker import (
 )
 from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_env import network_env
-from tests.support import (SignalRecorder, clone_repo, commit_file, git, make_repo, qt_app, wait_idle,
-                           wait_network, wait_until)
+from tests.support import (SignalRecorder, clone_repo, commit_file, git, make_repo, not_on_windows,
+                           qt_app, wait_idle, wait_network, wait_until)
 
 NETWORK_SIGNALS = ("network_changed", "network_progress_changed", "error_occurred")
 
 
 def gone(pid: int) -> bool:
+    if sys.platform == "win32":
+        listed = subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/nh"], capture_output=True)
+        return str(pid).encode() not in listed.stdout
+
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -105,7 +111,8 @@ class NetworkEnvTests(unittest.TestCase):
             env = network_env()
 
         self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
-        self.assertEqual(env["SSH_ASKPASS_REQUIRE"], "prefer")
+        # On Windows ssh would wait for ever on a console no one sees.
+        self.assertEqual(env["SSH_ASKPASS_REQUIRE"], "force" if sys.platform == "win32" else "prefer")
 
     def test_the_users_askpass_choice_is_kept(self):
         with mock.patch.dict(os.environ, {"SSH_ASKPASS": "/x", "SSH_ASKPASS_REQUIRE": "never"}):
@@ -114,7 +121,8 @@ class NetworkEnvTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("SSH_ASKPASS", None)
             os.environ.pop("SSH_ASKPASS_REQUIRE", None)
-            self.assertNotIn("SSH_ASKPASS_REQUIRE", network_env())
+            self.assertEqual(network_env().get("SSH_ASKPASS_REQUIRE"),
+                             "force" if sys.platform == "win32" else None)
 
 
 class FetchTests(unittest.TestCase):
@@ -153,7 +161,7 @@ class FetchTests(unittest.TestCase):
         script.write_text(f"#!/bin/sh\n{body}\n")
         script.chmod(script.stat().st_mode | stat.S_IEXEC)
         git(self.path, "remote", "set-url", "origin", "ssh://example.invalid/x.git")
-        patcher = mock.patch.dict(os.environ, {"GIT_SSH_COMMAND": str(script)})
+        patcher = mock.patch.dict(os.environ, {"GIT_SSH_COMMAND": script.as_posix()})
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -221,7 +229,9 @@ class FetchTests(unittest.TestCase):
     def test_cancel_kills_the_process_group_without_an_error(self):
         # (git passes ssh's own output on only when ssh ends: progress comes from git.)
         pid_file = self.tmp / "ssh.pid"
-        self.fake_ssh(f"echo $$ > {pid_file}.new\nmv {pid_file}.new {pid_file}\nexec sleep 30")
+        name = pid_file.as_posix()
+        pid = "$(cat /proc/$$/winpid)" if sys.platform == "win32" else "$$"  # sh's own ids there
+        self.fake_ssh(f"echo {pid} > {name}.new\nmv {name}.new {name}\nexec sleep 30")
         self.open()
         command = self.session.fetch()
         wait_until(pid_file.exists)
@@ -261,6 +271,7 @@ class FetchTests(unittest.TestCase):
         wait_network(self.session, timeout=5)
         self.assertEqual(self.rec.values("error_occurred"), [])
 
+    @not_on_windows("it has no sessions; test_git_runner checks its console")
     def test_git_runs_without_a_terminal(self):
         sid_file = self.tmp / "ssh.sid"
         self.fake_ssh(f"ps -o sid= -p $$ > {sid_file}\nexit 1")

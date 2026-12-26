@@ -1,6 +1,6 @@
 # RZGit
 
-A PySide6 git client for Linux. See `README.md` for setup, running and tests.
+A PySide6 git client for Linux and Windows. See `README.md` for setup, running and tests.
 
 - **Architecture:** follow `docs/ARCHITECTURE.md` (layering, the Panel contract, layout,
   AppTheme, naming). Change that document first when a design decision changes.

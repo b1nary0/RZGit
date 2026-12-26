@@ -355,7 +355,7 @@ class TrustDialogTest(unittest.TestCase):
 
     def test_another_owner_is_named(self):
         question, details = TrustDialog.text(TrustRequest(Path("/x/proj"), (), other_owner=True))
-        self.assertTrue(question.startswith("The folder /x/proj belongs to another user."))
+        self.assertTrue(question.startswith(f"The folder {Path('/x/proj')} belongs to another user."))
         self.assertEqual(details, "")
 
     def test_a_long_list_is_cut(self):

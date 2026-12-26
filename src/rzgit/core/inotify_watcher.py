@@ -38,8 +38,9 @@ IN_ONLYDIR = 0x01000000
 IN_DONT_FOLLOW = 0x02000000
 IN_EXCL_UNLINK = 0x04000000
 IN_ISDIR = 0x40000000
-_IN_NONBLOCK = os.O_NONBLOCK
-_IN_CLOEXEC = os.O_CLOEXEC
+# O_NONBLOCK and O_CLOEXEC, which Windows' ``os`` lacks (this module still loads there).
+_IN_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+_IN_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
 
 _MASK = (IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO
          | IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF
@@ -67,6 +68,9 @@ class InotifyEvent:
 
 
 def _libc() -> ctypes.CDLL | None:
+    if os.name != "posix":  # Windows has no process-wide library to load
+        return None
+
     try:
         libc = ctypes.CDLL(None, use_errno=True)
     except OSError:
@@ -113,6 +117,11 @@ class InotifyWatcher(QObject):
     @property
     def available(self) -> bool:
         return self._fd >= 0
+
+    @property
+    def out_of_watches(self) -> bool:
+        """The last ``add`` failed because the system has no watches left."""
+        return self.last_error == errno.ENOSPC
 
     @property
     def folders(self) -> set[str]:

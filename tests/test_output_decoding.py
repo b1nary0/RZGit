@@ -24,8 +24,8 @@ from rzgit.git.repo import Repo, display_text
 from rzgit.ui.app_actions import BranchOp
 from rzgit.ui.panels.branches_panel import BranchesPanel
 from rzgit.ui.panels.files_panel import FilesPanel
-from tests.support import (SignalRecorder, commit_file, git, make_panel_context, make_repo, qt_app,
-                           wait_idle, wait_until)
+from tests.support import (SignalRecorder, commit_file, git, make_panel_context, make_repo,
+                           not_on_windows, qt_app, wait_idle, wait_until)
 
 FILE = "caf\udce9.txt"  # b"caf\xe9.txt"
 BRANCH = "f\udce9ture"
@@ -49,6 +49,7 @@ def commit_as(repo: Path, message: str) -> None:
     git(repo, "update-ref", "HEAD", sha)
 
 
+@not_on_windows("a file's name is Unicode there")
 class LatinRepoCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -139,8 +140,8 @@ class SessionTests(LatinRepoCase):
         watcher = RepoWatcher(session, delay_ms=30, max_delay_ms=300, max_folders=10_000)
         self.addCleanup(watcher.shutdown)
 
-        if not watcher._inotify.available:
-            self.skipTest("inotify unavailable")
+        if not watcher._folder_watcher.available:
+            self.skipTest("no folder watcher")
 
         session.open(self.path)
         wait_idle(session)

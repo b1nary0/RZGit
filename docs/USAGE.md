@@ -1,7 +1,7 @@
 # Using RZGit
 
-This guide explains how to use RZGit, a git client for Linux. Each section describes one
-part of the app, gives a short summary of how it works, and then says how to use it: the
+This guide explains how to use RZGit, a git client for Linux and Windows. Each section
+describes one part of the app, gives a short summary of how it works, and then says how to use it: the
 menu entry, the button, the click or the keyboard shortcut. A table of every keyboard
 shortcut is at the end.
 
@@ -368,7 +368,7 @@ of the selected files is there, the entry is greyed out, and its tooltip says wh
 **Discarding.** **Repository → Discard Changes…** (Ctrl+Backspace) throws away the unstaged
 changes of the selected files. It lists the files and asks you to confirm first, because
 this can't be undone. Staged changes are kept, and new files that git doesn't track are
-moved to the trash rather than deleted.
+moved to the trash (the Recycle Bin on Windows) rather than deleted.
 
 ![The Repository menu](screenshots/menu-repository.png)
 
@@ -714,7 +714,8 @@ worktree, a locked worktree, and the worktree of the window you are in can't be 
 
 **Open Terminal** starts the terminal named in the *Terminal command* setting. When that
 is empty, it uses `$TERMINAL`, and then the first of `konsole`, `gnome-terminal`,
-`xfce4-terminal` and `x-terminal-emulator` that is installed.
+`xfce4-terminal` and `x-terminal-emulator` that is installed. On Windows these are Windows
+Terminal (`wt`), PowerShell (`pwsh`, then `powershell`) and `cmd`.
 
 ## Fetch, Pull and Push
 

@@ -4,6 +4,7 @@
 // JSON line, {"cmd": "definition", "symbol", "file", "line", "col"}, and gets one
 // back, {"ok", "message"}. socketPath must match RZGit's
 // core/vscode_socket.py (tests/test_vscode_extension.py runs both).
+// On Windows that path is a file naming the window's pipe, whose name is random.
 // Plain JavaScript: no build step, no dependencies. `vscode` is only required in
 // activate(), so the rest runs under plain Node for the tests.
 'use strict';
@@ -23,7 +24,12 @@ const MAX_REQUEST = 64 * 1024;
 const RETRY_MS = 5000; // a language server that is starting finds nothing yet
 const STEP_MS = 500;
 
+const WINDOWS = process.platform === 'win32';
+
 function socketFolder(env = process.env) {
+  if (WINDOWS) {
+    return path.join(env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'rzgit');
+  }
   if (env.XDG_RUNTIME_DIR) {
     return path.join(env.XDG_RUNTIME_DIR, 'rzgit');
   }
@@ -43,15 +49,17 @@ function unsafeFolder(folder) {
   if (!info.isDirectory()) {
     return `${folder} isn't a folder`;
   }
-  if (info.uid !== process.getuid()) {
+  if (!WINDOWS && info.uid !== process.getuid()) {
     return `${folder} belongs to another user`;
   }
   return null;
 }
 
 function socketPath(target, env = process.env) {
-  const digest = crypto.createHash('sha256').update(target, 'utf8').digest('hex');
-  return path.join(socketFolder(env), `vscode-${digest.slice(0, 16)}.sock`);
+  // VS Code and git write a Windows drive's letter differently.
+  const name = WINDOWS ? target.toLowerCase() : target;
+  const digest = crypto.createHash('sha256').update(name, 'utf8').digest('hex');
+  return path.join(socketFolder(env), `vscode-${digest.slice(0, 16)}.${WINDOWS ? 'pipe' : 'sock'}`);
 }
 
 // The path RZGit names the window by: its workspace file, else its first folder.
@@ -320,6 +328,30 @@ function serve(handle, target, env = process.env) {
     });
   });
   server.on('error', () => {});
+  if (WINDOWS) {
+    const pipe = `\\\\.\\pipe\\rzgit-vscode-${crypto.randomBytes(16).toString('hex')}`;
+    server.listen(pipe, () => {
+      try {
+        fs.writeFileSync(file, pipe);
+      } catch (error) {
+        console.warn(`RZGit: not listening: ${error.message}`);
+      }
+    });
+    return {
+      file,
+      server,
+      dispose() {
+        server.close();
+        try {
+          if (fs.readFileSync(file, 'utf8') === pipe) { // not another window's by now
+            fs.unlinkSync(file);
+          }
+        } catch (_error) {
+          // gone already
+        }
+      },
+    };
+  }
   server.listen(file, () => {
     try {
       fs.chmodSync(file, 0o600);

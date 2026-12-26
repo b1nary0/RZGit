@@ -1,4 +1,4 @@
-"""Typed access to the app's saved settings (spec §6.3).
+r"""Typed access to the app's saved settings (spec §6.3).
 
 The only code that touches QSettings. Values are plain Python types; the
 layout is stored as a JSON string so its format is ours, not a QVariant tree.
@@ -8,11 +8,13 @@ customisation, the last and the recent repositories, window geometry). State a f
 explicitly preserves as its own result, such as the commit drafts, is in files of its own.
 One AppSettings is shared by every window; panels don't get it, only small objects
 that hold their part (``ColumnPrefs``, ``SortPrefs``, ``CommitDrafts``, ``FileSaver``).
-QSettings is ``~/.config/RZGit/RZGit.conf`` (app.py names organisation and app).
+QSettings is ``~/.config/RZGit/RZGit.conf`` (app.py names organisation and app); on
+Windows ``%APPDATA%\RZGit\RZGit.ini``, a file as elsewhere, not the registry.
 
 **Only the user reads it** (RZG-126): it holds repository paths and tool commands.
 The folder is made ``0700`` and the file ``0600`` before QSettings first writes it;
-QSettings keeps a file's mode when it saves.
+QSettings keeps a file's mode when it saves. Windows has no such modes: there the user's
+``%APPDATA%`` is already closed to other users.
 """
 
 from __future__ import annotations
@@ -20,10 +22,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 from typing import Any, TypeVar
 
-from PySide6.QtCore import QByteArray, QSettings
+from PySide6.QtCore import QByteArray, QCoreApplication, QSettings
 
 from rzgit.git.repo import canonical_path
 
@@ -54,9 +57,15 @@ _PREFS = "prefs/"  # the Settings window's settings, by key (spec §8.2)
 class AppSettings:
     def __init__(self, path: str | Path | None = None):
         """``path``: an INI file to use instead of the user's settings (tests)."""
-        self._settings = (
-            QSettings(str(path), QSettings.Format.IniFormat) if path is not None else QSettings()
-        )
+        if path is not None:
+            self._settings = QSettings(str(path), QSettings.Format.IniFormat)
+        elif sys.platform == "win32":
+            self._settings = QSettings(
+                QSettings.Format.IniFormat, QSettings.Scope.UserScope,
+                QCoreApplication.organizationName(), QCoreApplication.applicationName())
+        else:
+            self._settings = QSettings()
+
         _keep_private(Path(self._settings.fileName()))
 
     @property

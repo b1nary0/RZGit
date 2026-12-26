@@ -1,13 +1,14 @@
 import stat
+import sys
 import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray
+from PySide6.QtCore import QByteArray, QCoreApplication, QSettings
 
 from rzgit.core.app_settings import AppSettings
-from tests.support import qt_app
+from tests.support import not_on_windows, qt_app
 
 
 class AppSettingsTests(unittest.TestCase):
@@ -49,6 +50,7 @@ class AppSettingsTests(unittest.TestCase):
 
         remove.assert_not_called()
 
+    @not_on_windows("it has no such modes")
     def test_only_the_user_reads_a_new_settings_file(self):
         path = Path(self._tmp.name) / "new" / "settings.ini"
         settings = AppSettings(path)
@@ -58,6 +60,7 @@ class AppSettingsTests(unittest.TestCase):
         self.assertEqual(self.mode(path), 0o600)
         self.assertEqual(AppSettings(path).last_repo, str(Path("/repos/one").resolve()))
 
+    @not_on_windows("it has no such modes")
     def test_an_existing_settings_file_is_made_private(self):
         folder = Path(self._tmp.name) / "old"
         folder.mkdir(mode=0o755)
@@ -67,6 +70,24 @@ class AppSettingsTests(unittest.TestCase):
         settings = AppSettings(path)
         self.assertEqual((self.mode(folder), self.mode(path)), (0o700, 0o600))
         self.assertEqual(settings._settings.value("recent/kept"), "1")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_on_windows_the_users_settings_are_a_file_not_the_registry(self):
+        fmt, scope = QSettings.Format.IniFormat, QSettings.Scope.UserScope
+        real = Path(QSettings(fmt, scope, "RZGit", "RZGit").fileName()).parents[1]
+        QSettings.setPath(fmt, scope, self._tmp.name)
+        self.addCleanup(QSettings.setPath, fmt, scope, str(real))
+        app = QCoreApplication.instance()
+
+        for get, set_ in ((app.organizationName, app.setOrganizationName),
+                          (app.applicationName, app.setApplicationName)):
+            self.addCleanup(set_, get())
+            set_("RZGit")
+
+        settings = AppSettings()
+        settings.last_repo = "/repos/one"
+        settings.sync()
+        self.assertTrue((Path(self._tmp.name) / "RZGit" / "RZGit.ini").is_file())
 
     def test_settings_that_cant_be_made_private_still_open(self):
         folder = Path(self._tmp.name) / "a-file"
@@ -88,7 +109,7 @@ class AppSettingsTests(unittest.TestCase):
         self.settings.layout = layout
         self.settings.window_geometry = QByteArray(b"\x01\x02geometry")
         again = self.reopen()
-        self.assertEqual(again.last_repo, "/repos/one")
+        self.assertEqual(again.last_repo, str(Path("/repos/one").resolve()))
         self.assertEqual(again.layout, layout)
         self.assertEqual(bytes(again.window_geometry), b"\x01\x02geometry")
         self.assertTrue(self.path.exists())  # really the given file

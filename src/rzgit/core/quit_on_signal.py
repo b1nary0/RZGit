@@ -12,10 +12,16 @@ from __future__ import annotations
 
 import signal
 import socket
+import sys
 
 from PySide6.QtCore import QCoreApplication, QObject, QSocketNotifier, QThread, Signal
 
-SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+# Windows has no SIGHUP; Ctrl+Break in the console RZGit was started from is a SIGBREAK. A
+# logout there comes to Qt as a window message, and Qt quits the app.
+if sys.platform == "win32":
+    SIGNALS = (signal.SIGTERM, signal.SIGBREAK)
+else:
+    SIGNALS = (signal.SIGTERM, signal.SIGHUP)
 
 
 class QuitOnSignal(QObject):

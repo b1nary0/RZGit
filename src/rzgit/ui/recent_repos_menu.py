@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -76,4 +77,4 @@ def home_relative(path: Path) -> str:
     except ValueError:
         return str(path)
 
-    return "~" if rest == Path(".") else f"~/{rest}"
+    return "~" if rest == Path(".") else os.path.join("~", rest)

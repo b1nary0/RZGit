@@ -24,7 +24,8 @@ holds it; a rule with no test says so.
 
 **Non-goals for now**
 - Loading themes from files. The theme model would make it easy.
-- Platforms other than Linux (inotify, the trash, the desktop file).
+- Platforms other than Linux and Windows. What differs between the two is behind
+  `sys.platform == "win32"`, in the module that owns it (§11).
 - Translations. No i18n is planned; §11 says where text may be written until it is.
 
 ## 2. Layering
@@ -100,7 +101,8 @@ src/rzgit/
     assets/       package data: the VS Code extension, the icon, logo and splash images
 tests/            one test_<module>.py per module; support.py builds temp repositories
 docs/             this rulebook, USAGE.md and its screenshots, benchmark.py (§9)
-packaging/linux/  the desktop entry and its installer
+packaging/        linux/: the desktop entry and its installer; windows/: the Start menu
+                  shortcut's
 ```
 
 Each module's docstring says what it holds; this tree stops at folders.
@@ -208,11 +210,18 @@ on the main thread only (`core/gc_on_main_thread.py` says why).
   module calls `subprocess` or `os.system`/`exec`/`spawn`. Every stop from another thread
   goes through its `StopHandle` (RZG-174): a git started in a session of its own (a network
   command) gets SIGTERM for its whole process group, so it cleans up and its helpers end;
-  any other git is killed alone. No other module calls `os.kill`/`killpg`.
+  any other git is killed alone. On Windows each git is in a job object of its own
+  (`git/process_job.py`) and a stop kills all of it: no signal reaches a program without a
+  console, so a stopped command may leave a lock file. No other module calls
+  `os.kill`/`killpg`.
   `test_architecture.py` (`GitRunnerRuleTests`). stdin is closed unless a command passes
   input.
+- **A program is found on the PATH** (`git/program_path.py`), never in the current folder,
+  where Windows looks first: that may be a repository holding a `git.exe`.
+  `test_program_path.py`.
 - **No prompt can hang:** no editor, no terminal prompt (`GIT_TERMINAL_PROMPT=0`); a
-  network command may use a desktop askpass. `test_network_worker.py`.
+  network command may use a desktop askpass (on Windows ssh must: it would prompt on a
+  console no one sees). `test_network_worker.py`.
 - **Reads write nothing** (`GIT_OPTIONAL_LOCKS=0`: `test_repo.py`), and paths go with
   `--literal-pathspecs`, diff reads included, so a tracked `*` means itself
   (`test_git_env.py`, `test_repo.py`).
@@ -252,17 +261,20 @@ references.
 `RepoWatcher` (`core/repo_watcher.py`) keeps the session up to date with changes made
 outside the app. It only ever calls `session.refresh(parts)`, so panels don't know it
 exists.
-- **inotify, not `QFileSystemWatcher`:** that misses files changed in place and doesn't
+- **A watcher of its own, not `QFileSystemWatcher`:** `core/folder_watcher.py` is the one
+  interface, over inotify (`inotify_watcher.py`) and Windows' `ReadDirectoryChangesExW`
+  (`windows_watcher.py`, one handle per tree, so no folder of the user's is locked). Qt's misses files changed in place and doesn't
   say which file changed, so ignored files couldn't be told apart.
 - **Each change reloads only its parts,** and changes are merged (300 ms after the last,
   at most 2 s after the first), so a checkout or a build is one refresh.
 - **The app's own commands aren't counted twice:** they reload what they change (§4.1), so
   the watcher drops the changes they make.
-- **It degrades, never storms:** past its folder cap (half the system's inotify watches,
-  at most 100k) it polls the status instead of watching the working tree, and becoming the active window refreshes everything, which
+- **It degrades, never storms:** past its folder cap (100k; on Linux at most half the
+  system's inotify watches), or where the system can't watch (a network folder), it polls the status instead of watching the working tree, and becoming the active window refreshes everything, which
   catches whatever was missed.
 
-`test_repo_watcher.py`, `test_inotify_watcher.py`.
+`test_repo_watcher.py`, `test_folder_watcher.py`, `test_inotify_watcher.py`,
+`test_windows_watcher.py`.
 
 ### 4.4 WorktreeReader
 
@@ -440,7 +452,8 @@ part (`ColumnPrefs`, `SortPrefs`, `CommitDrafts`, `Preferences`, `FileSaver`).
   caller agrees.
 - **Only the user reads it:** it holds repository paths and tool commands, so its folder
   is `0700` and the file `0600`, made before `QSettings` first writes it (`QSettings`
-  keeps a file's mode when it saves). `test_app_settings.py`.
+  keeps a file's mode when it saves). On Windows it is a file in the user's `%APPDATA%`,
+  which is closed to other users already, not the registry. `test_app_settings.py`.
 - **Each change is written at once,** not on close, except the window's layout and
   geometry, which each window saves as it closes.
 - **Built-in layouts follow the code; custom ones stay:** a saved layout that was a preset
@@ -677,6 +690,10 @@ it.
 Each convention says whether a test holds it.
 
 - **The name:** the app is **RZGit**, its package, command and desktop file `rzgit`.
+- **Platforms:** Linux and Windows. A difference is a `sys.platform == "win32"` branch in the
+  module that owns it, or a module of its own behind one interface (`folder_watcher`); no
+  other module asks which platform it is on. mypy checks the code for both, and a test of one
+  platform's own behaviour is skipped, with its reason, on the other.
 - **The version** is written in one place, `rzgit.__version__`; `pyproject.toml` reads it
   (a dynamic version) and the status bar shows it. Before 1.0 it is `0.MINOR.PATCH`, bumped
   in each issue's commit by the issue's type:

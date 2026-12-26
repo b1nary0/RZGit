@@ -61,7 +61,7 @@ class VSCodeLauncherTests(unittest.TestCase):
         self.launcher = self.vscode.launcher
         self.started = []
         self.launcher.start_detached = lambda argv, folder: self.started.append((argv, folder)) or True
-        self.which = mock.patch("rzgit.ui.vscode_launcher.shutil.which",
+        self.which = mock.patch("rzgit.ui.vscode_launcher.find_program",
                                 side_effect=lambda name: f"/usr/bin/{name}" if name == "code" else None)
         self.which.start()
         self.addCleanup(self.which.stop)

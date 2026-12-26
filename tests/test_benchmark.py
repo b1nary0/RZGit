@@ -94,7 +94,7 @@ class SmallRunTests(unittest.TestCase):
 
     def test_the_repositories_are_kept_and_checked(self):
         folder = Path(self._tmp.name) / "small"
-        self.assertEqual(json.loads((folder / "sizes.json").read_text()),
+        self.assertEqual(json.loads((folder / "sizes.json").read_text(encoding="utf-8")),
                          bench.repo_sizes(bench.SMALL))
         bench.build_repos(folder, bench.SMALL)  # already built: nothing to do
 
@@ -124,10 +124,10 @@ class ParsingTests(unittest.TestCase):
             {"event": "atexit", "sid": "b", "t_abs": 0.5},
         ]
 
-        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-            f.write("\n".join(json.dumps(e) for e in events) + "\nnot json\n")
-            f.flush()
-            found = bench.read_trace(Path(f.name))
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "trace.json"
+            trace.write_text("\n".join(json.dumps(e) for e in events) + "\nnot json\n")
+            found = bench.read_trace(trace)
 
         self.assertEqual([p.argv[2] for p in found], ["--porcelain=v2", "--porcelain=v1"])
         self.assertEqual([p.seconds for p in found], [0.5, 0.25])

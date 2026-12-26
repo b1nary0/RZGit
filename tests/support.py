@@ -11,9 +11,15 @@ from __future__ import annotations
 
 import functools
 import os
+import shutil
+import signal
+import stat
 import subprocess
+import sys
 import tempfile
 import time
+import unittest
+from functools import partial
 from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Callable
@@ -21,6 +27,24 @@ from typing import TYPE_CHECKING
 
 # Must be set before Qt picks a platform plugin.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+if sys.platform == "win32":
+    import _winapi
+
+    # Offscreen, Qt looks for fonts in a folder of its own, which PySide doesn't have.
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+    # Git for Windows' own config turns line ends into CRLF: tests compare exact bytes.
+    os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+    # Git hides .git files, and Windows refuses to write a hidden file anew.
+    os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.hideDotFiles",
+                      GIT_CONFIG_VALUE_0="false")
+
+# The exit code of a process RZGit stopped: a job's on Windows, else the signal's.
+KILLED = 1 if sys.platform == "win32" else -signal.SIGKILL
+TERMINATED = 1 if sys.platform == "win32" else -signal.SIGTERM
+# What the git runner starts git with, to patch.
+POPEN = "rzgit.git.git_runner." + ("JobPopen" if sys.platform == "win32" else "subprocess.Popen")
+not_on_windows = partial(unittest.skipIf, sys.platform == "win32")  # @not_on_windows("why")
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QObject
@@ -35,6 +59,59 @@ if TYPE_CHECKING:
     from rzgit.ui.panels.diff_rows import DiffRow
     from rzgit.ui.main_window import MainWindow
     from rzgit.ui.panels.panel import PanelContext
+
+
+def _as_on_linux() -> None:
+    """On Windows, make ``Path`` write and read what it does on Linux, UTF-8 with "\\n",
+    link to a folder with a junction, and skip a test that needs a link to a file (Windows
+    allows it only with Developer Mode on) or a name Windows doesn't allow."""
+    write_text, read_text, symlink_to = Path.write_text, Path.read_text, Path.symlink_to
+    write_bytes = Path.write_bytes
+
+    def check_name(self):
+        if set(self.name) & set('<>:"|?*\t\n'):
+            raise unittest.SkipTest(f"Windows allows no file named {self.name!r}")
+
+    def write_raw(self, data):
+        check_name(self)
+        return write_bytes(self, data)
+
+    def write(self, data, encoding=None, errors=None, newline=None):
+        check_name(self)
+        return write_text(self, data, encoding or "utf-8", errors, "\n" if newline is None else newline)
+
+    def read(self, encoding=None, errors=None):
+        return read_text(self, encoding or "utf-8", errors)
+
+    def link(self, target, target_is_directory=False):
+        if Path(self.parent, target).is_dir():
+            _winapi.CreateJunction(str(Path(self.parent, target)), str(self))
+            return
+
+        try:
+            symlink_to(self, target, target_is_directory)
+        except OSError as exc:
+            if exc.winerror != 1314:  # a required privilege is not held
+                raise
+
+            raise unittest.SkipTest("Windows needs Developer Mode for symlinks") from exc
+
+    Path.write_text, Path.read_text, Path.symlink_to = write, read, link
+    Path.write_bytes = write_raw
+
+
+if sys.platform == "win32":
+    _as_on_linux()
+
+
+def remove_tree(path: str | Path) -> None:
+    """``shutil.rmtree`` that also deletes read-only files, as git's objects are:
+    Windows refuses to delete those."""
+    def writable(function, name, _error):
+        os.chmod(name, stat.S_IWRITE)
+        function(name)
+
+    shutil.rmtree(path, onerror=writable)
 
 
 # Removed when the test run ends; every scratch folder is a fresh one inside it.

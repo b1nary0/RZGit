@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -244,7 +245,7 @@ class Worktree:
 
     @property
     def name(self) -> str:
-        return self.path.rstrip("/").rsplit("/", 1)[-1]
+        return os.path.basename(self.path.rstrip("/" + os.sep))
 
 
 @dataclass(frozen=True)

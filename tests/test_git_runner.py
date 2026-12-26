@@ -4,9 +4,9 @@
 import contextlib
 import io
 import os
-import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -27,8 +27,11 @@ from rzgit.git.git_runner import (
     stream_decoder,
     stream_records,
 )
+from tests.support import KILLED, POPEN, TERMINATED, not_on_windows, remove_tree
 
 ENV = {**os.environ, "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0"}
+# A background job's process id, as the system knows it: Git for Windows' sh has its own.
+PID = "$(cat /proc/$!/winpid)" if sys.platform == "win32" else "$!"
 EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"  # git hash-object of nothing
 
 
@@ -68,7 +71,7 @@ class _Proc:
 class StartTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(remove_tree, self.tmp)
 
     def test_a_missing_folder_is_a_git_error(self):
         missing = Path(self.tmp) / "gone"
@@ -95,6 +98,15 @@ class StartTests(unittest.TestCase):
         self.assertIsNone(err)
         self.assertIn(b"no-such-command", out)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_no_console_window_and_git_by_its_whole_path(self):
+        with mock.patch(POPEN) as popen:
+            start(self.tmp, ("status",), env=ENV)
+
+        self.assertEqual(popen.call_args.kwargs["creationflags"], subprocess.CREATE_NO_WINDOW)
+        self.assertTrue(os.path.isabs(popen.call_args.args[0][0]))
+
+    @not_on_windows("a job, not a session")
     def test_a_session_of_its_own(self):
         proc = start(self.tmp, ("hash-object", "--stdin"), env=ENV, input=True,
                      new_session=True)  # waits for its input meanwhile
@@ -123,7 +135,7 @@ class StopHandleTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(remove_tree, self.tmp)
 
     def waiting_git(self, stop):
         """A git that prints nothing until its stdin closes, which it never does here:
@@ -148,14 +160,14 @@ class StopHandleTests(unittest.TestCase):
             list(stream_records(proc, 1))
 
         self.assertLess(time.monotonic() - began, 5)
-        self.assertEqual(proc.returncode, -signal.SIGKILL)
+        self.assertEqual(proc.returncode, KILLED)
         self.assertTrue(stop.killed)
 
     def test_killed_before_git_starts_kills_it_as_it_starts(self):
         stop = StopHandle()
         stop.kill()
         proc = self.waiting_git(stop)
-        self.assertEqual(proc.wait(5), -signal.SIGKILL)
+        self.assertEqual(proc.wait(5), KILLED)
 
     def test_killing_a_finished_git_does_nothing(self):
         stop = StopHandle()
@@ -172,16 +184,16 @@ class GroupStopTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(remove_tree, self.tmp)
 
     def helper_git(self, stop):
         """A git with a helper it can't clean up itself: git kills a shell alias's own
         child as it exits, so the helper is that child's background job, as the
         processes an ssh starts would be. It prints the helper's pid, then waits."""
-        proc = start(self.tmp, ("-c", "alias.wait=!sh -c 'sleep 30 & echo $!; wait'", "wait"),
+        proc = start(self.tmp, ("-c", f"alias.wait=!sh -c 'sleep 30 & echo {PID}; wait'", "wait"),
                      env=ENV, new_session=True, stop=stop)
         self.addCleanup(proc.stdout.close)
-        self.addCleanup(_kill_group, proc.pid)  # whatever a failing test left running
+        self.addCleanup(_kill_group, proc)  # whatever a failing test left running
         return proc
 
     def test_kill_stops_git_and_its_helper(self):
@@ -189,7 +201,7 @@ class GroupStopTests(unittest.TestCase):
         proc = self.helper_git(stop)
         helper = int(proc.stdout.readline())
         stop.kill()
-        self.assertEqual(proc.wait(5), -signal.SIGTERM)
+        self.assertEqual(proc.wait(5), TERMINATED)
         deadline = time.monotonic() + 5
 
         while not _ended(helper) and time.monotonic() < deadline:
@@ -201,8 +213,9 @@ class GroupStopTests(unittest.TestCase):
         stop = StopHandle()
         stop.kill()
         proc = self.helper_git(stop)
-        self.assertEqual(proc.wait(5), -signal.SIGTERM)
+        self.assertEqual(proc.wait(5), TERMINATED)
 
+    @not_on_windows("a job, not a group")
     def test_a_reaped_git_s_group_gets_no_signal(self):
         """Its group id may be another process's by now."""
         stop = StopHandle()
@@ -216,13 +229,21 @@ class GroupStopTests(unittest.TestCase):
         self.assertTrue(stop.killed)
 
 
-def _kill_group(pgid):
+def _kill_group(proc):
+    if sys.platform == "win32":
+        proc.kill()
+        return
+
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pgid, signal.SIGKILL)
+        os.killpg(proc.pid, signal.SIGKILL)
 
 
 def _ended(pid):
     """Whether ``pid`` no longer runs (gone, or a zombie no one reaped yet)."""
+    if sys.platform == "win32":
+        listed = subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/nh"], capture_output=True)
+        return str(pid).encode() not in listed.stdout
+
     try:
         return Path(f"/proc/{pid}/stat").read_text().split(") ")[1].startswith("Z")
     except (FileNotFoundError, IndexError):
@@ -234,7 +255,7 @@ class RunLimitedTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(remove_tree, self.tmp)
         run(self.tmp, ("init", "-q"), env=ENV)
         big = Path(self.tmp) / "big"
         big.write_bytes((b"x" * 99 + b"\n") * 50_000)  # 5 MB
@@ -260,12 +281,12 @@ class RunLimitedTests(unittest.TestCase):
         out = run_limited(self.tmp, ("cat-file", "blob", self.blob), env=ENV, limit=100_000)
         self.assertIsNone(out)
         proc, = self.started
-        self.assertEqual(proc.returncode, -signal.SIGKILL)  # killed mid-write, and reaped
-        self.assertTrue(proc.stdout.closed and proc.stderr.closed)
+        self.assertEqual(proc.returncode, KILLED)  # killed mid-write, and reaped
+        self.assertTrue(proc.stdout.closed and (proc.stderr is None or proc.stderr.closed))
 
     def test_a_long_error_cant_stall_it(self):
-        # 200 KB of stderr fills its pipe: read only stdout, and git would wait for ever.
-        paths = [f"missing-{n}" for n in range(3000)]
+        # 100 KB of stderr fills its pipe: read only stdout, and git would wait for ever.
+        paths = [f"missing-{n}" for n in range(2000)]  # a command line Windows allows
 
         with self.assertRaises(GitError) as caught:
             run_limited(self.tmp, ("ls-files", "--error-unmatch", *paths), env=ENV, limit=1000)

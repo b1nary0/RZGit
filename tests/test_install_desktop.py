@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from rzgit.ui.app_icon import ICON_SIZES, icon_file
+from tests.support import not_on_windows
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "packaging" / "linux" / "install-desktop.sh"
@@ -18,6 +19,7 @@ TEMPLATE = ROOT / "packaging" / "linux" / "rzgit.desktop"
 XDG_UTILS = bool(shutil.which("xdg-desktop-menu") and shutil.which("xdg-icon-resource"))
 
 
+@not_on_windows("Linux's desktop entry")
 class InstallDesktopTests(unittest.TestCase):
     """With xdg-utils if it's installed (RZG-152), told not to refresh the caches."""
 
@@ -148,6 +150,7 @@ class InstallDesktopTests(unittest.TestCase):
             self.assertEqual((result.returncode, result.stdout), (0, ""), path)
 
 
+@not_on_windows("Linux's desktop entry")
 class InstallDesktopWithoutXdgUtilsTests(InstallDesktopTests):
     """The same where xdg-utils isn't installed: the files are only copied (RZG-152)."""
 

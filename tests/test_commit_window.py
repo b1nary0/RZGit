@@ -228,7 +228,7 @@ class CommitWindowTests(unittest.TestCase):
         """VS Code is found, and what it would start is recorded."""
         launcher = self.main.ctx.vscode.launcher
         started = []
-        self.enterContext(mock.patch("rzgit.ui.vscode_launcher.shutil.which",
+        self.enterContext(mock.patch("rzgit.ui.vscode_launcher.find_program",
                                      return_value="/usr/bin/code"))
         self.enterContext(mock.patch.object(
             launcher, "start_detached", side_effect=lambda argv, folder: started.append(argv) or True))

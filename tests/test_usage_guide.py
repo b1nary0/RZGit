@@ -103,7 +103,7 @@ class ShortcutTableTests(unittest.TestCase):
         return keys
 
     def test_the_table_lists_every_shortcut_and_no_other(self):
-        documented = table_keys(GUIDE.read_text())
+        documented = table_keys(GUIDE.read_text(encoding="utf-8"))
         collected = self.collected(self.window())
         self.assertEqual(sorted(collected - documented.keys()), [],
                          "shortcuts missing from the table in docs/USAGE.md")
@@ -113,7 +113,7 @@ class ShortcutTableTests(unittest.TestCase):
                          "keys handled in code but missing from the table")
 
     def test_every_row_says_where_it_works(self):
-        for key, where in table_keys(GUIDE.read_text()).items():
+        for key, where in table_keys(GUIDE.read_text(encoding="utf-8")).items():
             self.assertTrue(where, f"{key}: no 'Where it works'")
 
     def test_standard_keys_follow_the_desktop(self):
@@ -122,4 +122,4 @@ class ShortcutTableTests(unittest.TestCase):
         self.addCleanup(window.session.shutdown)
         self.assertEqual(window.ctx.actions.quit.shortcuts(),
                          QKeySequence.keyBindings(STANDARD["Ctrl+Q"]))
-        self.assertIn("Ctrl+Q", table_keys(GUIDE.read_text()))
+        self.assertIn("Ctrl+Q", table_keys(GUIDE.read_text(encoding="utf-8")))

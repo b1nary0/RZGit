@@ -1,5 +1,4 @@
 import os
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +9,7 @@ from rzgit.core.diff_patch import hunk_lines
 from rzgit.core.git_commands import CommandKind, GitCommand, run_command
 from rzgit.git.git_models import DiffSource, SwitchCheck
 from rzgit.git.repo import GitError, Repo, list_worktrees
-from tests.support import commit_file, git, make_repo
+from tests.support import commit_file, git, make_repo, remove_tree
 
 
 class RunCommandTests(unittest.TestCase):
@@ -425,7 +424,7 @@ class WorktreeWorkerTests(unittest.TestCase):
         run_command(self.repo, GitCommand(CommandKind.WORKTREE_REMOVE, path=new, force=True))
         self.assertNotIn(new, self.listed())
 
-        shutil.rmtree(side)
+        remove_tree(side)
         run_command(self.repo, GitCommand(CommandKind.WORKTREE_PRUNE))
         self.assertEqual(self.listed(), {str(self.path): "main"})
 

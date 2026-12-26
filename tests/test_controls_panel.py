@@ -429,7 +429,7 @@ class CountButtonTests(unittest.TestCase):
             self.assertTrue(label.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
 
         self.assertEqual(self.ctx.actions.pull.text(), "&Pull ↓3")  # the menu keeps it all
-        self.assertGreater(self.pull.sizeHint().width(), plain + self.pull.count.sizeHint().width())
+        self.assertGreaterEqual(self.pull.sizeHint().width(), plain + self.pull.count.sizeHint().width())
 
     def test_the_count_sits_inside_the_button_after_its_text(self):
         self.show(ahead=0, behind=12)

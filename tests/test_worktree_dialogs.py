@@ -1,3 +1,4 @@
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,9 +22,10 @@ from rzgit.ui.new_worktree_dialog import (
     default_folder,
     folder_problem,
 )
-from rzgit.ui.terminal_launcher import TERMINALS, find_terminal
+from rzgit.ui.terminal_launcher import TERMINALS, find_terminal, windows_argv
 from rzgit.ui.worktree_dialogs import PRUNE, REMOVE, REMOVE_ANYWAY, WorktreeDialogs
-from tests.support import amend_yes, fake_prompts, memory_settings, qt_app, wait_until
+from tests.support import (amend_yes, fake_prompts, memory_settings, not_on_windows, qt_app,
+                           wait_until)
 
 
 class TerminalTests(unittest.TestCase):
@@ -35,6 +37,7 @@ class TerminalTests(unittest.TestCase):
                                        self.which("kitty", "konsole")),
                          ["kitty", "--single-instance", "a b"])
 
+    @not_on_windows("test_terminal_launcher.py")
     def test_else_the_first_known_terminal_on_the_path(self):
         self.assertEqual(TERMINALS, ("konsole", "gnome-terminal", "xfce4-terminal",
                                      "x-terminal-emulator"))
@@ -48,6 +51,7 @@ class TerminalTests(unittest.TestCase):
         self.assertIsNone(find_terminal({}, self.which()))
 
 
+    @not_on_windows("test_terminal_launcher.py")
     def test_the_setting_comes_first(self):
         """The terminal command setting (spec §8.2), else as before."""
         env = {"TERMINAL": "kitty"}
@@ -60,8 +64,8 @@ class TerminalTests(unittest.TestCase):
 
 class FolderTests(unittest.TestCase):
     def test_default_folder_is_beside_the_main_repository(self):
-        self.assertEqual(default_folder("/dev/RZGit", "rzg-40"), "/dev/RZGit-rzg-40")
-        self.assertEqual(default_folder("/dev/app", "feature/x/y"), "/dev/app-feature-x-y")
+        self.assertEqual(default_folder("/dev/RZGit", "rzg-40"), str(Path("/dev/RZGit-rzg-40")))
+        self.assertEqual(default_folder("/dev/app", "feature/x/y"), str(Path("/dev/app-feature-x-y")))
         self.assertEqual(default_folder("/dev/app", ""), "")
 
     def test_folder_problem(self):
@@ -384,7 +388,8 @@ class WorktreeDialogsTests(unittest.TestCase):
                 mock.patch.object(self.dialogs.terminal_launcher, "start_detached", return_value=True) as start:
             self.actions.request_worktree(WorktreeOp.OPEN_TERMINAL, "/w/app-side")
 
-        start.assert_called_once_with(["kitty", "-1"], "/w/app-side")
+        argv = ["kitty", "-1"]
+        start.assert_called_once_with(windows_argv(argv) if sys.platform == "win32" else argv, "/w/app-side")
         self.assertEqual(self.told(), [])
 
     def test_open_terminal_says_when_there_is_none_or_it_fails(self):
@@ -406,8 +411,9 @@ class WorktreeDialogsTests(unittest.TestCase):
     def test_start_detached_really_starts_a_program_in_the_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out"  # absolute: never written where the tests run
-            self.assertTrue(self.dialogs.terminal_launcher.start_detached(["sh", "-c", 'pwd > "$0"', str(out)],
-                                                        tmp))
+            code = "import os, sys; open(sys.argv[1], 'w').write(os.getcwd())"
+            self.assertTrue(self.dialogs.terminal_launcher.start_detached(
+                [sys.executable, "-c", code, str(out)], tmp))
 
             wait_until(lambda: out.exists() and out.read_text(), 5, "the program's output")
 

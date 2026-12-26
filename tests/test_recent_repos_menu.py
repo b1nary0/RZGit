@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -111,10 +112,11 @@ class RecentReposMenuTests(unittest.TestCase):
     def test_same_names_add_their_parent_folder(self):
         a, b, c = self.tmp / "x" / "RZE", self.tmp / "y" / "RZE", self.tmp / "z"
         self.assertEqual(entry_labels([a, b, c]),
-                         [f"RZE — {self.tmp / 'x'}", f"RZE — {self.tmp / 'y'}", "z"])
+                         [f"RZE — {home_relative(self.tmp / 'x')}",
+                          f"RZE — {home_relative(self.tmp / 'y')}", "z"])
 
     def test_home_is_shown_as_tilde(self):
         home = Path.home().resolve()
         self.assertEqual(home_relative(home), "~")
-        self.assertEqual(home_relative(home / "dev"), "~/dev")
-        self.assertEqual(home_relative(Path("/srv/git")), "/srv/git")
+        self.assertEqual(home_relative(home / "dev"), os.path.join("~", "dev"))
+        self.assertEqual(home_relative(Path("/srv/git")), str(Path("/srv/git")))

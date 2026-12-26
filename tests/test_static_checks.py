@@ -39,7 +39,7 @@ def read_baseline(text: str) -> dict[str, int]:
 
 def error_counts(output: str) -> Counter[str]:
     """mypy's errors per module, from its output (notes aren't errors)."""
-    return Counter(m["path"] for m in _ERROR.finditer(output))
+    return Counter(m["path"].replace("\\", "/") for m in _ERROR.finditer(output))
 
 
 def compare(found: Counter[str], baseline: dict[str, int]) -> list[str]:
@@ -94,13 +94,21 @@ class BaselineTests(unittest.TestCase):
 class MypyTests(unittest.TestCase):
     @unittest.skipUnless(installed("mypy"), "mypy isn't installed (the dev extra; see verify.md)")
     def test_errors_stay_within_the_baseline(self):
-        proc = subprocess.run([sys.executable, "-m", "mypy"], cwd=ROOT, capture_output=True,
-                              text=True, timeout=900)
+        """For each platform RZGit runs on, whichever this is: its own code is checked too."""
+        for platform in ("linux", "win32"):
+            with self.subTest(platform=platform):
+                self.check(platform)
+
+    def check(self, platform):
+        # A cache each: one shared would be thrown away at every run.
+        proc = subprocess.run([sys.executable, "-m", "mypy", "--platform", platform,
+                               "--cache-dir", str(ROOT / ".mypy_cache" / platform)],
+                              cwd=ROOT, capture_output=True, text=True, timeout=900)
         # 0: no errors; 1: errors found; anything else: mypy itself failed.
         self.assertIn(proc.returncode, (0, 1), proc.stdout + proc.stderr)
         problems = compare(error_counts(proc.stdout), read_baseline(BASELINE.read_text(encoding="utf-8")))
         over = {p.split(":")[0] for p in problems if "allowed" in p}
-        errors = [line for line in proc.stdout.splitlines() if line.split(":")[0] in over]
+        errors = [line for line in proc.stdout.splitlines() if line.split(":")[0].replace("\\", "/") in over]
         self.assertEqual(problems, [], "\n".join([*problems, "", *errors]))
 
 

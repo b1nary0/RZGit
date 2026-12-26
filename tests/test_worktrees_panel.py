@@ -1,6 +1,5 @@
 import dataclasses
 import itertools
-import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -37,7 +36,7 @@ from rzgit.ui.panels.sync_count_delegate import COUNTS, SyncCountDelegate
 from rzgit.ui.theme.app_theme import DARK_THEME, LIGHT_THEME
 from rzgit.ui.widgets.column_header import ColumnHeader
 from tests.support import (click_column_label, commit_file, git, make_panel_context, make_repo,
-                           memory_settings, qt_app, wait_idle, wait_until)
+                           memory_settings, qt_app, remove_tree, wait_idle, wait_until)
 
 WT = Worktree("/x/feature", "0123456789abcdef", "feature")
 
@@ -106,7 +105,7 @@ class WorktreesPanelTests(unittest.TestCase):
         git(self.main, "worktree", "add", "-q", "--detach", str(self.tmp / "loose"))
         git(self.main, "worktree", "lock", "--reason", "on usb", str(self.tmp / "loose"))
         git(self.main, "worktree", "add", "-q", "-b", "gone", str(self.tmp / "gone"))
-        shutil.rmtree(self.tmp / "gone")
+        remove_tree(self.tmp / "gone")
         (self.tmp / "feature" / "new.txt").write_text("n\n")
         base = make_panel_context(self)
         self.session = base.session
@@ -140,12 +139,15 @@ class WorktreesPanelTests(unittest.TestCase):
 
     def test_lists_each_worktree_with_its_state_this_window_s_then_the_main_one_first(self):
         head = git(self.main, "rev-parse", "HEAD").strip()
-        p = str(self.tmp)
+
+        def p(name):
+            return short_path(str(self.tmp / name))
+
         self.assertEqual(self.rows(), [
-            ["feature", "feature", "1 changed file", "", f"{p}/feature"],
-            ["main", "main", "clean", "", f"{p}/main"],
-            ["gone", "gone", "missing folder", "", f"{p}/gone"],
-            ["loose", f"detached at {head[:8]}", "clean · locked", "", f"{p}/loose"],
+            ["feature", "feature", "1 changed file", "", p("feature")],
+            ["main", "main", "clean", "", p("main")],
+            ["gone", "gone", "missing folder", "", p("gone")],
+            ["loose", f"detached at {head[:8]}", "clean · locked", "", p("loose")],
         ])
         self.assertEqual(self.panel.header, "Worktrees (4)")
         self.assertFalse(self.panel.placeholder.isVisibleTo(self.panel))
@@ -473,7 +475,7 @@ class WorktreesPanelTests(unittest.TestCase):
         self.settle()
         self.assertFalse(self.panel.prune_action.isEnabled())
         # A missing locked worktree isn't pruned by git, so it doesn't count.
-        shutil.rmtree(self.tmp / "loose")
+        remove_tree(self.tmp / "loose")
         self.settle()
         self.assertTrue(self.panel.worktree_at(self.item("loose")).missing)
         self.assertFalse(self.panel.prune_action.isEnabled())
@@ -494,7 +496,7 @@ class WorktreesPanelTests(unittest.TestCase):
         self.assertTrue(panel.collapsed)
 
     def test_a_failed_listing_says_why(self):
-        shutil.rmtree(self.main / ".git")
+        remove_tree(self.main / ".git")
         self.settle()
         self.assertEqual(self.rows(), [])
         self.assertIn("Can't list worktrees", self.panel.placeholder.text())

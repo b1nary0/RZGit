@@ -12,6 +12,7 @@ const test = require('node:test');
 const extension = require('../../src/rzgit/ui/assets/vscode/extension.js');
 
 const ROOT = '/work/repo';
+const WINDOWS = process.platform === 'win32';
 
 class Position {
   constructor(line, character) { this.line = line; this.character = character; }
@@ -222,7 +223,7 @@ function send(file, data) {
 
 test('the socket: one request and one reply per connection, only for its user', async () => {
   const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'rzgit-ext-test-'));
-  const env = { XDG_RUNTIME_DIR: runtime };
+  const env = { XDG_RUNTIME_DIR: runtime, LOCALAPPDATA: runtime };
   const file = extension.socketPath(ROOT, env);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, 'stale'); // a window that didn't close cleanly
@@ -230,12 +231,18 @@ test('the socket: one request and one reply per connection, only for its user', 
   await new Promise((resolve) => served.server.once('listening', resolve));
   try {
     assert.equal(served.file, file);
-    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-    assert.deepEqual(JSON.parse(await send(file, '{"cmd":"definition","symbol":"a"}\n{"x":1}\n')),
+    let name = file;
+    if (WINDOWS) { // the file names the pipe
+      name = fs.readFileSync(file, 'utf8');
+      assert.match(name, /^\\\\\.\\pipe\\rzgit-vscode-[0-9a-f]{32}$/);
+    } else {
+      assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
+      assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    }
+    assert.deepEqual(JSON.parse(await send(name, '{"cmd":"definition","symbol":"a"}\n{"x":1}\n')),
       { ok: true, message: 'a' });
     // Not JSON: the handler gets null, and its error is the reply.
-    assert.equal(JSON.parse(await send(file, 'not json\n')).ok, false);
+    assert.equal(JSON.parse(await send(name, 'not json\n')).ok, false);
   } finally {
     served.dispose();
   }
@@ -244,9 +251,22 @@ test('the socket: one request and one reply per connection, only for its user', 
   fs.rmdirSync(runtime);
 });
 
-test('the socket: not in a folder that is a link, or another user\'s', () => {
+test('a pipe: closing leaves a newer window\'s file, and a drive\'s case is no matter',
+  { skip: !WINDOWS }, async () => {
+    const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'rzgit-ext-test-'));
+    const env = { LOCALAPPDATA: runtime };
+    assert.equal(extension.socketPath('C:\\dev\\r', env), extension.socketPath('c:\\dev\\r', env));
+    const served = extension.serve(async () => null, ROOT, env);
+    await new Promise((resolve) => served.server.once('listening', resolve));
+    fs.writeFileSync(served.file, 'newer');
+    served.dispose();
+    assert.equal(fs.readFileSync(served.file, 'utf8'), 'newer');
+    fs.rmSync(runtime, { recursive: true });
+  });
+
+test('the socket: not in a folder that is a link, or another user\'s', { skip: WINDOWS }, () => {
   const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'rzgit-ext-test-'));
-  const env = { XDG_RUNTIME_DIR: runtime };
+  const env = { XDG_RUNTIME_DIR: runtime, LOCALAPPDATA: runtime };
   const folder = extension.socketFolder(env);
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'rzgit-ext-other-'));
   const warned = [];

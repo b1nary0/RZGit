@@ -1,9 +1,8 @@
 """History search: every commit from HEAD, matched for History's filter (spec §4.1, RZG-88)."""
 
 import os
+import pkgutil
 import re
-import signal
-import subprocess
 import tempfile
 import threading
 import time
@@ -20,7 +19,8 @@ from rzgit.core.repo_session import RepoSession
 from rzgit.git.git_models import HistoryOrder
 from rzgit.git import git_runner
 from rzgit.git.repo import GitError, Repo, StopHandle
-from tests.support import SignalRecorder, commit_file, git, make_repo, qt_app, wait_idle, wait_until
+from tests.support import (KILLED, POPEN, SignalRecorder, commit_file, git, make_repo, qt_app,
+                           wait_idle, wait_until)
 import itertools
 
 
@@ -60,7 +60,7 @@ class SearchLogTests(unittest.TestCase):
             commit_file(self.path, "a.txt", str(n), f"c{n}")
 
         started = []
-        real = subprocess.Popen
+        real = pkgutil.resolve_name(POPEN)
 
         def popen(*args, **kwargs):
             started.append(real(*args, **kwargs))
@@ -68,7 +68,7 @@ class SearchLogTests(unittest.TestCase):
 
         records = Repo(self.path).search_log()
 
-        with mock.patch("subprocess.Popen", side_effect=popen):
+        with mock.patch(POPEN, side_effect=popen):
             next(records)
 
         records.close()
@@ -231,7 +231,7 @@ class SessionSearchTests(unittest.TestCase):
 
         self.assertEqual(result.search_id, second)
         self.assertEqual([c.subject for c in result.commits], ["even 6", "even 4", "even 2"])
-        self.assertEqual(waiting[0].wait(5), -signal.SIGKILL)
+        self.assertEqual(waiting[0].wait(5), KILLED)
         self.assertEqual(self.rec.values("error_occurred"), [])
 
     def test_a_late_result_of_a_stopped_search_is_dropped(self):

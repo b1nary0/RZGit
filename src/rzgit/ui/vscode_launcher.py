@@ -9,7 +9,6 @@ session's.
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject
@@ -18,6 +17,7 @@ from PySide6.QtWidgets import QWidget
 from rzgit.core.preferences import Preferences, Setting, declare
 from rzgit.core.repo_session import RepoSession
 from rzgit.core.vscode_target import VSCodeTarget
+from rzgit.git.program_path import find_program
 from rzgit.ui.detached_launcher import DetachedLauncher, found_command
 from rzgit.ui.widgets.message_box import Prompts
 
@@ -34,7 +34,7 @@ VSCODE_COMMAND = declare(Setting(
 
 
 def find_vscode(command: str = "",
-                which: Callable[[str], str | None] = shutil.which) -> list[str] | None:
+                which: Callable[[str], str | None] = find_program) -> list[str] | None:
     """The command line to start: ``command`` (the setting; empty means ``code``),
     split as a shell would; None if its program isn't found."""
     return found_command(command or DEFAULT_COMMAND, which)
@@ -49,7 +49,7 @@ class VSCodeLauncher(DetachedLauncher):
 
     def command(self) -> list[str] | None:
         setting = self._prefs.value(VSCODE_COMMAND)
-        return find_vscode(str(setting))
+        return find_vscode(str(setting), find_program)
 
     def target(self) -> VSCodeTarget | None:
         repo = self._session.repo

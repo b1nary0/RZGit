@@ -1075,7 +1075,8 @@ class FitTests(unittest.TestCase):
 
     def test_the_main_pane_is_not_fitted(self):
         self.apply()
-        self.assertEqual(self.split(Area.MAIN).sizes()[0], self.split(Area.MAIN).sizes()[1])
+        first, second = self.split(Area.MAIN).sizes()
+        self.assertAlmostEqual(first, second, delta=1)  # an odd height can't be halved
 
     def drag_handle(self, split, index, by):
         handle = split.handle(index)

@@ -15,6 +15,12 @@ paint millions of characters. Ref names and paths are never cut. Diff content
 keeps its own ``replace`` decoding. PySide drops a lone surrogate when a str
 becomes a QString, so the UI keeps such text in a Qt role as an ``ExactText``,
 and a signal carrying one is typed ``object``.
+
+**On Windows** git is started by the full path found on the PATH, never from the current
+folder (``program_path``), with no console window, and in a job of its own (``process_job``),
+so a stop reaches the git behind the ``git.exe`` wrapper and whatever it started. Windows
+can't ask a process with no console to end: a stop there is always a kill, which may leave a
+lock file behind.
 """
 
 from __future__ import annotations
@@ -26,10 +32,17 @@ import os
 import selectors
 import signal
 import subprocess
+import sys
+import tempfile
 import threading
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import cast
+from typing import IO, cast
+
+from rzgit.git.program_path import find_program
+
+if sys.platform == "win32":
+    from rzgit.git.process_job import JobPopen
 
 # The longest subject, author or email the app reads, and the longest message or
 # error (spec §4.1, "Caps"): one crafted commit can't make History paint 10⁷ characters.
@@ -57,7 +70,8 @@ class StopHandle:
     How follows the start: git started in a session of its own (``new_session``, a
     network command) gets SIGTERM for its whole process group, so it removes its
     lock files and the ssh or https helper it started ends with it; any other git
-    is killed alone (SIGKILL). A git already reaped is left alone: its pid, and so
+    is killed alone (SIGKILL). On Windows either is killed with all it
+    started. A git already reaped is left alone: its pid, and so
     its group's id, may be another process's by then. Plain Python."""
 
     def __init__(self) -> None:
@@ -82,7 +96,7 @@ class StopHandle:
                 self._stop(self._proc)
 
     def _stop(self, proc: subprocess.Popen[bytes]) -> None:
-        if not self._group:
+        if sys.platform == "win32" or not self._group:
             proc.kill()  # Popen skips a process it has already reaped
             return
 
@@ -95,22 +109,32 @@ class StopHandle:
 
 def start(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str, str],
           input: bool = False, merge_stderr: bool = False,
-          new_session: bool = False, stop: StopHandle | None = None) -> subprocess.Popen[bytes]:
+          new_session: bool = False, stop: StopHandle | None = None,
+          stderr: IO[bytes] | None = None) -> subprocess.Popen[bytes]:
     """Start ``git *args`` in ``cwd`` (None: the app's own folder) with ``env``.
     Its stdout is a pipe, read as bytes; its stderr a pipe too, or with
     ``merge_stderr`` part of stdout. stdin is closed unless ``input``: git can never wait on
     the app's terminal. ``new_session``: a session of its own, with no terminal to
     prompt on, so a ``stop`` reaches whatever it started. ``stop``: a handle that
-    stops it from another thread (its whole group with ``new_session``). Raises GitError if git can't start (a missing
+    stops it from another thread (its whole group with ``new_session``). ``stderr``: a file
+    for its stderr, instead of a pipe. Raises GitError if git can't start (a missing
     ``cwd``, no git installed)."""
+    err = subprocess.STDOUT if merge_stderr else subprocess.PIPE if stderr is None else stderr
+    stdin = subprocess.PIPE if input else subprocess.DEVNULL
+    proc: subprocess.Popen[bytes]
+
     try:
-        proc = subprocess.Popen(
-            ["git", *args], cwd=cwd, env=dict(env),
-            stdin=subprocess.PIPE if input else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT if merge_stderr else subprocess.PIPE,
-            start_new_session=new_session,
-        )
+        if sys.platform == "win32":
+            if (program := find_program("git")) is None:
+                raise GitError("Can't run git: it isn't on the PATH")
+
+            proc = JobPopen([program, *args], cwd=cwd, env=dict(env), stdin=stdin,
+                            stdout=subprocess.PIPE, stderr=err,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            proc = subprocess.Popen(["git", *args], cwd=cwd, env=dict(env), stdin=stdin,
+                                    stdout=subprocess.PIPE, stderr=err,
+                                    start_new_session=new_session)
     except OSError as exc:
         where = f" in {cwd}" if cwd is not None else ""
         raise GitError(f"Can't run git{where}: {exc.strerror or exc}") from exc
@@ -138,6 +162,9 @@ def run_limited(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str
     stops and git is killed, so a huge output (a text file just under git's 512 MiB
     binary threshold) never sits in memory (RZG-125). stdout and stderr are read
     together, so git can't wait on a full stderr pipe."""
+    if sys.platform == "win32":  # it can't wait on two pipes: stderr goes to a file
+        return _run_limited_windows(cwd, args, env=env, limit=limit, ok_codes=ok_codes)
+
     proc = start(cwd, args, env=env)
     assert proc.stdout is not None and proc.stderr is not None  # start() pipes both
     out: list[bytes] = []
@@ -175,6 +202,36 @@ def run_limited(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str
 
         proc.stdout.close()
         proc.stderr.close()
+
+
+def _run_limited_windows(cwd: str | Path | None, args: Sequence[str], *, env: Mapping[str, str],
+                         limit: int, ok_codes: Collection[int]) -> bytes | None:
+    """``run_limited`` with stderr in a temporary file, which git never waits on."""
+    with tempfile.TemporaryFile() as err:
+        proc = start(cwd, args, env=env, stderr=err)
+        assert proc.stdout is not None  # start() pipes it
+        out: list[bytes] = []
+        size = 0
+
+        try:
+            while chunk := os.read(proc.stdout.fileno(), 1 << 16):
+                size += len(chunk)
+
+                if size > limit:
+                    return None
+
+                out.append(chunk)
+
+            code = proc.wait()
+            err.seek(0)
+            _check(args, code, b"".join(out), err.read(_ERR_KEPT), ok_codes)
+            return b"".join(out)
+        finally:
+            if proc.poll() is None:  # stopped at the limit
+                proc.kill()
+                proc.wait()
+
+            proc.stdout.close()
 
 
 _ERR_KEPT = 4 * MESSAGE_LIMIT  # bytes of stderr kept: more than an error shows

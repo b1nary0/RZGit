@@ -1,6 +1,6 @@
 import os
 import subprocess
-import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -12,7 +12,11 @@ from rzgit.core.inotify_watcher import IN_CLOSE_WRITE, IN_CREATE, InotifyEvent
 from rzgit.core.worktree_reader import ALL, WorktreeReader, own_state
 from rzgit.git.git_models import Branch, FileStatus, WorktreeState
 from rzgit.git.repo import canonical_path, worktree_state
-from tests.support import clone_repo, commit_file, git, make_repo, pump, qt_app, wait_idle, wait_until
+from tests.support import (clone_repo, commit_file, git, make_repo, pump, qt_app, remove_tree,
+                           wait_idle, wait_until)
+
+
+WATCHED = sys.platform in ("linux", "win32")
 
 
 class WorktreeReaderTests(unittest.TestCase):
@@ -103,7 +107,7 @@ class WorktreeReaderTests(unittest.TestCase):
 
     def test_a_missing_worktree_s_state_isn_t_read(self):
         gone = self.add("gone", "-b", "gone")
-        shutil.rmtree(gone)
+        remove_tree(gone)
 
         with mock.patch.object(worktree_reader, "worktree_state",
                                wraps=worktree_reader.worktree_state) as read:
@@ -129,7 +133,7 @@ class WorktreeReaderTests(unittest.TestCase):
     def test_a_failed_listing_empties_the_list_and_says_why(self):
         self.reader.refresh()
         self.settle()
-        shutil.rmtree(self.main / ".git")
+        remove_tree(self.main / ".git")
         self.reader.refresh()
         self.settle()
         self.assertEqual(self.reader.worktrees, ())
@@ -208,11 +212,11 @@ class WorktreeReaderTests(unittest.TestCase):
         common = str(self.main / ".git")
         watched = self.reader.watched
 
-        for folder in (common, f"{common}/worktrees", f"{common}/worktrees/linked",
-                       f"{common}/refs", f"{common}/refs/heads"):
+        for folder in (common, os.path.join(common, "worktrees"), os.path.join(common, "worktrees", "linked"),
+                       os.path.join(common, "refs"), os.path.join(common, "refs", "heads")):
             self.assertIn(folder, watched)
 
-        self.assertNotIn(f"{common}/objects", watched)
+        self.assertNotIn(os.path.join(common, "objects"), watched)
         self.assertNotIn(str(self.main), watched)  # never the files
 
     def test_what_a_change_reads_again(self):
@@ -224,32 +228,32 @@ class WorktreeReaderTests(unittest.TestCase):
             return self.reader.affected(InotifyEvent(folder, name, IN_CLOSE_WRITE))
 
         nothing = (set(), False)
-        self.assertEqual(affected(f"{common}/worktrees/linked", "index"),
+        self.assertEqual(affected(os.path.join(common, "worktrees", "linked"), "index"),
                          ({str(self.linked)}, False))
-        self.assertEqual(affected(f"{common}/worktrees/linked", "HEAD"),
+        self.assertEqual(affected(os.path.join(common, "worktrees", "linked"), "HEAD"),
                          ({str(self.linked)}, False))
-        self.assertEqual(affected(f"{common}/worktrees/linked", "index.lock"), nothing)
-        self.assertEqual(affected(f"{common}/worktrees/linked", "ORIG_HEAD"), nothing)
+        self.assertEqual(affected(os.path.join(common, "worktrees", "linked"), "index.lock"), nothing)
+        self.assertEqual(affected(os.path.join(common, "worktrees", "linked"), "ORIG_HEAD"), nothing)
         self.assertEqual(affected(common, "index"), ({str(self.main)}, False))
         self.assertEqual(affected(common, "FETCH_HEAD"), nothing)
         self.assertEqual(affected(common, "packed-refs"), (ALL, False))
-        self.assertEqual(affected(f"{common}/worktrees", "new"), (ALL, False))
-        self.assertEqual(affected(f"{common}/refs/heads", "main.lock"), nothing)
+        self.assertEqual(affected(os.path.join(common, "worktrees"), "new"), (ALL, False))
+        self.assertEqual(affected(os.path.join(common, "refs", "heads"), "main.lock"), nothing)
         self.assertEqual(affected(common, "index.lock"), nothing)
         # A ref: the worktrees on it read their status, and everyone's upstream counts.
-        self.assertEqual(affected(f"{common}/refs/heads", "main"), ({str(self.main)}, True))
-        self.assertEqual(affected(f"{common}/refs/heads", "linked"), ({str(self.linked)}, True))
-        self.assertEqual(affected(f"{common}/refs/heads", "other"), (set(), True))
-        self.assertEqual(affected(f"{common}/refs/remotes/origin", "main"), (set(), True))
-        self.assertEqual(affected(f"{common}/refs/tags", "v1"), (set(), True))
+        self.assertEqual(affected(os.path.join(common, "refs", "heads"), "main"), ({str(self.main)}, True))
+        self.assertEqual(affected(os.path.join(common, "refs", "heads"), "linked"), ({str(self.linked)}, True))
+        self.assertEqual(affected(os.path.join(common, "refs", "heads"), "other"), (set(), True))
+        self.assertEqual(affected(os.path.join(common, "refs", "remotes", "origin"), "main"), (set(), True))
+        self.assertEqual(affected(os.path.join(common, "refs", "tags"), "v1"), (set(), True))
         topic = self.add("topic", "-b", "topic/one")
         self.reader.refresh()
         self.settle()
         # A ref folder made or removed: the worktrees on a branch under it.
-        self.assertEqual(affected(f"{common}/refs/heads", "topic"), ({str(topic)}, True))
-        self.assertEqual(affected(f"{common}/refs/heads/topic", "one"), ({str(topic)}, True))
+        self.assertEqual(affected(os.path.join(common, "refs", "heads"), "topic"), ({str(topic)}, True))
+        self.assertEqual(affected(os.path.join(common, "refs", "heads", "topic"), "one"), ({str(topic)}, True))
 
-    @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
+    @unittest.skipUnless(WATCHED, "nothing watches folders here")
     def test_a_worktree_added_outside_the_app_shows_up(self):
         self.reader.refresh()
         self.settle()
@@ -258,7 +262,7 @@ class WorktreeReaderTests(unittest.TestCase):
         self.settle()
         self.assertEqual(self.reader.state(str(self.tmp / "later")), WorktreeState(0))
 
-    @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
+    @unittest.skipUnless(WATCHED, "nothing watches folders here")
     def test_a_worktree_removed_outside_the_app_goes(self):
         self.reader.refresh()
         self.settle()
@@ -266,7 +270,7 @@ class WorktreeReaderTests(unittest.TestCase):
         wait_until(lambda: self.names() == ["main"])
         self.assertIsNone(self.reader.state(str(self.linked)))
 
-    @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
+    @unittest.skipUnless(WATCHED, "nothing watches folders here")
     def test_staging_in_a_worktree_reads_only_its_state(self):
         self.reader.refresh()
         self.settle()
@@ -364,7 +368,7 @@ class WorktreeReaderTests(unittest.TestCase):
 
     # ---- ref changes (RZG-161) ----------------------------------------------------------
 
-    @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
+    @unittest.skipUnless(WATCHED, "nothing watches folders here")
     def test_a_branch_move_reads_only_the_worktrees_on_it(self):
         commit_file(self.main, "b.txt", "b\n", "second")
 
@@ -376,7 +380,7 @@ class WorktreeReaderTests(unittest.TestCase):
 
         self.assertEqual({c.args[0] for c in read.call_args_list}, {str(self.linked)})
 
-    @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
+    @unittest.skipUnless(WATCHED, "nothing watches folders here")
     def test_a_reftable_repositorys_ref_move_is_seen(self):
         """RZG-152: its refs live in reftable/; tables.list doesn't say which moved."""
         main = self.tmp / "reftable"
@@ -399,7 +403,7 @@ class WorktreeReaderTests(unittest.TestCase):
         git(main, "update-ref", "refs/heads/linked", "main")  # linked's index stays: 1 staged
         wait_until(lambda: self.reader.state(str(linked)) == WorktreeState(1))
 
-    @unittest.skipUnless(os.path.exists("/proc/sys/fs/inotify"), "needs inotify")
+    @unittest.skipUnless(WATCHED, "nothing watches folders here")
     def test_a_remote_ref_move_reads_only_the_upstream_counts(self):
         clone = clone_repo(self.main, self.tmp / "clone")
         feature = self.tmp / "feature"
@@ -427,7 +431,7 @@ class WorktreeReaderTests(unittest.TestCase):
 
         with mock.patch.object(reader, "_request") as request:
             for _ in range(3):
-                reader._on_events((InotifyEvent(f"{common}/worktrees/linked", "index",
+                reader._on_events((InotifyEvent(os.path.join(common, "worktrees", "linked"), "index",
                                                 IN_CREATE),))
                 pump(10)
 

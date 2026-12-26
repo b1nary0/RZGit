@@ -1,4 +1,3 @@
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,7 +11,8 @@ from rzgit.core.refresh import Refresh
 from rzgit.core.repo_session import RepoSession
 from rzgit.core import repo_watcher
 from rzgit.core.repo_watcher import REF_PARTS, RepoWatcher, _FolderTree
-from tests.support import SignalRecorder, commit_file, git, make_repo, pump, qt_app, wait_until
+from tests.support import (SignalRecorder, commit_file, git, make_repo, not_on_windows, pump,
+                           qt_app, remove_tree, wait_until)
 
 SETTLE_MS = 80  # quiet time after which nothing more is on its way (delay is 30 ms)
 
@@ -48,8 +48,8 @@ class RepoWatcherTests(unittest.TestCase):
         options = {"delay_ms": 30, "max_delay_ms": 300, "max_folders": 10_000, **kwargs}
         watcher = RepoWatcher(self.session, **options)
 
-        if not watcher._inotify.available:
-            self.skipTest("inotify unavailable")
+        if not watcher._folder_watcher.available:
+            self.skipTest("no folder watcher")
 
         return watcher
 
@@ -284,11 +284,11 @@ class RepoWatcherTests(unittest.TestCase):
         self.assertEqual(self.status_paths(), ["src/b.txt"])
 
     def watched(self):
-        """The working tree folders watched, and the ones inotify still watches."""
-        rels = (self.watcher._rel(folder) for folder in self.watcher._inotify._wds)
-        in_inotify = sorted(r for r in rels
+        """The working tree folders watched, and the ones the system still watches."""
+        rels = (self.watcher._rel(folder) for folder in self.watcher._folder_watcher.folders)
+        in_system = sorted(r for r in rels
                             if r is not None and r != ".git" and not r.startswith(".git/"))
-        return sorted(self.watcher._worktree), in_inotify
+        return sorted(self.watcher._worktree), in_system
 
     def test_a_deleted_tree_of_two_thousand_folders(self):
         # rm -rf reports each folder bottom-up; each is unwatched in its own size (RZG-133).
@@ -300,7 +300,7 @@ class RepoWatcherTests(unittest.TestCase):
         (self.path / "big2").mkdir()  # a name that starts like it
         self.settle()
         self.assertEqual(self.watcher.folder_count, 2 + 1 + 40 + 2_000 + 1)
-        shutil.rmtree(self.path / "big")
+        remove_tree(self.path / "big")
         self.settle()
         self.assertEqual(self.watched(), (["", "big2", "src"],) * 2)
 
@@ -315,12 +315,13 @@ class RepoWatcherTests(unittest.TestCase):
         self.assertEqual(self.watcher.folder_count, 2 + 6)
         # Fill the kernel's queue, then delete the tracked tree: its IN_IGNORED events
         # are dropped, and its folders are still in the index.
-        limit = int(Path("/proc/sys/fs/inotify/max_queued_events").read_text())
+        limit = (15_000 if sys.platform == "win32"  # more than its buffer holds
+                 else int(Path("/proc/sys/fs/inotify/max_queued_events").read_text()))
 
         for n in range(limit + 10):
             (self.path / f"flood{n}").touch()
 
-        shutil.rmtree(self.path / "t")
+        remove_tree(self.path / "t")
         self.settle(timeout=30)
         self.assertEqual(self.watched(), (["", "src"],) * 2)
         self.assertEqual(self.watcher.folder_count, 2)
@@ -651,6 +652,7 @@ class FolderTreeTests(unittest.TestCase):
         self.assertEqual((len(tree), tree.discard_tree("a")), (0, []))
 
 
+@not_on_windows("no such limit")
 class WatchCapTests(unittest.TestCase):
     """The folder cap comes from the system's inotify watches (RZG-162)."""
 

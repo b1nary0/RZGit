@@ -58,9 +58,9 @@ PATH_MAX_CHARS = 48  # the path column fits its text up to about this; it elides
 
 def short_path(path: str, home: str | None = None) -> str:
     """``path`` with the home folder as ``~``."""
-    home = (home if home is not None else os.path.expanduser("~")).rstrip("/")
+    home = (home if home is not None else os.path.expanduser("~")).rstrip("/" + os.sep)
 
-    if home and (path == home or path.startswith(home + "/")):
+    if home and (path == home or path.startswith((home + "/", home + os.sep))):
         return "~" + path[len(home):]
 
     return path
