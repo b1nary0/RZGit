@@ -1,5 +1,5 @@
 <!-- What RZGit adds to the shared lane prompt (the `lanes` skill). To see the result:
-rze-workflow lane start RZG-1 --dir . --dry-run -->
+rz-workflow lane start RZG-1 --dir . --dry-run -->
 
 ## About
 
@@ -46,4 +46,4 @@ Nothing to build. The shared virtualenv is in the main checkout, and its editabl
 
 - docs/ARCHITECTURE.md is a short rulebook: edit it only when your issue changes a rule, and only that rule.
 - No hard-coded colours outside ui/theme (an architecture test enforces it). Keep the git/ → core/ → ui/ layering. Panels never run git.
-- The test repository comes from `rze-workflow local get test-repo`; if it isn't set, ask the user. Anything that writes to a repository uses a scratch clone of it, never the test repository itself. Timings are noisy while other lanes run.
+- The test repository comes from `rz-workflow local get test-repo`; if it isn't set, ask the user. Anything that writes to a repository uses a scratch clone of it, never the test repository itself. Timings are noisy while other lanes run.

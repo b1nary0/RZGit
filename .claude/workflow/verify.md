@@ -50,7 +50,7 @@ An offscreen render of the window, compared with the base:
 Only when the change touches `src/rzgit/ui/`; otherwise `none` (no UI change).
 
 A real Wayland launch (`QT_QPA_PLATFORM=wayland`) against the test repository, with startup timing:
-- the test repository: `TEST_REPO=$(rze-workflow local get test-repo)`. If that fails, stop and ask the user, then set it with `rze-workflow local set test-repo <path>`;
+- the test repository: `TEST_REPO=$(rz-workflow local get test-repo)`. If that fails, stop and ask the user, then set it with `rz-workflow local set test-repo <path>`;
 - anything that writes to a repository uses a scratch clone of it: `git clone --no-hardlinks "$TEST_REPO" <fresh folder>/test-repo`.
 
 ## 5. Mutation checks

@@ -1,12 +1,12 @@
 # Setting up RZGit
 
-For a person, or for Claude (`/rze:setup` follows this file).
+For a person, or for Claude (`/rz:setup` follows this file).
 
 ## The shared workflow
 
 1. Install [Claude Code](https://code.claude.com/docs), Git and Python 3.11 or later.
-2. In a terminal: `claude plugin install rze --marketplace b1nary0/rze-workflow`
-3. In this repository, start `claude` and run `/rze:setup`. It checks what's missing and asks for your own settings.
+2. In a terminal: `claude plugin install rz --marketplace b1nary0/rz-workflow`
+3. In this repository, start `claude` and run `/rz:setup`. It checks what's missing and asks for your own settings.
 
 ## This repository
 
@@ -14,7 +14,7 @@ For a person, or for Claude (`/rze:setup` follows this file).
 2. Add mypy and ruff to it, at the versions in the README's Development section. The tests run them, and skip those
    checks without them.
 3. Choose a test repository: a large real git repository, not this one. RZGit is launched against it and clones it, and
-   never writes to it. `rze-workflow local set test-repo <path>`
+   never writes to it. `rz-workflow local set test-repo <path>`
 
 ## Checking it works
 
