@@ -10,7 +10,7 @@ from unittest import mock
 
 from rzgit.ui import detached_launcher
 from rzgit.ui.detached_launcher import DetachedLauncher, batch_command, found_command
-from tests.support import qt_app, wait_until
+from tests.support import qt_app, remove_tree, wait_until
 
 # What a started program was given, for the test to read.
 SAY = "import json, os, sys; json.dump([os.getcwd(), sys.argv[2:]], open(sys.argv[1], 'w'))"
@@ -35,10 +35,21 @@ class WindowsLauncherTests(unittest.TestCase):
         qt_app()
 
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.tmp = Path(tmp.name).resolve()
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(self.delete_folder)
         self.out = self.tmp / "said.json"
+
+    def delete_folder(self):
+        """Once the program has ended: Windows doesn't delete a running program's folder."""
+        def deleted():
+            try:
+                remove_tree(self.tmp)
+            except PermissionError:
+                return False
+
+            return True
+
+        wait_until(deleted, 10, "the program to end")
 
     def said(self):
         def read():
