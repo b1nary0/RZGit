@@ -1,5 +1,5 @@
 {
-  "workflowVersion": "0.2.0",
+  "workflowVersion": "0.5.0",
   "linear": {
     "workspace": "rze",
     "team": "RZG",
@@ -8,6 +8,12 @@
   "lanes": {
     "default": true,
     "testRuns": "-m unittest\\b|run_tests\\.py"
+  },
+  "commands": {
+    "setup": {"none": "Lanes share the main checkout's virtualenv. SETUP.md says how to make that once."},
+    "build": {"none": "Python: nothing to compile. The tests import every module."},
+    "test": [".claude/workflow/run_tests.py"],
+    "run": [".claude/workflow/launch.py"]
   },
   "localSettings": {
     "test-repo": {

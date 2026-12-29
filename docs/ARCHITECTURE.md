@@ -699,8 +699,8 @@ Each convention says whether a test holds it.
   in each issue's commit by the issue's type:
   - a `[Feature]` bumps MINOR and sets PATCH to 0;
   - a `[Bug]`, `[Improvement]` or `[Architecture]` bumps PATCH;
-  - a commit with no issue (workflow, docs) doesn't bump. One commit has one bump: a bundle
-    bumps per issue, in order.
+  - a commit that changes only `.claude/`, `CLAUDE.md`, `README.md` or `docs/` doesn't bump,
+    with or without an issue. One commit has one bump: a bundle bumps per issue, in order.
 
   It is bumped from the base's version after rebasing, so lanes landing one after another
   don't count twice. No git tags yet. `test_version.py`.

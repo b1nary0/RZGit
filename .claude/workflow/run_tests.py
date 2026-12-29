@@ -2,7 +2,7 @@
 """Run RZGit's unittest suite N times, reporting progress for the lane's tab.
 
 From the root of the main checkout or a worktree, with any Python:
-    python3 .claude/workflow/run_tests.py --runs 3 [-v] [TEST ...]
+    rz-workflow test --runs 3 [-v] [TEST ...]
 
 It starts itself again with the main checkout's virtualenv, which every worktree shares, and with this worktree's own
 src first (the editable install points at the main checkout). That second process gets 15 minutes per run (exit code
@@ -47,22 +47,33 @@ def load(names):
     return loader.loadTestsFromNames(names) if names else loader.discover("tests", top_level_dir=".")
 
 
-def start_inside(arguments, runs):
-    """Run this file again in the shared virtualenv, limited. Returns its exit code."""
+def second_process(file, arguments):
+    """(command, environment) that run the file again in the shared virtualenv, with this worktree's src first."""
     git = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
                          capture_output=True, text=True).stdout.strip()
     if not git or not Path("src", "rzgit").is_dir():
         sys.exit("run this from the root of the main checkout or a worktree")
 
-    windows = sys.platform == "win32"
-    python = Path(git).parent / ".venv" / ("Scripts/python.exe" if windows else "bin/python")
+    python = Path(git).parent / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     if not python.is_file():
         sys.exit(f"{python} isn't there: make the virtualenv first (.claude/workflow/SETUP.md)")
 
-    command = [str(python), str(Path(__file__).resolve()), INSIDE, *arguments]
     # A crash inside Qt would otherwise end the run without a word
     env = {**os.environ, "PYTHONPATH": str(Path("src").resolve()), "PYTHONFAULTHANDLER": "1"}
-    if not windows:
+    return [str(python), str(Path(file).resolve()), INSIDE, *arguments], env
+
+
+def own_source():
+    """Stop unless rzgit is this worktree's."""
+    import rzgit
+    if not Path(rzgit.__file__).resolve().is_relative_to(Path.cwd().resolve()):
+        sys.exit(f"rzgit comes from {rzgit.__file__}, not from this worktree")
+
+
+def start_inside(arguments, runs):
+    """Run this file again in the shared virtualenv, limited. Returns its exit code."""
+    command, env = second_process(__file__, arguments)
+    if sys.platform != "win32":
         guard = ["timeout", str(runs * SECONDS_PER_RUN)]
         if shutil.which("systemd-run"):
             guard += ["systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=0"]
@@ -98,9 +109,7 @@ def main():
     if not inside:
         sys.exit(start_inside(arguments, args.runs))
 
-    import rzgit
-    if not Path(rzgit.__file__).resolve().is_relative_to(Path.cwd().resolve()):
-        sys.exit(f"rzgit comes from {rzgit.__file__}, not from this worktree")
+    own_source()
 
     # Run as a script, the worktree root isn't on sys.path (python -m unittest adds it), and named
     # tests import from it (tests.test_x). After PYTHONPATH's src, so the lane's own src still wins.

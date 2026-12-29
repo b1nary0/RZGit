@@ -13,7 +13,7 @@ A PySide6 git client for Linux and Windows. See `README.md` for setup, running a
 - **User guide:** `docs/USAGE.md` describes every feature for users. An issue that adds or
   changes a feature updates it, and reruns `docs/screenshots/make_screenshots.py` when the
   UI changes. `tests/test_usage_guide.py` checks its shortcut table against the app.
-- **Tests:** `.venv/bin/python -m unittest discover -v -s tests -t .`
+- **Tests:** `rz-workflow test` (`.claude/workflow/verify.md`), on Linux and on Windows.
 - **Workflow:** this repository uses the shared `rz` plugin, with its own settings and rules in
   `.claude/workflow/`. If the plugin's skills (`/rz:setup`, `/rz:linear`) aren't available,
   tell the user, and offer the steps in `.claude/workflow/SETUP.md`.

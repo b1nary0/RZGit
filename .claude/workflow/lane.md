@@ -9,7 +9,8 @@ RZGit is a PySide6 git client for Linux and Windows.
 
 Nothing to build. The shared virtualenv is in the main checkout, and its editable install points at the main checkout's `src`, so your own `src` has to come first:
 
-- **Tests:** always through the runner, including targeted runs while building, so your tab shows the count: `python3 .claude/workflow/run_tests.py --runs 1 [-v] [tests.test_<module> ...]` from your worktree root (`python` on Windows). It uses the shared virtualenv and your own `src`, and limits time and memory (verify.md, "Tests"). Never call `python -m unittest` directly.
+- **Tests:** always through the runner, including targeted runs while building, so your tab shows the count: `rz-workflow test --runs 1 [-v] [tests.test_<module> ...]` from your worktree. It uses the shared virtualenv and your own `src`, and limits time and memory (verify.md, "Tests"). Never call `python -m unittest` directly.
+- **Launching it:** `rz-workflow run [repository]`, which uses your own `src` and leaves the user's settings alone.
 - **Any other script that imports rzgit:** run it with the virtualenv's Python and `PYTHONPATH=src`, or have it insert your worktree's `src` at `sys.path[0]`. Check once that `rzgit.__file__` resolves into your worktree.
 
 ## Read first

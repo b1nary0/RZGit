@@ -1,6 +1,6 @@
 # Verify: RZGit
 
-Read by the `verify` skill, which holds the general rules and the order of the stages. Commands run from the worktree root. On Windows, write `python` for `python3`. The virtualenv is the main checkout's, and its editable install points there too: the test runner puts your own `src` first, and anything else that imports rzgit needs `PYTHONPATH=src`.
+Read by the `verify` skill, which holds the general rules and the order of the stages. Commands run from the worktree root. `rz-workflow` runs the commands named in `config.json`, the same on Windows and Linux. The virtualenv is the main checkout's, and its editable install points there too: the test runner puts your own `src` first, and anything else that imports rzgit needs `PYTHONPATH=src`.
 
 **Tiers** (the user's choice, 2026-12-12). Pick one at the Plan step, say which in the plan and why, and name it in the Result note. If unsure, pick full.
 - **Full:** a change to threads, workers, the watchers, timing, the git runner or anything that starts processes, or a security path (config overrides, trust, `safe.directory`, file modes, sockets). Every stage below, with 3 test runs.
@@ -9,14 +9,14 @@ Read by the `verify` skill, which holds the general rules and the order of the s
 
 ## 1. Build
 
-none: Python, nothing to compile. The tests import every module.
+none (`config.json`, `commands.build`).
 
 ## 2. Tests
 
 The runner, which runs the suite N times and shows the count on a lane's tab:
 
 ```
-python3 .claude/workflow/run_tests.py --runs N
+rz-workflow test --runs N
 ```
 
 Add `-v` to name each test. N is:
@@ -34,7 +34,7 @@ The runner stops if `rzgit` doesn't resolve into your worktree.
 **Static checks** (RZG-115): `tests.test_static_checks` runs mypy (against `tests/mypy_baseline.txt`) and ruff (over `src/` and `tests/`) with the settings in `pyproject.toml`, so the suite runs them.
 - They must run, not skip. Check that `-m mypy --version` and `-m ruff --version` work with the main checkout's virtualenv; if not, install the `dev` extra's pins (README, Setup).
 - A change that fixes mypy errors lowers its module's count in the baseline in the same commit; the test asks for it.
-- To run only them while working: `run_tests.py tests.test_static_checks` (a few seconds).
+- To run only them while working: `rz-workflow test tests.test_static_checks` (a few seconds).
 
 ## 3. Compare with base
 
@@ -49,7 +49,7 @@ An offscreen render of the window, compared with the base:
 
 Only when the change touches `src/rzgit/ui/`; otherwise `none` (no UI change).
 
-A real Wayland launch (`QT_QPA_PLATFORM=wayland`) against the test repository, with startup timing:
+A real launch against the test repository, with startup timing: `rz-workflow run "$TEST_REPO"`. It runs until the window is closed (or add `--seconds N`), with new settings that keep only the repositories you already trust, so yours don't change. On Linux it has to be Wayland: put `QT_QPA_PLATFORM=wayland` before the command.
 - the test repository: `TEST_REPO=$(rz-workflow local get test-repo)`. If that fails, stop and ask the user, then set it with `rz-workflow local set test-repo <path>`;
 - anything that writes to a repository uses a scratch clone of it: `git clone --no-hardlinks "$TEST_REPO" <fresh folder>/test-repo`.
 
@@ -58,7 +58,7 @@ A real Wayland launch (`QT_QPA_PLATFORM=wayland`) against the test repository, w
 Break each key piece of the change and confirm a test fails. Run each check through the runner, naming only the tests it concerns, so the lane's tab shows the count:
 
 ```
-PYTHONDONTWRITEBYTECODE=1 python3 .claude/workflow/run_tests.py tests.test_<module>
+PYTHONDONTWRITEBYTECODE=1 rz-workflow test tests.test_<module>
 ```
 
 Expect it to fail (exit code 1). Run every test run made while a file is mutated with `PYTHONDONTWRITEBYTECODE=1`: a same-size restore within the same second otherwise leaves a stale `.pyc` that still holds the mutation (RZG-66). If one is suspected, delete that one file by its literal path.

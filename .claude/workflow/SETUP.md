@@ -18,5 +18,5 @@ For a person, or for Claude (`/rz:setup` follows this file).
 
 ## Checking it works
 
-From the main checkout, `python3 .claude/workflow/run_tests.py` (`python` on Windows). It ends with
+From the main checkout, `rz-workflow test` with Claude's Bash tool. It ends with
 `=== 1 of 1 runs passed`.
