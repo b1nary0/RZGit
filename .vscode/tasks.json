@@ -5,6 +5,7 @@
 			"label": "Run tests",
 			"type": "shell",
 			"command": "${workspaceFolder}/.venv/bin/python -m unittest discover -v -s tests -t .",
+			"windows": { "command": ".venv\\Scripts\\python.exe -m unittest discover -v -s tests -t ." },
 			"group": { "kind": "test", "isDefault": true },
 			"problemMatcher": []
 		},
@@ -12,14 +13,19 @@
 			"label": "Run app",
 			"type": "shell",
 			"command": "${workspaceFolder}/.venv/bin/rzgit ${workspaceFolder}",
+			"windows": { "command": ".venv\\Scripts\\rzgit.exe ." },
 			"group": { "kind": "build", "isDefault": true },
 			"problemMatcher": []
 		},
 		{
 			"label": "Set up virtualenv",
-			"detail": "Create .venv (sharing system PySide6) and install the project in editable mode",
+			"detail": "Create .venv (on Linux, sharing system PySide6) and install the project in editable mode",
 			"type": "shell",
 			"command": "python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e . --config-settings editable_mode=compat",
+			"windows": {
+				"command": "python -m venv .venv && .venv\\Scripts\\pip install -e . --config-settings editable_mode=compat",
+				"options": { "shell": { "executable": "cmd.exe", "args": ["/d", "/c"] } }
+			},
 			"problemMatcher": []
 		}
 	]

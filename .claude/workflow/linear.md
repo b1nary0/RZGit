@@ -10,7 +10,8 @@ The shared rules (writing an issue, its state at each step, archiving, the API k
   - **UI**: look and feel.
   - **Code Integrity**: enforcing code conventions and correctness checks: lint rules, static checks, and tests that guard the rules in CLAUDE.md and `docs/ARCHITECTURE.md`.
   - **Performance**: redundant work, memory and responsiveness, measured against ARCHITECTURE §9's targets (design case: 100k commits loaded).
-  - **Claude Workflow**: how Claude sessions work on RZGit: the shared `rz` plugin and `.claude/workflow`.
+  - **Docs**: the user guide (`docs/USAGE.md`), its screenshots and the README.
+- How Claude sessions work on RZGit (the shared `rz` plugin and `.claude/workflow`) is tracked in team RZE's project **Claude Workflow**.
 
 ## Writing an issue
 
