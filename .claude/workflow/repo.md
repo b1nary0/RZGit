@@ -11,6 +11,8 @@ A lane lands on the branch the main checkout is on when the lane starts (its bas
 Small means a few files, no new module, no change to the architecture, and about one short sitting (for example:
 always open on the History tab). Its lighter verification is in `verify.md`.
 
+Offer the `audit` skill even for a small issue if it touches anything under "Where input comes in" in `audit.md`.
+
 ## Bundles
 
 Several small related issues can share one lane, written `[a+b]`. Start it as the first issue's lane, and name the

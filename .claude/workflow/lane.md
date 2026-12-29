@@ -13,31 +13,17 @@ Nothing to build. The shared virtualenv is in the main checkout, and its editabl
 - **Launching it:** `rz-workflow run [repository]`, which uses your own `src` and leaves the user's settings alone.
 - **Any other script that imports rzgit:** run it with the virtualenv's Python and `PYTHONPATH=src`, or have it insert your worktree's `src` at `sys.path[0]`. Check once that `rzgit.__file__` resolves into your worktree.
 
-## Read first
-
-3. The description of the Linear project "Core Workflow".
-
 ## Review and plan
 
 - The plan names the verify tier (verify.md, "Tiers").
 
-## Build
-
-- If a design decision changes, update its rule in docs/ARCHITECTURE.md first. Then the code and tests. Behaviour goes in the module docstrings, the tests and docs/USAGE.md, not in the rulebook.
-
-## Report
-
-- Also offer the `audit` skill if the change touches anything under "Where input comes in" in `.claude/workflow/audit.md`, even a small one.
-
 ## Commit
 
-- One commit titled `{{LANE}}: <issue title without the [Feature]/[Architecture] prefix>`, ending with the Co-Authored-By line you're given.
 - **A bundle** (several small related issues grouped by the coordinator, written `[a+b]`): one review, one plan, one verify and one landing for all of them, with one commit per issue, in order, each titled for its own issue. A later change is amended into that issue's commit.
 
 ## Before the fast-forward
 
-- Rerun the tests once (verify.md, stage 2: the rerun before landing).
-- Bump the version from `{{BASE}}`'s, by the issue's type (docs/ARCHITECTURE.md §11, "The version"), and amend it into the commit (a bundle: into its last commit).
+- A bundle: the version bump goes into its last commit.
 
 ## After landing
 
