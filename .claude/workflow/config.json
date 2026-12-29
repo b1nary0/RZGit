@@ -1,5 +1,5 @@
 {
-  "workflowVersion": "0.7.0",
+  "workflowVersion": "0.8.0",
   "linear": {
     "workspace": "rze",
     "team": "RZG",
@@ -17,6 +17,11 @@
       "limits": {"stallMinutes": 5, "memoryGB": 6}
     },
     "run": [".claude/workflow/launch.py"]
+  },
+  "landing": {"checks": ["test"]},
+  "version": {
+    "file": "src/rzgit/__init__.py",
+    "pattern": "^__version__ = \"(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)\"$"
   },
   "localSettings": {
     "test-repo": {

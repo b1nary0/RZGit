@@ -695,15 +695,12 @@ Each convention says whether a test holds it.
   other module asks which platform it is on. mypy checks the code for both, and a test of one
   platform's own behaviour is skipped, with its reason, on the other.
 - **The version** is written in one place, `rzgit.__version__`; `pyproject.toml` reads it
-  (a dynamic version) and the status bar shows it. Before 1.0 it is `0.MINOR.PATCH`, bumped
-  in each issue's commit by the issue's type:
-  - a `[Feature]` bumps MINOR and sets PATCH to 0;
-  - a `[Bug]`, `[Improvement]` or `[Architecture]` bumps PATCH;
-  - a commit that changes only `.claude/`, `CLAUDE.md`, `README.md` or `docs/` doesn't bump,
-    with or without an issue. One commit has one bump: a bundle bumps per issue, in order.
-
-  It is bumped from the base's version after rebasing, so lanes landing one after another
-  don't count twice. No git tags yet. `test_version.py`.
+  (a dynamic version) and the status bar shows it. Before 1.0 it is `0.MINOR.PATCH`. It
+  names what is published, so it changes once per push, by the largest bump among the
+  commits in it: `minor` for a `[Feature]`, `patch` for any other type, none for a commit
+  that changes only tests, tools, docs or workflow files. Each commit says its own on a
+  `Bump:` line, and landing sets the number (`rz-workflow lane land`, the `commit` skill);
+  nobody edits it by hand. No git tags yet. `test_version.py`.
 
   The status bar says whether the running version is the newest (RZG-182): `UpdateCheck`
   (`core/update_check.py`, made by `app.py` only, so screenshots and tests have none)

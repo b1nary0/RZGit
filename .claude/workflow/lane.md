@@ -21,10 +21,6 @@ Nothing to build. The shared virtualenv is in the main checkout, and its editabl
 
 - **A bundle** (several small related issues grouped by the coordinator, written `[a+b]`): one review, one plan, one verify and one landing for all of them, with one commit per issue, in order, each titled for its own issue. A later change is amended into that issue's commit.
 
-## Before the fast-forward
-
-- A bundle: the version bump goes into its last commit.
-
 ## After landing
 
 - A bundle: set each issue Done, with its own hash.
