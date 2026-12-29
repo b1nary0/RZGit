@@ -5,6 +5,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import weakref
 from pathlib import Path
 from unittest import mock
 
@@ -62,6 +63,17 @@ class WindowsWatcherTests(unittest.TestCase):
     def named(self, name):
         self.watcher.read_now()
         return [e for e in self.events if e.name == name]
+
+    def test_a_closed_watcher_isnt_held_by_its_notifier(self):
+        """Else it's freed while Qt deletes the notifier, its child, and Qt aborts (RZG-192)."""
+        watcher = WindowsWatcher()
+        self.assertTrue(watcher.add(self.root))
+        watcher.close()
+        freed = weakref.ref(watcher)
+        del watcher
+        type(self).held = freed()  # kept for the whole run, so that a failure isn't a crash later
+        self.assertIsNone(self.held)
+        pump(20)
 
     def test_a_file_changed_in_place_is_named_without_asking(self):
         with open(self.path / "f", "a") as f:

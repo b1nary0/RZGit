@@ -308,6 +308,9 @@ if sys.platform == "win32":
 
             notifier = self._notifiers.pop(root)
             notifier.setEnabled(False)  # before its event is closed
+            # Its slot holds this watcher. Let go of only as Qt deletes the notifier, that could be
+            # the last reference: the watcher would then delete the notifier again, and Qt aborts.
+            notifier.activated.disconnect()
             notifier.deleteLater()
             tree.close()
 
