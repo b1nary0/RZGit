@@ -58,6 +58,8 @@ pins):
 .venv/bin/pip install mypy==2.4.1 ruff==0.17.6
 ```
 
+To work on it with Claude Code, follow [the workflow's setup](.claude/workflow/SETUP.md).
+
 ## Running
 
 ```sh

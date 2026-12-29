@@ -1,0 +1,18 @@
+{
+  "workflowVersion": "0.2.0",
+  "linear": {
+    "workspace": "rze",
+    "team": "RZG",
+    "archiveSweep": true
+  },
+  "lanes": {
+    "default": true,
+    "testRuns": "-m unittest\\b|run_tests\\.py"
+  },
+  "localSettings": {
+    "test-repo": {
+      "type": "repository",
+      "about": "a large real git repository, not this one, that the app is launched against and that's cloned for anything that writes; never written to itself"
+    }
+  }
+}

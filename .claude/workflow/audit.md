@@ -1,6 +1,6 @@
 # Audit: RZGit
 
-Read by the `audit` skill (`.claude/skills/audit/SKILL.md`), which holds the method. Per repository, never synced. It points at the rules instead of copying them.
+Read by the `audit` skill, which holds the method. It points at the rules instead of copying them.
 
 **Security comes first here.** RZGit opens repositories that other people made, and git runs programs that a repository's own files can name. Do the Security pass on every audit, and in full when the change touches anything under "Where input comes in".
 

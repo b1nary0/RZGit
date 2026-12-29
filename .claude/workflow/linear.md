@@ -1,7 +1,6 @@
 # Linear conventions: RZGit (team RZG)
 
-Per repository, never synced. The shared rules (archiving, the API key, views, editing quirks) are in
-`.claude/skills/linear/SKILL.md`.
+The shared rules (archiving, the API key, views, editing quirks) are in the `linear` skill.
 
 **Workspace and teams**
 - The workspace is `rze`. This repository's team is **RZG**. Other teams in the workspace aren't worked from here.
