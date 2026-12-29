@@ -530,14 +530,15 @@ class StashCommandTests(unittest.TestCase):
         self.assertEqual(self.repo.stashes(), [stash])
 
     def test_staged_changes_that_dont_fit_as_staged_come_back_unstaged(self):
-        # The staged change no longer applies as a patch (its context moved), but
-        # merges: git refuses --index ("conflicts in index").
+        # The staged change conflicts with HEAD, so git refuses --index ("conflicts in
+        # index"); the file itself, where that change was undone, merges.
         (self.path / "a.txt").write_text("ONE\n2\n3\n4\n5\n6\n")
         git(self.path, "add", "a.txt")
+        (self.path / "a.txt").write_text("1\n2\n3\n4\n5\nSIX\n")
         stash = self.stash()
-        commit_file(self.path, "a.txt", "1\n2\nTHREE\n4\n5\n6\n", "three")
+        commit_file(self.path, "a.txt", "UNO\n2\n3\n4\n5\n6\n", "uno")
         notice = self.run_(CommandKind.STASH_APPLY, sha=stash.sha, pop=True)
         self.assertEqual(notice, git_commands.UNSTAGED)
-        self.assertEqual((self.path / "a.txt").read_text(), "ONE\n2\nTHREE\n4\n5\n6\n")
+        self.assertEqual((self.path / "a.txt").read_text(), "UNO\n2\n3\n4\n5\nSIX\n")
         self.assertEqual(self.status(), {"a.txt": " M"})
         self.assertEqual(self.repo.stashes(), [])

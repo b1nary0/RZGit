@@ -67,7 +67,8 @@ if sys.platform == "win32":
 
     from typing import cast
 
-    from PySide6.QtCore import QObject, QWinEventNotifier, Signal
+    # Only PySide's Windows stubs have the notifier.
+    from PySide6.QtCore import QObject, QWinEventNotifier, Signal  # type: ignore[attr-defined, unused-ignore]
     from shiboken6 import VoidPtr
 
     _BUFFERS = (1024 * 1024, 64 * 1024)  # some 7000 changes; the most a network folder allows

@@ -515,12 +515,14 @@ class MainWindowTests(unittest.TestCase):
         commit_file(repo, "a.txt", "1\n2\n3\n4\n5\n6\n", "first")
         (repo / "a.txt").write_text("ONE\n2\n3\n4\n5\n6\n")
         Repo(repo).stage(["a.txt"])
+        # Undone again in the file, so the staged change conflicts and the file merges.
+        (repo / "a.txt").write_text("1\n2\n3\n4\n5\nSIX\n")
         window = self.start()
         window.session.open(repo)
         wait_idle(window.session)
         window.session.stash_changes("saved")
         wait_idle(window.session)
-        commit_file(repo, "a.txt", "1\n2\nTHREE\n4\n5\n6\n", "three")
+        commit_file(repo, "a.txt", "UNO\n2\n3\n4\n5\n6\n", "uno")
         window.session.refresh()
         wait_idle(window.session)
         stashes = window.layout_host.panels["stash"]

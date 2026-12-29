@@ -75,7 +75,8 @@ def _start_windows(argv: list[str], folder: str) -> bool:
                 return False
 
             process.setProgram(shell)
-            process.setNativeArguments(command)
+            # Only PySide's Windows stubs have it.
+            process.setNativeArguments(command)  # type: ignore[attr-defined, unused-ignore]
             return _started(process.startDetached())
 
     process.setProgram(program)

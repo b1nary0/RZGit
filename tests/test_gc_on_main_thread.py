@@ -77,7 +77,9 @@ class GcOnMainThreadTests(unittest.TestCase):
         for _ in range(2):  # each full pass starts the count again
             QTest.qWait(1)  # it counts what the full pass kept
             long_lived = len(gc.get_objects(2))
-            grown, passes, chunk = [], [], 1_000
+            # Sized to the heap, which other tests leave large: each pass counts a few
+            # objects of its own, so hundreds of small chunks would drift past the limits.
+            grown, passes, chunk = [], [], long_lived // 60
 
             while 2 not in passes and len(grown) < long_lived:  # survivors move up a pass at a time
                 grown.extend([i] for i in range(chunk))
