@@ -5,9 +5,8 @@ From the root of the main checkout or a worktree, with any Python:
     rz-workflow test --runs 3 [-v] [TEST ...]
 
 It starts itself again with the main checkout's virtualenv, which every worktree shares, and with this worktree's own
-src first (the editable install points at the main checkout). That second process gets 15 minutes per run (exit code
-124 when they're up) and, where systemd-run exists, 6 GB of memory (exit code 137 over it). Never cap the memory with
-RLIMIT_AS: each thread reserves address space, so Qt couldn't start threads and the run would hang.
+src first (the editable install points at the main checkout). `rz-workflow test` puts the limits in config.json around
+it (verify.md, "The guard"). Started directly, it has none.
 
 Each run loads the tests afresh and runs them: the whole suite (`-s tests -t .`), or only the
 TESTs named, as unittest names them (`tests.test_diff_panel`, `tests.test_diff_panel.DiffPanelTest`,
@@ -20,21 +19,23 @@ The shared workflow's runners have one interface: --runs, -v and test names.
 """
 import argparse
 import os
-import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_progress import Progress  # noqa: E402
+from test_progress import Progress, exit_code  # noqa: E402
 
 INSIDE = "--inside"  # the first argument of the second process
-SECONDS_PER_RUN = 900
 
 
 def result_class(progress):
     class ProgressResult(unittest.TextTestResult):
+        def startTest(self, test):
+            progress.start_test(test.id())
+            super().startTest(test)
+
         def stopTest(self, test):
             super().stopTest(test)
             progress.step()
@@ -70,29 +71,6 @@ def own_source():
         sys.exit(f"rzgit comes from {rzgit.__file__}, not from this worktree")
 
 
-def start_inside(arguments, runs):
-    """Run this file again in the shared virtualenv, limited. Returns its exit code."""
-    command, env = second_process(__file__, arguments)
-    if sys.platform != "win32":
-        guard = ["timeout", str(runs * SECONDS_PER_RUN)]
-        if shutil.which("systemd-run"):
-            guard += ["systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=0"]
-        else:
-            print("no systemd-run here: running without a memory cap", file=sys.stderr)
-        return subprocess.run(guard + command, env=env).returncode
-
-    process = subprocess.Popen(command, env=env)
-    try:
-        code = process.wait(runs * SECONDS_PER_RUN)
-        if code not in (0, 1, 2):
-            print(f"=== the tests crashed (exit code {code:#x}): the trace above names the test", flush=True)
-            return 3
-        return code
-    except subprocess.TimeoutExpired:
-        subprocess.run(["taskkill", "/t", "/f", "/pid", str(process.pid)], capture_output=True)
-        return 124
-
-
 def main():
     arguments = sys.argv[1:]
     inside = arguments[:1] == [INSIDE]
@@ -107,7 +85,8 @@ def main():
     if args.runs < 1:
         parser.error("--runs must be at least 1")
     if not inside:
-        sys.exit(start_inside(arguments, args.runs))
+        command, env = second_process(__file__, arguments)
+        sys.exit(exit_code(subprocess.run(command, env=env).returncode))
 
     own_source()
 

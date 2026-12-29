@@ -24,9 +24,10 @@ Add `-v` to name each test. N is:
 - **1** for the light tier;
 - **1** for the rerun after rebasing, before landing.
 
-**The guard:** the runner puts a time limit and, on Linux, a memory cap on every test run, whole suite or named tests, so a runaway or hung run fails and doesn't stall the lanes.
-- **The time limit:** 15 minutes per run. Exit code 124 means it hung; find the test with `-v`.
-- **The memory cap:** a cgroup (`systemd-run --scope`, `MemoryMax=6G`, no swap). Exit code 137 means the run went over; look for the leak.
+**The guard:** `rz-workflow test` puts the limits in `config.json` around every run, whole suite or named tests, so a runaway or hung run ends and doesn't stall the lanes. Its last line names the test.
+- **Exit code 124:** no test finished for 5 minutes, so it hung. There's no limit on the total time.
+- **Exit code 137:** the run went over 6 GB. Look for the leak.
+- **Exit code 3:** it crashed. Python's trace of the crash is above the last line.
 - **Never cap with `prlimit --as` / `RLIMIT_AS`.** Each thread reserves address space, so the cap stops Qt from starting threads. A `QThreadPool` job then never runs, and `waitForDone()` hangs (RZG-123's suite, 2026-11-30).
 
 The runner stops if `rzgit` doesn't resolve into your worktree.
