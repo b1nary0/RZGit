@@ -27,11 +27,12 @@ SOURCE = "import os\n\n\ndef helper():\n    return 1\n\n\nvalue = helper()\n"
 
 class FakeExtension:
     """A window's extension: listens on its socket, records the requests, and
-    answers with ``reply``."""
+    answers with ``reply``. With no reply, it hangs up, as a window that closes
+    does, or stays connected if it ``holds``."""
 
-    def __init__(self, path: Path, reply: bytes = b'{"ok": true}\n'):
+    def __init__(self, path: Path, reply: bytes = b'{"ok": true}\n', holds: bool = False):
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # as the extension makes it
-        self.path, self.reply, self.requests = path, reply, []
+        self.path, self.reply, self.holds, self.requests = path, reply, holds, []
         self.server = QLocalServer()
 
     def listen(self) -> None:
@@ -57,7 +58,8 @@ class FakeExtension:
                     conn.write(self.reply)
                     conn.flush()
 
-                conn.disconnectFromServer()
+                if not self.holds:
+                    conn.disconnectFromServer()
         conn.readyRead.connect(read)
 
     def close(self) -> None:
@@ -111,6 +113,14 @@ class VSCodeDefinitionTests(unittest.TestCase):
         self.addCleanup(fake.close)
         return fake
 
+    def raised(self) -> list[str]:
+        """The command that raises the window."""
+        return [sys.executable, str(self.root)]
+
+    def opened(self, at: str = "8:9") -> list[str]:
+        """The command that opens the file in the window."""
+        return [*self.raised(), "--goto", f"{self.file}:{at}"]
+
     def exchanging(self) -> bool:
         """Whether a request to an extension is still open: each exchange deletes itself
         once it has its answer and has acted on it (deferred deletes run here)."""
@@ -148,7 +158,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         fake.listen()
         self.assertTrue(self.vscode.go_to_definition("helper", "a.py", 8))
         self.wait_exchanged()
-        self.assertEqual(self.started, [[sys.executable, str(self.root)]])  # answered: no --goto
+        self.assertEqual(self.started, [self.raised()])  # answered: no --goto
         self.assertEqual(fake.requests, [{"cmd": "definition", "symbol": "helper",
                                           "file": str(self.file), "line": 8, "col": 9}])
         self.assertEqual(self.prompts.asked, [])
@@ -162,23 +172,73 @@ class VSCodeDefinitionTests(unittest.TestCase):
         fake.listen()
         self.wait_exchanged()
         self.assertEqual(len(fake.requests), 1)
-        self.assertEqual(len(self.started), 1)  # answered: no --goto
+        self.assertEqual(self.started, [self.opened()])  # once, with the file
 
-    def test_no_window_listens_the_file_opens_at_the_symbol(self):
+    def test_no_window_listens_the_file_opens_at_the_symbol_once(self):
+        # A window closed before its extension listened was opened again (RZG-189).
         self.open_repo()
         self.vscode.go_to_definition("helper", "a.py", 8)
+        self.assertEqual(self.started, [self.opened()])  # at once, not after the wait
         self.wait_exchanged()
-        self.assertEqual(self.started, [
-            [sys.executable, str(self.root)],
-            [sys.executable, str(self.root), "--goto", f"{self.file}:8:9"]])
+        self.assertEqual(self.started, [self.opened()])
 
-    def test_an_extension_that_doesnt_answer(self):
-        self.open_repo()
+    def test_a_window_closed_during_the_lookup_isnt_opened_again(self):
+        self.open_repo()  # RZG-189
         fake = self.extension(reply=b"")
         fake.listen()
         self.vscode.go_to_definition("helper", "a.py", 8)
         self.wait_exchanged()
-        self.assertEqual(self.started[-1][-1], f"{self.file}:8:9")
+        self.assertEqual(len(fake.requests), 1)
+        self.assertEqual(self.started, [self.raised()])
+
+    def test_an_open_window_that_doesnt_answer_gets_the_file(self):
+        self.open_repo()
+        fake = self.extension(reply=b"", holds=True)
+        fake.listen()
+        self.vscode.go_to_definition("helper", "a.py", 8)
+        self.wait_exchanged()
+        self.assertEqual(len(fake.requests), 1)
+        self.assertEqual(self.started, [self.raised(), self.opened()])
+
+    def test_a_new_window_that_doesnt_answer_has_the_file_already(self):
+        self.open_repo()
+        fake = self.extension(reply=b"", holds=True)
+        self.vscode.go_to_definition("helper", "a.py", 8)
+        fake.listen()
+        self.wait_exchanged()
+        self.assertEqual(len(fake.requests), 1)
+        self.assertEqual(self.started, [self.opened()])
+
+    def test_an_answer_that_isnt_one_counts_as_none(self):
+        self.open_repo()
+        fake = self.extension(reply=b"what?\n")
+        fake.listen()
+        self.vscode.go_to_definition("helper", "a.py", 8)
+        self.wait_exchanged()
+        self.assertEqual(self.started, [self.raised(), self.opened()])
+
+    def test_a_new_request_drops_one_waiting_for_a_window(self):
+        self.open_repo()
+        fake = self.extension()
+        self.vscode.go_to_definition("helper", "a.py", 8)
+        self.vscode.go_to_definition("helper", "a.py", 4)
+        self.assertEqual(self.started, [self.opened(), self.opened("4:5")])  # once each
+        fake.listen()
+        self.wait_exchanged()
+        self.assertEqual([r["line"] for r in fake.requests], [4])
+        self.assertEqual(len(self.started), 2)
+
+    def test_a_new_request_leaves_one_the_window_has(self):
+        self.open_repo()
+        fake = self.extension(reply=b"", holds=True)
+        fake.listen()
+        self.vscode.go_to_definition("helper", "a.py", 8)
+        wait_until(lambda: len(fake.requests) == 1, what="the first request")
+        self.vscode.go_to_definition("helper", "a.py", 4)
+        self.wait_exchanged()
+        self.assertEqual([r["line"] for r in fake.requests], [8, 4])
+        self.assertEqual(self.started, [self.raised(), self.raised(),
+                                        self.opened(), self.opened("4:5")])
 
     @not_on_windows("it has no such modes")
     def test_a_socket_folder_other_users_can_open_isnt_used(self):
@@ -194,7 +254,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
 
         self.assertIn("other users", logs.output[0])
         self.assertEqual(fake.requests, [])
-        self.assertEqual(self.started[-1][-1], f"{self.file}:8:9")
+        self.assertEqual(self.started, [self.opened()])
 
     def test_a_reply_over_the_cap_counts_as_none(self):
         self.open_repo()
@@ -203,7 +263,7 @@ class VSCodeDefinitionTests(unittest.TestCase):
         fake.listen()
         self.vscode.go_to_definition("helper", "a.py", 8)
         self.wait_exchanged()
-        self.assertEqual(self.started[-1][-1], f"{self.file}:8:9")
+        self.assertEqual(self.started, [self.raised(), self.opened()])
 
     def test_without_the_extension_the_file_opens_and_installing_is_offered_once(self):
         self.open_repo()

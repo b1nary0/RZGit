@@ -498,8 +498,10 @@ own language support:
   one.
 - On KDE with Wayland, the desktop doesn't let VS Code come to the front by itself: its
   taskbar entry asks for attention instead.
-- A window that has just opened can take a few seconds, while its language support
-  starts. If nothing is found, VS Code says so.
+- If no window of this worktree is open, VS Code opens one with the file at the name, and
+  goes to the definition once it's ready. That can take a few seconds, while its language
+  support starts. If you close the window before then, it stays closed. If nothing is
+  found, VS Code says so.
 - This needs the small **RZGit extension** in VS Code. The first time you press F12
   without it, RZGit offers to install it. You can also install it, or install it again
   after an update, from **Settings → Tools → VS Code extension: Install…**. Windows

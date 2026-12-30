@@ -1,11 +1,18 @@
 """Go to Definition in VS Code, through the RZGit extension's socket (spec §8, RZG-75).
 
 The Diff panel asks with ``ctx.vscode.definition_action`` / ``go_to_definition``
-(``ui/vscode.py``); this does it: ``code <target>`` raises or opens this worktree's window, then the
-request goes to that window's extension (``core/vscode_socket.py``), which looks
-the symbol up with VS Code's language support. Without the extension, the file
-opens at the symbol instead, and the first time a box offers to install it.
-The window's ``VSCode`` makes it, with its VSCodeLauncher. It runs no git.
+(``ui/vscode.py``); this does it: the request goes to the extension of this
+worktree's window (``core/vscode_socket.py``), which looks the symbol up with VS
+Code's language support. Without the extension, the file opens at the symbol
+instead, and the first time a box offers to install it. The window's ``VSCode``
+makes it, with its VSCodeLauncher. It runs no git.
+
+**One request starts VS Code once** (RZG-189), so a window the user closes isn't
+opened again. The socket is tried first. If a window listens, ``code <target>``
+raises it. If none does, ``code <target> --goto`` opens it with the file at the
+symbol, and its extension is asked once it listens. The file opens later only in a
+window that listened from the start and is still open, but gave no usable answer. A
+new request drops one that is still waiting for a window.
 
 The position sent is the line in the working-tree file, else the nearest line
 within 20 that has the symbol as a whole word (the file may have moved on since
@@ -27,6 +34,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -159,15 +167,23 @@ class VSCodeDefinition(QObject):
         if target is None or argv is None:
             return
 
-        self._launcher.start_detached(target.argv(argv), str(target.root))  # raise or open
-        _Exchange(self, socket_path(target.target, self._env), request,
-                  lambda reply: self._on_reply(request, reply))
+        for older in self.findChildren(_Exchange):
+            older.drop_if_waiting()
 
-    def _on_reply(self, request: DefinitionRequest, reply: Reply | None) -> None:
-        if reply is None:  # no window listened, or no answer
-            self._open_at(request)
-        elif not reply.ok:
-            log.warning("VS Code extension: %s", reply.message)
+        def on_first_try(listens: bool) -> None:
+            if listens:
+                self._launcher.start_detached(target.argv(argv), str(target.root))  # raise it
+            else:
+                self._open_at(request)
+
+        def on_done(end: _End, reply: Reply | None) -> None:
+            if end is _End.SILENT:
+                self._open_at(request)
+            elif reply is not None and not reply.ok:
+                log.warning("VS Code extension: %s", reply.message)
+
+        _Exchange(self, socket_path(target.target, self._env), request,
+                  on_first_try, on_done).start()
 
     # ---- without it --------------------------------------------------------------
 
@@ -252,16 +268,27 @@ class VSCodeDefinition(QObject):
         process.start(find_program(argv[0]) or argv[0], [*argv[1:], "--list-extensions"])
 
 
+class _End(Enum):
+    """How an exchange ended."""
+
+    ANSWERED = auto()
+    SILENT = auto()  # the window listened from the start and is open, but gave no usable answer
+    NOTHING_TO_DO = auto()  # the window is gone, or the file was opened at the first try
+
+
 class _Exchange(QObject):
     """One request to a window's extension: connect (retrying while the window
-    opens), send the line, read the reply line. ``done(reply)`` once; None if no
-    window listened or it didn't answer."""
+    opens), send the line, read the reply line. ``on_first_try(listens)`` once, when
+    the first try to connect ends; then ``on_done(end, reply)`` once, unless dropped."""
 
     def __init__(self, parent: QObject, path: Path, request: DefinitionRequest,
-                 done: Callable[[Reply | None], None]):
+                 on_first_try: Callable[[bool], None],
+                 on_done: Callable[[_End, Reply | None], None]):
         super().__init__(parent)
         self._path, self._data = path, request.data()
-        self._done: Callable[[Reply | None], None] | None = done  # None once called
+        self._on_first_try = on_first_try
+        self._on_done: Callable[[_End, Reply | None], None] | None = on_done  # None once ended
+        self._listened: bool | None = None  # at the first try; None before it ends
         self._connect_ms, self._buffer = CONNECT_MS, b""
         # QtNetwork loads only when a definition is asked for, not at every start (RZG-166).
         from PySide6.QtNetwork import QLocalSocket
@@ -272,23 +299,31 @@ class _Exchange(QObject):
         self._socket.readyRead.connect(self._on_ready_read)
         self._socket.disconnected.connect(self._on_disconnected)
         self._clock = QElapsedTimer()
-        self._clock.start()
         self._sent = False
         self._reply_timer = QTimer(self)
         self._reply_timer.setSingleShot(True)
         self._reply_timer.setInterval(REPLY_MS)
-        self._reply_timer.timeout.connect(lambda: self._finish(None))
+        self._reply_timer.timeout.connect(self._no_answer)
+
+    def start(self) -> None:
+        self._clock.start()
         self._connect()
 
+    def drop_if_waiting(self) -> None:
+        """End it, with no ``on_done``, if no window has the request yet."""
+        if not self._sent:
+            self._close()
+
     def _connect(self) -> None:
-        if self._done is None:
+        if self._on_done is None:
             return
 
         problem = unsafe_folder(self._path.parent)
 
         if problem is not None:  # another user may be listening there
             log.warning("VS Code extension not used: %s", problem)
-            self._finish(None)
+            self._first_try_ended(False)
+            self._finish(_End.NOTHING_TO_DO)
             return
 
         self._socket.abort()
@@ -299,20 +334,28 @@ class _Exchange(QObject):
         else:
             self._socket.connectToServer(name)
 
+    def _first_try_ended(self, listens: bool) -> None:
+        if self._listened is None:
+            self._listened = listens
+            self._on_first_try(listens)
+
     def _on_error(self, _error: QLocalSocket.LocalSocketError) -> None:
         if self._sent:
-            self._finish(parse_reply(self._buffer))
+            self._window_gone()
         else:
             self._retry()
 
     def _retry(self) -> None:
+        self._first_try_ended(False)
+
         if self._clock.elapsed() + RETRY_MS < self._connect_ms:
             QTimer.singleShot(RETRY_MS, self, self._connect)
         else:
-            self._finish(None)
+            self._finish(_End.NOTHING_TO_DO)
 
     def _on_connected(self) -> None:
         self._sent = True
+        self._first_try_ended(True)
         self._socket.write(self._data)
         self._socket.flush()
         self._reply_timer.start()
@@ -321,21 +364,42 @@ class _Exchange(QObject):
         self._buffer += bytes(self._socket.readAll().data())
 
         if len(self._buffer) > MAX_REPLY:
-            self._finish(None)
+            self._no_answer()
         elif b"\n" in self._buffer:
-            self._finish(parse_reply(self._buffer))
+            self._answer()
 
     def _on_disconnected(self) -> None:
         if self._sent:
-            self._finish(parse_reply(self._buffer))
+            self._window_gone()
 
-    def _finish(self, reply: Reply | None) -> None:
-        done, self._done = self._done, None
+    def _answer(self) -> None:
+        reply = parse_reply(self._buffer)
 
-        if done is None:
+        if reply is None:
+            self._no_answer()
+        else:
+            self._finish(_End.ANSWERED, reply)
+
+    def _no_answer(self) -> None:
+        """The window is open, but its answer didn't come or can't be used."""
+        self._finish(_End.SILENT if self._listened else _End.NOTHING_TO_DO)
+
+    def _window_gone(self) -> None:
+        """The connection ended before an answer: the window closed or reloaded."""
+        self._finish(_End.NOTHING_TO_DO)
+
+    def _finish(self, end: _End, reply: Reply | None = None) -> None:
+        on_done = self._on_done
+        self._close()
+
+        if on_done is not None:
+            on_done(end, reply)
+
+    def _close(self) -> None:
+        if self._on_done is None:
             return
 
+        self._on_done = None
         self._reply_timer.stop()
         self._socket.abort()
         self.deleteLater()
-        done(reply)
