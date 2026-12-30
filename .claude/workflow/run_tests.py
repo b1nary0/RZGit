@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Run RZGit's unittest suite N times, reporting progress for the lane's tab.
 
-From the root of the main checkout or a worktree, with any Python:
+From the root of the main checkout or a worktree:
     rz-workflow test --runs 3 [-v] [TEST ...]
 
 It starts itself again with the main checkout's virtualenv, which every worktree shares, and with this worktree's own
 src first (the editable install points at the main checkout). `rz-workflow test` puts the limits in config.json around
-it (verify.md, "The guard"). Started directly, it has none.
+it (verify.md, "The guard"), and lets it import the rz plugin's test_progress.py. It can't be started directly.
 
 Each run loads the tests afresh and runs them: the whole suite (`-s tests -t .`), or only the
 TESTs named, as unittest names them (`tests.test_diff_panel`, `tests.test_diff_panel.DiffPanelTest`,
 or one test method), for example for a mutation check. Progress (tests finished out of the total,
-across all runs, and the run it's on) goes through test_progress.py, beside this file, which the
+across all runs, and the run it's on) goes through test_progress.py, which the
 lane watch shows on the lane's tab; outside a lane it just runs the tests. Exit code 0 only if
 every run passed.
 
@@ -33,8 +33,7 @@ import warnings
 from multiprocessing.connection import wait
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_progress import Progress, exit_code  # noqa: E402
+from test_progress import Progress, exit_code  # the plugin's: `rz-workflow test` puts it on PYTHONPATH
 
 INSIDE = "--inside"  # the first argument of the second process
 PARTS = 8 if sys.platform == "win32" else 1
@@ -231,8 +230,10 @@ def second_process(file, arguments):
     if not python.is_file():
         sys.exit(f"{python} isn't there: make the virtualenv first (.claude/workflow/SETUP.md)")
 
+    # What's on PYTHONPATH already has test_progress.py
+    path = os.pathsep.join(filter(None, (str(Path("src").resolve()), os.environ.get("PYTHONPATH"))))
     # A crash inside Qt would otherwise end the run without a word
-    env = {**os.environ, "PYTHONPATH": str(Path("src").resolve()), "PYTHONFAULTHANDLER": "1"}
+    env = {**os.environ, "PYTHONPATH": path, "PYTHONFAULTHANDLER": "1"}
     return [str(python), str(Path(file).resolve()), INSIDE, *arguments], env
 
 
