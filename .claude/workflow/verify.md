@@ -24,8 +24,8 @@ Add `-v` to name each test. N is:
 - **1** for the light tier;
 - **1** for the rerun after rebasing, before landing.
 
-**On Windows** the runner splits each run over 8 processes, one test class at a time, because starting git is slow there: about 3 minutes instead of 15 or more (RZG-201). Which classes run side by side differs each time.
-- A test that fails only sometimes: run it alone, then with `--parts 1`, which runs everything in one process and in order, as on Linux.
+**Split runs:** the runner splits each run over 8 processes, one test class at a time: under a minute on Linux, and about 3 minutes instead of 15 or more on Windows, where starting git is slow (RZG-201). Which classes run side by side differs each time.
+- A test that fails only sometimes: run it alone, then with `--parts 1`, which runs everything in one process and in order.
 - A test must not depend on another class having run first, or on having the machine to itself.
 - Exit code 137 names the test that had run longest, which may not be the one using the memory. `--parts 1` finds it.
 

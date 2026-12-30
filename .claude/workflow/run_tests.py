@@ -15,9 +15,8 @@ across all runs, and the run it's on) goes through test_progress.py, which the
 lane watch shows on the lane's tab; outside a lane it just runs the tests. Exit code 0 only if
 every run passed.
 
-On Windows each run is split over PARTS processes, since starting git is slow there (RZG-201). Each takes one test
-class at a time, the largest first, so which classes share a process differs from run to run. --parts 1 runs everything
-in this one process, in order, as on Linux.
+Each run is split over PARTS processes (RZG-201). Each takes one test class at a time, the largest first, so which
+classes share a process differs from run to run. --parts 1 runs everything in this one process, in order.
 
 The shared workflow's runners have one interface: --runs, -v and test names. --parts is RZGit's own.
 """
@@ -31,12 +30,11 @@ import time
 import unittest
 import warnings
 from multiprocessing.connection import wait
-from pathlib import Path
 
 from test_progress import Progress, exit_code  # the plugin's: `rz-workflow test` puts it on PYTHONPATH
+from worktree_python import INSIDE, own_source, second_process
 
-INSIDE = "--inside"  # the first argument of the second process
-PARTS = 8 if sys.platform == "win32" else 1
+PARTS = 8
 
 
 def result_class(progress):
@@ -219,31 +217,6 @@ class SplitRun:
                   + ("FAILED" if self.bad else "OK") + (f" ({listed})" if listed else "") + "\n")
 
 
-def second_process(file, arguments):
-    """(command, environment) that run the file again in the shared virtualenv, with this worktree's src first."""
-    git = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                         capture_output=True, text=True).stdout.strip()
-    if not git or not Path("src", "rzgit").is_dir():
-        sys.exit("run this from the root of the main checkout or a worktree")
-
-    python = Path(git).parent / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
-    if not python.is_file():
-        sys.exit(f"{python} isn't there: make the virtualenv first (.claude/workflow/SETUP.md)")
-
-    # What's on PYTHONPATH already has test_progress.py
-    path = os.pathsep.join(filter(None, (str(Path("src").resolve()), os.environ.get("PYTHONPATH"))))
-    # A crash inside Qt would otherwise end the run without a word
-    env = {**os.environ, "PYTHONPATH": path, "PYTHONFAULTHANDLER": "1"}
-    return [str(python), str(Path(file).resolve()), INSIDE, *arguments], env
-
-
-def own_source():
-    """Stop unless rzgit is this worktree's."""
-    import rzgit
-    if not Path(rzgit.__file__).resolve().is_relative_to(Path.cwd().resolve()):
-        sys.exit(f"rzgit comes from {rzgit.__file__}, not from this worktree")
-
-
 def main():
     arguments = sys.argv[1:]
     inside = arguments[:1] == [INSIDE]
@@ -253,7 +226,7 @@ def main():
     parser.add_argument("--runs", type=int, default=1, help="how many times to run the tests")
     parser.add_argument("-v", "--verbose", action="store_true", help="name each test as it runs")
     parser.add_argument("--parts", type=int, default=PARTS,
-                        help=f"how many processes share each run (here {PARTS}, unless you say)")
+                        help=f"how many processes share each run ({PARTS}, unless you say)")
     parser.add_argument("tests", nargs="*", metavar="TEST",
                         help="only these tests (unittest names); the whole suite without any")
     args = parser.parse_args(arguments)

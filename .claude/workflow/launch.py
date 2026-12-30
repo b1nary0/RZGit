@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from run_tests import INSIDE, own_source, second_process  # noqa: E402
+from worktree_python import INSIDE, own_source, second_process  # noqa: E402
 
 SECONDS_TO_QUIT = 15
 SETTINGS = "RZGIT_LAUNCH_SETTINGS"  # the second process's settings folder; empty for the user's own

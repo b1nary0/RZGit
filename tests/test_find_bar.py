@@ -27,6 +27,13 @@ class FindBarTests(unittest.TestCase):
     def tearDownClass(cls):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
+    def focus_bar(self) -> None:
+        """Open the bar in the active window, as for a user. Otherwise a list that another
+        test left open and focused takes Enter, with its shortcut."""
+        self.bar.open()
+        self.bar.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(self.bar))
+
     def test_the_theme_metrics_set_its_margins_and_buttons(self):
         metrics = dataclasses.replace(LIGHT_THEME.metrics, bar_margins=(1, 2, 3, 4), icon_size=20)
         bar = FindBar(self.options, dataclasses.replace(LIGHT_THEME, metrics=metrics))
@@ -62,6 +69,7 @@ class FindBarTests(unittest.TestCase):
         self.assertEqual(changed.count(), 1)  # not twice
 
     def test_enter_and_shift_enter_step(self):
+        self.focus_bar()
         self.bar.field.setText("a")
         self.bar.flush()
         nexts, previous = QSignalSpy(self.bar.next_requested), QSignalSpy(self.bar.previous_requested)
@@ -70,6 +78,7 @@ class FindBarTests(unittest.TestCase):
         self.assertEqual((nexts.count(), previous.count()), (1, 1))
 
     def test_enter_with_a_search_waiting_only_searches(self):
+        self.focus_bar()
         changed, nexts = QSignalSpy(self.bar.changed), QSignalSpy(self.bar.next_requested)
         self.bar.field.setText("a")
         QTest.keyClick(self.bar.field, Qt.Key.Key_Return)
